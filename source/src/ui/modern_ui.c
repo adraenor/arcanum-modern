@@ -77,7 +77,19 @@
 #include <tig/tig.h>
 
 #define GLYPH_FIRST 32
-#define GLYPH_COUNT 352
+#define LATIN_GLYPH_COUNT 352
+#define CYRILLIC_FIRST 0x0400
+#define CYRILLIC_COUNT 0xA0
+#define GLYPH_COUNT (LATIN_GLYPH_COUNT + CYRILLIC_COUNT)
+
+static int glyph_index(int codepoint)
+{
+    if (codepoint >= CYRILLIC_FIRST && codepoint < CYRILLIC_FIRST + CYRILLIC_COUNT)
+        return LATIN_GLYPH_COUNT + codepoint - CYRILLIC_FIRST;
+    if (codepoint >= GLYPH_FIRST && codepoint < GLYPH_FIRST + LATIN_GLYPH_COUNT)
+        return codepoint - GLYPH_FIRST;
+    return '?' - GLYPH_FIRST;
+}
 #define FONT_COUNT 7
 #define BUTTON_FONT 5
 #define MENU_BUTTON_FONT 6
@@ -246,20 +258,20 @@ static int codepoint(const char** text)
     if (c == 0x201C || c == 0x201D) c = '"';
     if (c == 0x2013 || c == 0x2014) c = '-';
     if (c == 0x2026) c = '.';
-    if (c < GLYPH_FIRST || c >= GLYPH_FIRST + GLYPH_COUNT) c = '?';
+    if (glyph_index(c) == '?' - GLYPH_FIRST) c = '?';
     return c;
 }
 
-/* Game strings are Windows-1252; labels and search are UTF-8. */
+/* Game strings use the configured legacy code page; UI text is UTF-8. */
 #include "modern_encoding.h"
 
 static void from_game(const char* src, char* dst, size_t capacity)
 {
     size_t n = 0;
-    if (!src || !capacity) return;
-    while (*src && n + 4 < capacity) {
-        unsigned c = (unsigned char)*src++;
-        if (c >= 128 && c < 160) c = cp1252[c - 128];
+    if (!capacity) return;
+    const bool russian = russian_game_text();
+    while (src && *src && n + 4 < capacity) {
+        unsigned c = game_byte_codepoint((unsigned char)*src++, russian);
         if (c < 128) dst[n++] = (char)c;
         else if (c < 2048) {
             dst[n++] = (char)(192 | (c >> 6));
@@ -331,8 +343,13 @@ static bool make_font(NativeFont* font, unsigned char* data, float size)
     if (!bitmap || !pixels) { free(bitmap); free(pixels); return false; }
     stbtt_pack_context pack;
     stbtt_PackBegin(&pack, bitmap, side, side, 0, 1, NULL);
-    bool ok = stbtt_PackFontRange(&pack, data, 0, size * density,
-        GLYPH_FIRST, GLYPH_COUNT, font->glyphs);
+    stbtt_pack_range ranges[] = {
+        { .font_size = size * density, .first_unicode_codepoint_in_range = GLYPH_FIRST,
+          .num_chars = LATIN_GLYPH_COUNT, .chardata_for_range = font->glyphs },
+        { .font_size = size * density, .first_unicode_codepoint_in_range = CYRILLIC_FIRST,
+          .num_chars = CYRILLIC_COUNT, .chardata_for_range = font->glyphs + LATIN_GLYPH_COUNT },
+    };
+    bool ok = stbtt_PackFontRanges(&pack, data, 0, ranges, SDL_arraysize(ranges));
     stbtt_PackEnd(&pack);
     if (ok) {
         for (int i = 0; i < side * side; i++) pixels[i] = ((Uint32)bitmap[i] << 24) | 0xFFFFFF;
@@ -352,7 +369,7 @@ static float text_measure(int font_id, const char* text)
     float width = 0;
     while (*text) {
         int c = codepoint(&text);
-        width += font->glyphs[c - GLYPH_FIRST].xadvance / font->density;
+        width += font->glyphs[glyph_index(c)].xadvance / font->density;
     }
     return width;
 }
@@ -366,7 +383,7 @@ static void text_draw(int font_id, const char* text, float x, float y, SDL_Color
     float pen = x;
     while (*text) {
         int c = codepoint(&text);
-        stbtt_packedchar* g = &font->glyphs[c - GLYPH_FIRST];
+        stbtt_packedchar* g = &font->glyphs[glyph_index(c)];
         SDL_FRect src = {g->x0, g->y0, g->x1 - g->x0, g->y1 - g->y0};
         SDL_FRect dst = {pen + g->xoff / font->density,
             y + font->size + g->yoff / font->density,
@@ -738,7 +755,7 @@ static void wrap_text(const char* input,int style)
         while(*scan && *scan!='\n' && *scan!='\r') {
             const char* prev=scan;
             int c=codepoint(&scan);
-            float advance=fonts[f].glyphs[c-GLYPH_FIRST].xadvance/fonts[f].density;
+            float advance=fonts[f].glyphs[glyph_index(c)].xadvance/fonts[f].density;
             if(width+advance>text_width || scan-start>=500) {
                 end=last_space?last_space:prev;
                 if(end==start) end=scan;
@@ -771,7 +788,16 @@ static void fold(const char* src,char* dst,size_t size)
         if(c>=0xF2 && c<=0xF6) c='o';
         if(c>=0xF9 && c<=0xFC) c='u';
         if(c==0xE7) c='c';
-        dst[n++]=c<128?(char)c:'?';
+        if (c >= 0x0410 && c <= 0x042F) c += 32;
+        else if (c >= 0x0400 && c <= 0x040F) c += 80;
+        else if (c == 0x0490) c++;
+        if (c >= CYRILLIC_FIRST && c < CYRILLIC_FIRST + CYRILLIC_COUNT) {
+            if (n + 2 >= size) break;
+            dst[n++] = (char)(192 | (c >> 6));
+            dst[n++] = (char)(128 | (c & 63));
+        } else {
+            dst[n++] = c < 128 ? (char)c : '?';
+        }
     }
     dst[n]=0;
 }
@@ -1325,7 +1351,7 @@ static void main_menu_label(SDL_FRect rect,const char* label,SDL_Color color,boo
     float top=font->size,bottom=0,width=text_measure(4,label);
     if(!font->texture || width<=0)return;
     for(const char* p=label;*p;) {
-        int c=codepoint(&p);stbtt_packedchar* g=&font->glyphs[c-GLYPH_FIRST];
+        int c=codepoint(&p);stbtt_packedchar* g=&font->glyphs[glyph_index(c)];
         if(g->y1>g->y0){top=fminf(top,font->size+g->yoff/font->density);bottom=fmaxf(bottom,font->size+g->yoff2/font->density);}
     }
     if(bottom<=top)return;
@@ -1339,7 +1365,7 @@ static void main_menu_label(SDL_FRect rect,const char* label,SDL_Color color,boo
         SDL_SetTextureAlphaMod(font->texture,pass?color.a:220);
         float pen=x;
         for(const char* p=label;*p;) {
-            int c=codepoint(&p);stbtt_packedchar* g=&font->glyphs[c-GLYPH_FIRST];
+            int c=codepoint(&p);stbtt_packedchar* g=&font->glyphs[glyph_index(c)];
             SDL_FRect src={g->x0,g->y0,g->x1-g->x0,g->y1-g->y0};
             SDL_FRect dst={pen+g->xoff/font->density*scale,
                 y+(font->size+g->yoff/font->density)*scale+(pass?0:1.5f),
@@ -1484,7 +1510,7 @@ static int text_paragraph(int font,float line_height,const char* text,SDL_FRect 
         float width=0;char line[1024];
         while(*scan && *scan!='\n') {
             const char* before=scan;int c=codepoint(&scan);
-            float next=fonts[font].glyphs[c-GLYPH_FIRST].xadvance/fonts[font].density;
+            float next=fonts[font].glyphs[glyph_index(c)].xadvance/fonts[font].density;
             if((width+next>rect.w || scan-start>1000) && before>start) {scan=space && space>start ? space : before;break;}
             if(*before==' ') space=before;
             width+=next;
@@ -3364,14 +3390,24 @@ static void capture_reviews(void)
 static void verify_text_layout(void)
 {
     char converted[128],normalized[128];
-    from_game("Une qu\xEAte, une cl\xE9.",converted,sizeof(converted));
-    fold(converted,normalized,sizeof(normalized));
-    if(strcmp(normalized,"une quete, une cle.")!=0) {
+    const bool russian = russian_game_text();
+    const char* legacy = russian ? "\xC0\xF0\xEA\xE0\xED\xF3\xEC" : "Une qu\xEAte, une cl\xE9.";
+    from_game(legacy, converted, sizeof(converted));
+    fold(converted, normalized, sizeof(normalized));
+    if (russian) {
+        char round_trip[128];
+        to_game(converted, round_trip, sizeof(round_trip));
+        if (strcmp(legacy, round_trip) != 0 || strcmp(converted, "Арканум") != 0) {
+            tig_debug_printf("MODERN UI TEST FAILED: CP1251 round trip\n");
+            exit(EXIT_FAILURE);
+        }
+    }
+    if (strcmp(normalized, russian ? "арканум" : "une quete, une cle.") != 0) {
         tig_debug_printf("MODERN UI TEST FAILED: encoding/search\n");exit(EXIT_FAILURE);
     }
     char sample[12000],original[12000],rejoined[12000];
     SDL_strlcpy(sample,"1 janvier 1885\n",sizeof(sample));
-    for(int i=0;i<60;i++) SDL_strlcat(sample,"Une clé oubliée mène à une quête. ",sizeof(sample));
+    for(int i=0;i<60;i++) SDL_strlcat(sample, russian ? "Старый ключ открывает дверь. " : "Une clé oubliée mène à une quête. ", sizeof(sample));
     for(int i=0;i<400;i++) SDL_strlcat(sample,"w",sizeof(sample));
     SDL_strlcat(sample," fin.",sizeof(sample));
     size_t k=0;
@@ -3393,7 +3429,7 @@ static void verify_text_layout(void)
         }
     }
     text_width=saved_width;line_count=0;dirty=true;
-    tig_debug_printf("MODERN UI TEST PASS: CP1252 accents, search normalization, lossless wrapping at 4 widths\n");
+    tig_debug_printf("MODERN UI TEST PASS: encoding, search normalization, lossless wrapping at 4 widths\n");
 }
 
 #include "modern_map_startup.inc"

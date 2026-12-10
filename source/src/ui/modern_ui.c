@@ -1451,9 +1451,74 @@ static void fitted_texture(SDL_Texture* texture,float width,float height,SDL_FRe
     SDL_RenderTexture(renderer,texture,NULL,&rect);
 }
 
+/* Optional PNG sidecars preserve the catalogue ID and classic BMPs. */
+typedef struct HdPortrait {
+    int number;
+    Uint64 age;
+    SDL_Texture* texture;
+    int width;
+    int height;
+} HdPortrait;
+
+static HdPortrait hd_portraits[8];
+static Uint64 hd_portrait_clock;
+
+static HdPortrait* hd_portrait(int number)
+{
+    HdPortrait* oldest = &hd_portraits[0];
+    for (size_t i = 0; i < SDL_arraysize(hd_portraits); i++) {
+        HdPortrait* entry = &hd_portraits[i];
+        if (entry->age && entry->number == number) {
+            entry->age = ++hd_portrait_clock;
+            return entry;
+        }
+        if (entry->age < oldest->age) oldest = entry;
+    }
+
+    SDL_DestroyTexture(oldest->texture);
+    *oldest = (HdPortrait){.number = number, .age = ++hd_portrait_clock};
+
+    char bitmap[260];
+    portrait_path(number, bitmap, sizeof(bitmap), 64);
+    const char* name = SDL_strrchr(bitmap, '\\');
+    if (!name || SDL_strchr(name + 1, '/')) return oldest;
+    name++;
+    size_t length = SDL_strlen(name);
+    if (length <= 4 || SDL_strcasecmp(name + length - 4, ".bmp") != 0) return oldest;
+
+    char path[300];
+    int written = SDL_snprintf(path, sizeof(path), "modern-ui/hd-portraits/%.*s.png",
+        (int)length - 4, name);
+    if (written < 0 || (size_t)written >= sizeof(path)) return oldest;
+
+    int width, height;
+    unsigned char* pixels = portrait_image_load(path, &width, &height);
+    if (!pixels) return oldest;
+    if (width <= 2048 && height <= 2048) {
+        SDL_Surface* surface = SDL_CreateSurfaceFrom(width, height,
+            SDL_PIXELFORMAT_RGBA32, pixels, width * 4);
+        if (surface) {
+            oldest->texture = SDL_CreateTextureFromSurface(renderer, surface);
+            SDL_DestroySurface(surface);
+        }
+        if (oldest->texture) {
+            oldest->width = width;
+            oldest->height = height;
+            SDL_SetTextureScaleMode(oldest->texture, SDL_SCALEMODE_LINEAR);
+            if (SDL_getenv("ARCANUM_HD_PORTRAIT_TRACE")) {
+                tig_debug_printf("HD portrait: id=%d size=%dx%d file=%s\n",
+                    number, width, height, path);
+            }
+        }
+    }
+    stbi_image_free(pixels);
+    return oldest;
+}
+
 static void draw_portrait(int number,SDL_FRect rect)
 {
-    if(number!=portrait_number) {
+    HdPortrait* hd = hd_portrait(number);
+    if (!hd->texture && number!=portrait_number) {
         SDL_DestroyTexture(portrait_texture);portrait_texture=NULL;portrait_number=number;
         char path[260];portrait_path(number,path,sizeof(path),128);
         TigVideoBuffer* buffer=NULL;
@@ -1469,7 +1534,8 @@ static void draw_portrait(int number,SDL_FRect rect)
     }
     fill(rect,(SDL_Color){17,12,9,255});outline(rect,GOLD);
     rect.x+=5;rect.y+=5;rect.w-=10;rect.h-=10;
-    fitted_texture(portrait_texture,portrait_width,portrait_height,rect);
+    if (hd->texture) fitted_texture(hd->texture, hd->width, hd->height, rect);
+    else fitted_texture(portrait_texture, portrait_width, portrait_height, rect);
 }
 
 /* Wrap at Unicode character boundaries, preserving text and explicit newlines.
@@ -3316,6 +3382,11 @@ void modern_ui_exit(void)
     map_cache_clear();
     SDL_DestroyTexture(inventory_actions_texture);inventory_actions_texture=NULL;
     SDL_DestroyTexture(portrait_texture);portrait_texture=NULL;portrait_number=-1;
+    for (size_t i = 0; i < SDL_arraysize(hd_portraits); i++) {
+        SDL_DestroyTexture(hd_portraits[i].texture);
+        hd_portraits[i] = (HdPortrait){0};
+    }
+    hd_portrait_clock = 0;
     SDL_DestroyTexture(save_texture);save_texture=NULL;thumbnail_index=-2;
     wood_texture=paper_texture=NULL;
     SDL_free(book_font_data);

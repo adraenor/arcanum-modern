@@ -153,7 +153,7 @@ func showLauncherAttempt(a *application, p preferences, software bool, log io.Wr
 			}
 			switch action {
 			case "github", "releases":
-				address := "https://github.com/cdomergue/arcanum-modern"
+				address := repositoryURL
 				if action == "releases" {
 					address = releasesURL
 				}

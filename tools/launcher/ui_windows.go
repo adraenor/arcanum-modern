@@ -362,7 +362,7 @@ func windowProcedure(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 		case 114:
 			syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW").Call(hwnd, ptr("open"), ptr(releasesURL), 0, 0, 1)
 		case 113:
-			syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW").Call(hwnd, ptr("open"), ptr("https://github.com/cdomergue/arcanum-modern"), 0, 0, 1)
+			syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW").Call(hwnd, ptr("open"), ptr(repositoryURL), 0, 0, 1)
 		}
 		w.refresh()
 		return 0

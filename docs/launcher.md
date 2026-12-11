@@ -35,7 +35,7 @@ starts and loads these overlays. HD map preparation remains in the game.
 
 ## Update boundaries
 
-Only newer stable releases from `cdomergue/arcanum-modern` are eligible. The
+Only newer stable releases from `adraenor/arcanum-modern` are eligible. The
 launcher selects its platform ZIP, checks its SHA-256 against `SHA256SUMS.txt`,
 then verifies the target, version and every file in the package manifest.
 Extraction rejects traversal, duplicate paths, links, oversized payloads and

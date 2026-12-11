@@ -47,6 +47,14 @@ Download the [installer](https://github.com/cdomergue/arcanum-modern/releases/la
 Game text follows the installed game's language. Additional interface text has
 partial French and English support.
 
+For fan translations, set `GameEncoding` in `modern-ui/settings.ini` to match
+the encoding of the game's MES and DLG files, then restart the game. Use
+`GameEncoding=windows-1251` for Cyrillic, `GameEncoding=windows-1250` for
+Central European text or `GameEncoding=utf-8` for UTF-8 resources. English
+and French installations use Windows-1252 by default. The environment
+variable `ARCANUM_GAME_ENCODING` overrides the file for the current launch.
+Use the same encoding when reopening saves with non-ASCII names.
+
 ### Player housing
 
 Edwin Harrow, in the office inside Tarant Town Hall, sells a furnished woodland house for 10,000

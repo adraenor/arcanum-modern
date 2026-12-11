@@ -27,6 +27,7 @@
 #include "game/critter.h"
 #include "game/combat.h"
 #include "game/location.h"
+#include "game/name.h"
 #include "game/roof.h"
 #include "game/tile_block.h"
 #include "game/gsound.h"
@@ -124,6 +125,7 @@ static unsigned char* book_font_data;
 static size_t book_font_size;
 static ArtTexture arts[512];
 static int art_count;
+static size_t art_png_bytes;
 static SDL_Texture *wood_texture, *paper_texture;
 static SDL_Texture* menu_background;
 static SDL_Texture* main_menu_texture;
@@ -579,12 +581,78 @@ static void hud_button_surface(SDL_FRect rect,bool selected,bool available,bool 
         outline((SDL_FRect){rect.x+3,rect.y+3,rect.w-6,rect.h-6},UI_RED_BORDER);
 }
 
+/* PNG replacements keep the inventory ART palette and frame identity. */
+static SDL_Texture* art_inventory_png(tig_art_id_t id, int* width, int* height)
+{
+    if (tig_art_type(id) != TIG_ART_TYPE_ITEM
+        || tig_art_item_id_disposition_get(id) != TIG_ART_ITEM_DISPOSITION_INVENTORY
+        || tig_art_id_frame_get(id) != 0 || tig_art_id_rotation_get(id) != 0) {
+        return NULL;
+    }
+
+    char resource[260];
+    if (name_resolve_path(id, resource, sizeof(resource)) != TIG_OK) return NULL;
+    const char* name = SDL_strrchr(resource, '\\');
+    if (!name || SDL_strchr(++name, '/')) return NULL;
+    size_t length = SDL_strlen(name);
+    if (length <= 4 || SDL_strcasecmp(name + length - 4, ".art") != 0) return NULL;
+
+    int palette = tig_art_id_palette_get(id);
+    char path[300];
+    int written = palette == 0
+        ? SDL_snprintf(path, sizeof(path), "modern-ui/hd-icons/%.*s.png", (int)length - 4, name)
+        : SDL_snprintf(path, sizeof(path), "modern-ui/hd-icons/%.*s.p%d.png", (int)length - 4, name, palette);
+    if (written < 0 || (size_t)written >= sizeof(path)) return NULL;
+    for (char* ch = path; *ch; ch++) *ch = (char)SDL_tolower((unsigned char)*ch);
+
+    SDL_PathInfo info;
+    if (!SDL_GetPathInfo(path, &info) || info.type != SDL_PATHTYPE_FILE || info.size > 1024 * 1024) return NULL;
+
+    size_t size;
+    void* bytes = SDL_LoadFile(path, &size);
+    if (!bytes) return NULL;
+    static const unsigned char png_signature[] = {137, 'P', 'N', 'G', 13, 10, 26, 10};
+    int channels;
+    unsigned char* pixels = NULL;
+    if (size >= sizeof(png_signature) && size <= 1024 * 1024
+        && SDL_memcmp(bytes, png_signature, sizeof(png_signature)) == 0
+        && stbi_info_from_memory(bytes, (int)size, width, height, &channels)
+        && *width > 0 && *height > 0 && *width <= 256 && *height <= 256
+        && art_png_bytes + (size_t)*width * *height * 4 <= 16 * 1024 * 1024) {
+        pixels = stbi_load_from_memory(bytes, (int)size, width, height, &channels, 4);
+    }
+    SDL_free(bytes);
+    if (!pixels) return NULL;
+
+    SDL_Texture* texture = NULL;
+    SDL_Surface* surface = SDL_CreateSurfaceFrom(*width, *height, SDL_PIXELFORMAT_RGBA32, pixels, *width * 4);
+    if (surface) {
+        texture = SDL_CreateTextureFromSurface(renderer, surface);
+        SDL_DestroySurface(surface);
+    }
+    stbi_image_free(pixels);
+    if (texture) {
+        SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_LINEAR);
+        art_png_bytes += (size_t)*width * *height * 4;
+    }
+    return texture;
+}
+
 static ArtTexture* art_get(tig_art_id_t id)
 {
     for (int i=0;i<art_count;i++) if (arts[i].id==id) return &arts[i];
     if (art_count >= (int)SDL_arraysize(arts)) return NULL;
     TigArtFrameData fd;
     if (tig_art_frame_data(id,&fd)!=TIG_OK || fd.width<=0 || fd.height<=0) return NULL;
+    int png_width, png_height;
+    SDL_Texture* png = art_inventory_png(id, &png_width, &png_height);
+    if (png) {
+        ArtTexture* art = &arts[art_count++];
+        *art = (ArtTexture){.id = id, .texture = png, .width = png_width, .height = png_height};
+        return art;
+    }
+
     TigVideoBufferCreateInfo ci = {0};
     ci.width=fd.width; ci.height=fd.height;
     ci.background_color=tig_color_make(255,0,255);
@@ -3367,6 +3435,7 @@ void modern_ui_exit(void)
     for(int i=0;i<FONT_COUNT;i++) {SDL_DestroyTexture(fonts[i].texture);fonts[i].texture=NULL;}
     for(int i=0;i<art_count;i++) SDL_DestroyTexture(arts[i].texture);
     art_count=0;
+    art_png_bytes=0;
     SDL_DestroyTexture(wood_texture);SDL_DestroyTexture(paper_texture);
     SDL_DestroyTexture(menu_background);menu_background=NULL;
     SDL_DestroyTexture(main_menu_texture);main_menu_texture=NULL;

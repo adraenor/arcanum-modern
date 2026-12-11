@@ -47,6 +47,14 @@ Download the [installer](https://github.com/cdomergue/arcanum-modern/releases/la
 Game text follows the installed game's language. Additional interface text has
 partial French and English support.
 
+For a fan translation using Windows-1250 or UTF-8, set
+`ARCANUM_GAME_ENCODING` to `windows-1250` or `utf-8` before starting the game.
+This selects the encoding for the native interface's game text and text input.
+Use the same encoding when opening saves with non-ASCII names. By default the
+game uses Windows-1252. Configure Windows-1250 on Linux with
+`ARCANUM_GAME_ENCODING=windows-1250 ./"Play Arcanum Renaissance.sh"` or in
+PowerShell with `$env:ARCANUM_GAME_ENCODING = 'windows-1250'` before launching.
+
 ### Player housing
 
 Edwin Harrow, in the office inside Tarant Town Hall, sells a furnished woodland house for 10,000

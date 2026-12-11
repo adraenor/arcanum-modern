@@ -23,6 +23,8 @@ static void modern_mainmenu_save_description_set(const char* name){SDL_strlcpy(s
 
 int main(void)
 {
+    SDL_Environment* environment = SDL_GetEnvironment();
+    assert(SDL_SetEnvironmentVariable(environment, "ARCANUM_GAME_ENCODING", "windows-1252", true));
     name_replace=true;
     menu_name_input("Alice",false);
     assert(strcmp(character_name,"Alice")==0);
@@ -54,6 +56,32 @@ int main(void)
     char encoded[8];
     to_game("œ€Ÿ",encoded,sizeof(encoded));assert(strcmp(encoded,"\x9c\x80\x9f")==0);
     to_game("\xff\xe2\x82",encoded,sizeof(encoded));assert(!*encoded);
-    puts("PASS: character/save names, ASCII, accents, CP1252 punctuation, replacement, deletion and 23-byte limit without iconv");
+    char decoded[64];
+    from_game("Cl\xe9 \x9c", decoded, sizeof(decoded));
+    assert(strcmp(decoded, "Clé œ") == 0);
+
+    assert(SDL_SetEnvironmentVariable(environment, "ARCANUM_GAME_ENCODING", "cp1250", true));
+    from_game("\xE8\xF8\xEC\x9A\x9E\xF9\x9D\xEF\xF2", decoded, sizeof(decoded));
+    assert(strcmp(decoded, "čřěšžůťďň") == 0);
+    name_replace=true;
+    menu_name_input("Łódź",false);
+    assert(strcmp(save_name,"\xA3\xF3""d\x9F")==0);
+    menu_name_input("",true);
+    assert(strcmp(save_name,"\xA3\xF3""d")==0);
+
+    assert(SDL_SetEnvironmentVariable(environment, "ARCANUM_GAME_ENCODING", "UTF-8", true));
+    from_game("\xEF\xBB\xBF""Český jazyk", decoded, sizeof(decoded));
+    assert(strcmp(decoded, "Český jazyk") == 0);
+    name_replace=true;
+    menu_name_input("1234567890123456789012č",false);
+    assert(strcmp(save_name,"1234567890123456789012")==0);
+    menu_name_input("",true);
+    menu_name_input("řč",false);
+    assert(strcmp(save_name,"123456789012345678901ř")==0);
+    menu_name_input("",true);
+    assert(strcmp(save_name,"123456789012345678901")==0);
+    from_game("čř",decoded,4);
+    assert(strcmp(decoded,"č")==0);
+    puts("PASS: character/save names, CP1252, CP1250 and UTF-8 round trips, replacement, deletion and byte limits without iconv");
     return 0;
 }

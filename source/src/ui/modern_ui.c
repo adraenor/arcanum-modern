@@ -250,28 +250,9 @@ static int codepoint(const char** text)
     return c;
 }
 
-/* Game strings are Windows-1252; labels and search are UTF-8. */
+/* Game strings are Windows-1252; optional game encodings are converted
+ * to UTF-8 at the native interface boundary. */
 #include "modern_encoding.h"
-
-static void from_game(const char* src, char* dst, size_t capacity)
-{
-    size_t n = 0;
-    if (!src || !capacity) return;
-    while (*src && n + 4 < capacity) {
-        unsigned c = (unsigned char)*src++;
-        if (c >= 128 && c < 160) c = cp1252[c - 128];
-        if (c < 128) dst[n++] = (char)c;
-        else if (c < 2048) {
-            dst[n++] = (char)(192 | (c >> 6));
-            dst[n++] = (char)(128 | (c & 63));
-        } else {
-            dst[n++] = (char)(224 | (c >> 12));
-            dst[n++] = (char)(128 | ((c >> 6) & 63));
-            dst[n++] = (char)(128 | (c & 63));
-        }
-    }
-    dst[n] = 0;
-}
 
 static SDL_Texture* rgba_texture(int w, int h, Uint32* pixels)
 {
@@ -771,6 +752,12 @@ static void fold(const char* src,char* dst,size_t size)
         if(c>=0xF2 && c<=0xF6) c='o';
         if(c>=0xF9 && c<=0xFC) c='u';
         if(c==0xE7) c='c';
+        if(c==0xFD || c==0xFF) c='y';
+        static const Uint16 central_european[] = {0x0102, 0x0103, 0x0104, 0x0105, 0x0106, 0x0107, 0x010C, 0x010D, 0x010E, 0x010F, 0x0118, 0x0119, 0x011A, 0x011B, 0x0139, 0x013A, 0x013D, 0x013E, 0x0141, 0x0142, 0x0143, 0x0144, 0x0147, 0x0148, 0x0150, 0x0151, 0x0154, 0x0155, 0x0158, 0x0159, 0x015A, 0x015B, 0x015E, 0x015F, 0x0160, 0x0161, 0x0162, 0x0163, 0x0164, 0x0165, 0x016E, 0x016F, 0x0170, 0x0171, 0x0179, 0x017A, 0x017B, 0x017C, 0x017D, 0x017E};
+        static const char search_ascii[] = "aaaaccccddeeeellllllnnnnoorrrrssssssttttuuuuzzzzzz";
+        for (size_t i = 0; i < SDL_arraysize(central_european); i++) {
+            if (c == central_european[i]) {c = search_ascii[i]; break;}
+        }
         dst[n++]=c<128?(char)c:'?';
     }
     dst[n]=0;
@@ -3364,10 +3351,30 @@ static void capture_reviews(void)
 static void verify_text_layout(void)
 {
     char converted[128],normalized[128];
-    from_game("Une qu\xEAte, une cl\xE9.",converted,sizeof(converted));
-    fold(converted,normalized,sizeof(normalized));
-    if(strcmp(normalized,"une quete, une cle.")!=0) {
-        tig_debug_printf("MODERN UI TEST FAILED: encoding/search\n");exit(EXIT_FAILURE);
+    const GameTextEncoding encoding = game_text_encoding();
+    const bool central_european = encoding == GAME_TEXT_CP1250 || encoding == GAME_TEXT_UTF8;
+    const char* central_sample = "Příliš žluťoučký kůň;  Łódź, zażółć";
+    const char* legacy = "Une qu\xEAte, une cl\xE9.";
+    if (encoding == GAME_TEXT_UTF8) legacy = central_sample;
+    if (encoding == GAME_TEXT_CP1250)
+        legacy = "P\xF8""\xED""li\x9A"" \x9E""lu\x9D""ou\xE8""k\xFD"" k\xF9""\xF2"";  \xA3""\xF3""d\x9F"", za\xBF""\xF3""\xB3""\xE6";
+    from_game(legacy, converted, sizeof(converted));
+    fold(converted, normalized, sizeof(normalized));
+    if (central_european) {
+        char encoded[128], bounded[4];
+        to_game(central_sample, encoded, sizeof(encoded));
+        to_game("čř", bounded, sizeof(bounded));
+        if (strcmp(converted, central_sample) != 0 || strcmp(encoded, legacy) != 0
+            || (encoding == GAME_TEXT_UTF8 && strcmp(bounded, "č") != 0)) {
+            tig_debug_printf("MODERN UI TEST FAILED: CP1250/UTF-8 conversion\n");
+            exit(EXIT_FAILURE);
+        }
+        tig_debug_printf("MODERN UI TEST PASS: Central European text and byte limits\n");
+    }
+    const char* expected = central_european ? "prilis zlutoucky kun;  lodz, zazolc" : "une quete, une cle.";
+    if (strcmp(normalized, expected) != 0) {
+        tig_debug_printf("MODERN UI TEST FAILED: encoding/search\n");
+        exit(EXIT_FAILURE);
     }
     char sample[12000],original[12000],rejoined[12000];
     SDL_strlcpy(sample,"1 janvier 1885\n",sizeof(sample));
@@ -3393,7 +3400,7 @@ static void verify_text_layout(void)
         }
     }
     text_width=saved_width;line_count=0;dirty=true;
-    tig_debug_printf("MODERN UI TEST PASS: CP1252 accents, search normalization, lossless wrapping at 4 widths\n");
+    tig_debug_printf("MODERN UI TEST PASS: encoding, search normalization, lossless wrapping at 4 widths\n");
 }
 
 #include "modern_map_startup.inc"

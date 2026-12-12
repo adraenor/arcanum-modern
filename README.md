@@ -293,7 +293,7 @@ player and is saved between sessions.
 
 ## Video
 
-[Watch the presentation video](https://www.youtube.com/watch?v=aElikFnVZpw).
+[Watch the presentation video](https://www.youtube.com/watch?v=O50LVRPCGFI). 
 
 ## Screenshots
 

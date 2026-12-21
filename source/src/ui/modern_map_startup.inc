@@ -1,3 +1,5 @@
+#include "modern_map_dialog_frame.h"
+
 enum { MAP_START, MAP_PLAY, MAP_SKIP, MAP_CHOICES };
 
 static void map_progress_bar(SDL_FRect track, float fraction, bool waiting)
@@ -89,6 +91,7 @@ static bool prepare_maps(const char* executable, bool manual)
         else if (progress.total) SDL_snprintf(status, sizeof(status), "%d%%  —  %llu / %llu", (int)(fraction * 100), progress.done, progress.total);
         else SDL_strlcpy(status, tr("Vérification et préparation…", "Checking and preparing…"), sizeof(status));
         SDL_FRect choices[MAP_CHOICES];
+        modern_map_dialog_clear_frame(renderer);
         draw_map_dialog(asking, manual, failed, status, fraction, !progress.total, selection, clicked, choices);
         SDL_RenderPresent(renderer);
         int count = asking ? MAP_CHOICES : 1;

@@ -47,6 +47,7 @@
 #include "ui/inven_ui.h"
 #include "ui/follower_ui.h"
 #include "ui/dialog_ui.h"
+#include "game/dialog_presentation.h"
 #include "ui/wmap_ui.h"
 #include "ui/tb_ui.h"
 #include "ui/spell_ui.h"
@@ -3348,6 +3349,16 @@ static void save_settings(void)
     }
 }
 
+void modern_ui_normalize_game_text(const char* source, char* destination, size_t capacity)
+{
+    from_game(source, destination, capacity);
+}
+
+bool modern_ui_game_text_is_utf8(void)
+{
+    return settings_loaded && game_encoding == GAME_TEXT_UTF8;
+}
+
 static void load_settings(void)
 {
     ProgressionRules defaults={50,100};
@@ -3746,7 +3757,7 @@ static SDL_Texture* make_material(bool paper)
     return rgba_texture(256,256,pixels);
 }
 
-bool modern_ui_init(void)
+static bool modern_ui_start(void)
 {
     modern_health_reset();
     if(SDL_getenv("ARCANUM_LEGACY_UI")) return false;
@@ -3835,6 +3846,13 @@ bool modern_ui_init(void)
     tig_debug_printf("Arcanum Modern: native interface initialized.\n");
     tig_font_set_text_backend(&classic_text_backend);
     return true;
+}
+
+bool modern_ui_init(void)
+{
+    if(modern_ui_start()) return true;
+    classic_text_start();
+    return false;
 }
 
 bool modern_ui_enabled(void) {return enabled;}

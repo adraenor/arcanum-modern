@@ -81,7 +81,7 @@ Download the package for your platform from
 | --- | --- |
 | Windows x64 | Run [the setup](https://github.com/adraenor/arcanum-modern/releases/latest/download/ArcanumModern-windows-x64-setup.exe) and select your Arcanum folder. Launch from the desktop or Start menu shortcut. For the ZIP, extract into the game folder and run **Play Arcanum Renaissance.bat**. |
 | macOS Apple Silicon | Requires macOS 11 or later. Extract the arm64 ZIP into the game folder and open **Arcanum Modern.app**. |
-| macOS Intel (experimental) | The build targets macOS 13 or later. Extract `ArcanumModern-macos-x86_64-experimental.zip` into a separate copy of the game folder and open **Arcanum Modern.app**. |
+| macOS Intel | The build targets macOS 13 or later. Extract the x86_64 ZIP into the game folder and open **Arcanum Modern.app**. |
 | Linux x64 | Extract the ZIP into the game folder and run **Play Arcanum Renaissance.sh**, or enter `./"Play Arcanum Renaissance.sh"` in a terminal there. |
 
 Installation preserves the original executable, saved games and personal settings.
@@ -135,7 +135,9 @@ You can keep your existing game installation, saves and settings.
 The Windows setup and all platform ZIPs include the Renaissance launcher.
 Desktop shortcuts, the macOS application and the Play scripts open it. It downloads
 and installs newer stable releases before starting the game. Release notes are
-displayed in a scrollable panel in their published language.
+displayed in a scrollable panel in their published language. The **News** tab
+preserves Markdown formatting. Drag a window edge or corner to enlarge the
+launcher. The panel shows more lines at the same text size.
 
 By default, the launcher waits for you to press **Play**. Check **Launch the game
 automatically** to start after the countdown. The launcher remembers your choice.

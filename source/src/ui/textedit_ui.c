@@ -407,10 +407,11 @@ bool textedit_ui_process_message(TigMessage* msg)
                 old_width = textedit_ui_next(textedit_ui_pos) - textedit_ui_pos;
             }
 
-            // Check max string size.
+            // Check max string size. Earlier characters may already be written,
+            // so the change is still reported.
             if (width > old_width
                 && textedit_ui_len + width - old_width > textedit_ui_current_textedit->size) {
-                return true;
+                break;
             }
 
             // Write character at cursor.

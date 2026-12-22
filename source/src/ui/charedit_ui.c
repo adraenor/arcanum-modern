@@ -124,6 +124,7 @@ typedef struct S5C8CA8 {
     tig_button_handle_t button_handle;
 } S5C8CA8;
 
+static void charedit_name_get(int64_t obj, char* name, size_t size);
 static void charedit_trim_text(char* str, tig_font_handle_t font, int max_width);
 static void charedit_refresh_basic_info(void);
 static bool charedit_window_message_filter(TigMessage* msg);
@@ -1243,23 +1244,51 @@ void charedit_refresh(void)
 }
 
 /**
- * Shortens `str` until it is at most `max_width` pixels wide.
+ * Copies the name of `obj` into `name`.
+ *
+ * A stored player name comes from the save and has no length limit, so it is cut
+ * to `size`.
+ */
+void charedit_name_get(int64_t obj, char* name, size_t size)
+{
+    char* player_name = NULL;
+
+    if (obj_field_int32_get(obj, OBJ_F_TYPE) != OBJ_TYPE_PC) {
+        object_examine(obj, obj, name);
+        return;
+    }
+
+    name[0] = '\0';
+    obj_field_string_get(obj, OBJ_F_PC_PLAYER_NAME, &player_name);
+    if (player_name != NULL) {
+        if (SDL_strlcpy(name, player_name, size) >= size) {
+            // The cut can fall inside a letter.
+            name[modern_ui_classic_trim_offset(name, strlen(name))] = '\0';
+        }
+        FREE(player_name);
+    }
+}
+
+/**
+ * Removes letters from the end of `str` until it is at most `max_width` pixels
+ * wide.
  */
 void charedit_trim_text(char* str, tig_font_handle_t font, int max_width)
 {
-    TigFont font_desc;
     size_t len = strlen(str);
 
     tig_font_push(font);
-    font_desc.flags = 0;
-    font_desc.str = str;
-    for (;;) {
-        font_desc.width = 0;
+    while (len > 0) {
+        TigFont font_desc = { 0 };
+
+        font_desc.str = str;
         tig_font_measure(&font_desc);
-        if (font_desc.width <= max_width || len == 0) {
+        if (font_desc.width <= max_width) {
             break;
         }
-        str[--len] = '\0';
+
+        len = modern_ui_classic_trim_offset(str, len);
+        str[len] = '\0';
     }
     tig_font_pop();
 }
@@ -1287,7 +1316,7 @@ void charedit_refresh_basic_info(void)
 
     sub_55B880(charedit_window_handle, charedit_flare12_white_font, stru_5C81E0, NULL, -1, 13);
 
-    object_examine(charedit_obj, charedit_obj, name);
+    charedit_name_get(charedit_obj, name, sizeof(name));
     charedit_trim_text(name, charedit_morph15_yellow_font, 243);
 
     snprintf(buffers[0], sizeof(buffers[0]),

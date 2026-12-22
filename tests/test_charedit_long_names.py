@@ -8,12 +8,15 @@ import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-source = (root / 'source/src/ui/charedit_ui.c').read_text(encoding='utf-8')
+ui = root / 'source/src/ui'
+source = (ui / 'charedit_ui.c').read_text(encoding='utf-8')
+classic = (ui / 'modern_classic_text.inc').read_text(encoding='utf-8')
+floating = (ui / 'modern_floating_text.inc').read_text(encoding='utf-8')
 
 
-def function(name):
-    match = re.search(r'^\w+ ' + name + r'\([^;{]*\)\n\{', source, re.M)
-    return source[match.start():source.index('\n}', match.start()) + 2] if match else ''
+def function(name, text=source):
+    match = re.search(r'^(?:static )?\w+ ' + name + r'\([^;{]*\)\n\{', text, re.M)
+    return text[match.start():text.index('\n}', match.start()) + 2] + '\n' if match else ''
 
 
 # The technology panel also draws art and buttons. Take only its text buffers
@@ -30,13 +33,15 @@ code = r"""
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define MAX_STRING 2000
 #define GRAVITY_CENTER_HORIZONTAL 1
 #define GRAVITY_CENTER_VERTICAL 2
 #define HRP_SHIFT 240
-enum { OBJ_F_TYPE, OBJ_TYPE_PC, OBJ_TYPE_NPC };
+#define FREE(p) (names_alive--, free(p))
+enum { OBJ_F_TYPE, OBJ_F_PC_PLAYER_NAME, OBJ_TYPE_PC, OBJ_TYPE_NPC };
 enum { STAT_RACE, STAT_GENDER, STAT_AGE };
 enum { CHAREDIT_STAT_UNSPENT_POINTS, CHAREDIT_STAT_LEVEL, CHAREDIT_STAT_XP_TO_NEXT_LEVEL };
 typedef int tig_font_handle_t;
@@ -52,28 +57,53 @@ static int charedit_morph15_white_font, charedit_morph15_yellow_font, charedit_f
 static int charedit_garmond9_white_font;
 static S5C8150 stru_5C8150[9], stru_5C81E0[13], stru_5C8850[7], stru_5C88C0[7];
 static const char *object_name, *item_names[2];
-static int obj_type, fonts;
-static char drawn[MAX_STRING];
+static int obj_type, fonts, names_alive;
+static char drawn[3 * MAX_STRING];
 
-/* Ten pixels a letter. An incomplete letter at the end takes no space, as in the UTF-8 backend. */
-static int letters(const char* s)
+/* The production trimming helper decides what one letter is. */
+typedef enum { GAME_TEXT_LEGACY, GAME_TEXT_UTF8 } GameTextEncoding;
+static GameTextEncoding encoding = GAME_TEXT_UTF8;
+static const char* book_font_data = "loaded";
+static GameTextEncoding floating_text_encoding(void) { return encoding; }
+""" + function('floating_text_step', floating) + function('classic_utf8_tail', classic) \
+    + function('modern_ui_classic_trim_offset', classic) + r"""
+static size_t SDL_strlcpy(char* dst, const char* src, size_t size)
 {
-    int count = 0;
-    while (*s) {
-        int size = (*s & 0x80) == 0 ? 1 : (*s & 0xE0) == 0xC0 ? 2 : 3;
-        assert((*s & 0xC0) != 0x80);
-        for (int i = 1; i < size; i++) {
-            if (s[i] == 0) return count;
-            assert((s[i] & 0xC0) == 0x80);
-        }
-        s += size;
-        count++;
+    size_t len = strlen(src);
+    if (size) {
+        size_t count = len < size ? len : size - 1;
+        memcpy(dst, src, count);
+        dst[count] = 0;
     }
-    return count;
+    return len;
+}
+
+/* Ten pixels a letter, or a byte for the bitmap font. As in the UTF-8 backend,
+ * a byte order mark and an incomplete letter at the end take no space. */
+static int text_width(const char* s)
+{
+    int width = 0;
+    if (encoding != GAME_TEXT_UTF8 || !book_font_data) return 10 * (int)strlen(s);
+    while (*s) {
+        const char* start = s;
+        int code = floating_text_step(&s);
+        if (code < 0) {
+            assert(classic_utf8_tail(start));
+            break;
+        }
+        if (code != 0xFEFF) width += 10;
+    }
+    return width;
 }
 static void tig_font_push(int font) { (void)font; fonts++; }
 static void tig_font_pop(void) { fonts--; }
-static void tig_font_measure(TigFont* font) { assert(fonts == 1); font->width = 10 * letters(font->str); }
+static void tig_font_measure(TigFont* font)
+{
+    /* Production reads these as input. */
+    assert(fonts == 1 && font->width == 0 && font->height == 0 && font->flags == 0);
+    font->width = text_width(font->str);
+    font->height = 12;
+}
 static int tig_window_data(int window, TigWindowData* data)
 {
     assert(window == charedit_tech_win);
@@ -87,7 +117,19 @@ static int charedit_stat_value_get(int64_t obj, int stat) { (void)obj; return st
 static int stat_level_get(int64_t obj, int stat) { (void)obj; return stat; }
 static const char* race_name(int race) { (void)race; return "RACE"; }
 static const char* gender_name(int gender) { (void)gender; return "GENDER"; }
-static void object_examine(int64_t obj, int64_t pc, char* buffer) { (void)obj; (void)pc; strcpy(buffer, object_name); }
+static void object_examine(int64_t obj, int64_t pc, char* buffer) { (void)obj; (void)pc; strcpy(buffer, object_name ? object_name : ""); }
+static void obj_field_string_get(int64_t obj, int field, char** value)
+{
+    (void)obj;
+    assert(field == OBJ_F_PC_PLAYER_NAME);
+    *value = NULL;
+    if (object_name) {
+        *value = malloc(strlen(object_name) + 1);
+        assert(*value);
+        strcpy(*value, object_name);
+        names_alive++;
+    }
+}
 static const char* schematic_ui_learned_schematic_product_name(int tech, int degree)
 {
     (void)tech; (void)degree;
@@ -104,8 +146,8 @@ static void sub_55B880(int window, int font, S5C8150* items, const char** list, 
     (void)window; (void)font; (void)a5; (void)count;
     if (list && items == &stru_5C8150[3]) snprintf(drawn, sizeof(drawn), "%s", list[0]);
 }
-""" + function('charedit_trim_text').replace('void ', 'static void ', 1) + '\n' \
-    + function('charedit_refresh_basic_info').replace('void ', 'static void ', 1) + r"""
+""" + function('charedit_name_get') + function('charedit_trim_text') \
+    + function('charedit_refresh_basic_info') + r"""
 static void component_lines(void)
 {
 """ + ('    TigWindowData window_data;\n    TigRect text_rect;\n' if 'text_rect' in lines else '') + buffers + r"""
@@ -117,18 +159,27 @@ static void component_lines(void)
     }
 }
 
-#define ZH "\xd0\xb6"
-#define ZH5 ZH ZH ZH ZH ZH
-#define ZH20 ZH5 ZH5 ZH5 ZH5
+#define X5(a) a a a a a
+#define X20(a) X5(a) X5(a) X5(a) X5(a)
+#define ZH "\xd0\xb6"             /* two bytes */
+#define EURO "\xe2\x82\xac"       /* three bytes */
+#define CLEF "\xf0\x9d\x84\x9e"   /* four bytes */
+#define NTILDE "\xf1"             /* one byte in Windows-1252 */
+#define BOM "\xef\xbb\xbf"
+
+static void name_as(int type, const char* text, const char* expected)
+{
+    object_name = text;
+    obj_type = type;
+    charedit_refresh_basic_info();
+    assert(fonts == 0 && names_alive == 0);
+    assert(strcmp(drawn, expected) == 0);
+}
 
 static void name(const char* text, const char* expected)
 {
-    object_name = text;
-    for (obj_type = OBJ_TYPE_PC; obj_type <= OBJ_TYPE_NPC; obj_type++) {
-        charedit_refresh_basic_info();
-        assert(fonts == 0);
-        assert(letters(drawn) == letters(expected) && strncmp(drawn, expected, strlen(expected)) == 0);
-    }
+    name_as(OBJ_TYPE_PC, text, expected);
+    name_as(OBJ_TYPE_NPC, text, expected);
 }
 
 static void components(const char* a, const char* b, const char* expected)
@@ -137,31 +188,91 @@ static void components(const char* a, const char* b, const char* expected)
     item_names[1] = b;
     component_lines();
     assert(fonts == 0);
-    assert(letters(drawn) == letters(expected) && strncmp(drawn, expected, strlen(expected)) == 0);
+    assert(strcmp(drawn, expected) == 0);
     /* The text starts 46 pixels into a 250 pixel window. */
-    assert(46 + 10 * letters(drawn) <= 250);
+    assert(46 + text_width(drawn) <= 250);
 }
 
-int main(int argc, char** argv)
+static char* repeat(const char* letter, size_t bytes)
 {
-    for (int i = 0; i < 7; i++) stru_5C88C0[i].x = 549;
+    char* text = malloc(bytes + 1);
+    size_t size = strlen(letter);
+    assert(text && bytes % size == 0);
+    for (size_t i = 0; i < bytes; i++) text[i] = letter[i % size];
+    text[bytes] = 0;
+    return text;
+}
 
-    if (argc > 1 && strcmp(argv[1], "components") == 0) {
-        components("Wire", "Gear", "[Wire]+[Gear]");
-        components(ZH5, ZH5, "[" ZH5 "]+[" ZH5 "]");
-        /* Too wide for the window: cut to the 20 letters that fit. */
-        components(ZH5 ZH5, ZH20, "[" ZH5 ZH5 "]+[" ZH5 ZH);
-        components(ZH20 ZH20 ZH20, ZH20 ZH20 ZH20, "[" ZH5 ZH5 ZH5 ZH ZH ZH ZH);
-        return 0;
-    }
-
+static void test_names(void)
+{
     name("", "");
     name("Virgil", "Virgil");
     name("abcdefghijklmnopqrstuvwxyz", "abcdefghijklmnopqrstuvwx");
     /* 22 letters fit the line but need 44 bytes. */
-    name(ZH20 ZH ZH, ZH20 ZH ZH);
+    name(X20(ZH) ZH ZH, X20(ZH) ZH ZH);
     /* Too wide for the line: cut to the 24 letters that fit. */
-    name(ZH20 ZH20 ZH20 ZH20 ZH20, ZH20 ZH ZH ZH ZH);
+    name(X20(X5(ZH)), X20(ZH) ZH ZH ZH ZH);
+    name(X20(EURO) X5(EURO), X20(EURO) EURO EURO EURO EURO);
+    name(X20(CLEF) X5(CLEF), X20(CLEF) CLEF CLEF CLEF CLEF);
+}
+
+static void test_components(void)
+{
+    components("Wire", "Gear", "[Wire]+[Gear]");
+    components(X5(ZH), X5(ZH), "[" X5(ZH) "]+[" X5(ZH) "]");
+    /* Too wide for the window: cut to the 20 letters that fit. */
+    components(X5(ZH) X5(ZH), X20(ZH), "[" X5(ZH) X5(ZH) "]+[" X5(ZH) ZH);
+    components(X20(ZH) X20(ZH), X20(ZH) X20(ZH), "[" X5(ZH) X5(ZH) X5(ZH) ZH ZH ZH ZH);
+    components(X20(EURO), X20(EURO), "[" X5(EURO) X5(EURO) X5(EURO) EURO EURO EURO EURO);
+    components(X20(CLEF), X20(CLEF), "[" X5(CLEF) X5(CLEF) X5(CLEF) CLEF CLEF CLEF CLEF);
+}
+
+/* Without UTF-8 text or its font, every byte is a letter. */
+static void test_legacy(void)
+{
+    encoding = GAME_TEXT_LEGACY;
+    for (int pass = 0; pass < 2; pass++) {
+        name("Virgil", "Virgil");
+        name(X20(NTILDE) X5(NTILDE), X20(NTILDE) NTILDE NTILDE NTILDE NTILDE);
+        components(X20(NTILDE), X20(NTILDE), "[" X5(NTILDE) X5(NTILDE) X5(NTILDE) NTILDE NTILDE NTILDE NTILDE);
+        /* An odd byte limit would show a trim by whole UTF-8 letters. */
+        components(X20(ZH), X20(ZH), "[" X5(ZH) ZH ZH ZH ZH "\xd0");
+        encoding = GAME_TEXT_UTF8;
+        book_font_data = NULL;
+    }
+}
+
+/* A stored player name can be longer than any text buffer. */
+static void test_stored_name(void)
+{
+    char* text = repeat("a", 60000);
+    name_as(OBJ_TYPE_PC, text, "aaaaaaaaaaaaaaaaaaaaaaaa");
+    free(text);
+    text = repeat(ZH, 60000);
+    name_as(OBJ_TYPE_PC, text, X20(ZH) ZH ZH ZH ZH);
+    free(text);
+    /* Marks take no width, so only the copy limit cuts this name: 666 whole marks. */
+    text = repeat(BOM, 6000);
+    char* expected = repeat(BOM, 1998);
+    name_as(OBJ_TYPE_PC, text, expected);
+    free(text);
+    free(expected);
+    name_as(OBJ_TYPE_PC, NULL, "");
+    encoding = GAME_TEXT_LEGACY;
+    text = repeat(NTILDE, 60000);
+    name_as(OBJ_TYPE_PC, text, X20(NTILDE) NTILDE NTILDE NTILDE NTILDE);
+    free(text);
+}
+
+int main(int argc, char** argv)
+{
+    assert(argc == 2);
+    for (int i = 0; i < 7; i++) stru_5C88C0[i].x = 549;
+    if (strcmp(argv[1], "names") == 0) test_names();
+    else if (strcmp(argv[1], "components") == 0) test_components();
+    else if (strcmp(argv[1], "legacy") == 0) test_legacy();
+    else if (strcmp(argv[1], "stored name") == 0) test_stored_name();
+    else return 1;
     return 0;
 }
 """
@@ -172,7 +283,7 @@ with tempfile.TemporaryDirectory() as tmp:
     cc = shlex.split(os.environ.get('CC', 'cc -fsanitize=address,undefined -fno-sanitize-recover=all'))
     subprocess.run(cc + ['-std=c11', '-Wall', '-Werror', '-Wno-unused-function', '-Wno-unused-variable', '-g',
                          str(path / 'test.c'), '-o', str(path / 'test')], check=True)
-    failed = [case for case in ('names', 'components')
+    failed = [case for case in ('names', 'components', 'legacy', 'stored name')
               if subprocess.run([str(path / 'test'), case]).returncode]
     assert not failed, 'Classic character sheet: ' + ', '.join(failed)
 print('Classic character sheet keeps long names')

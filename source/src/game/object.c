@@ -90,7 +90,7 @@ static void render_color_array_free(ObjectRenderColors* colors);
 static void render_color_array_reserve(void);
 static void render_color_array_clear(void);
 static void object_toggle_flat(int64_t obj, bool a2);
-static void object_setup_blit(int64_t obj, TigArtBlitInfo* blit_info);
+void object_setup_blit(int64_t obj, TigArtBlitInfo* blit_info);
 static void object_enqueue_blit(TigArtBlitInfo* blit_info, int order);
 static void object_flush_pending_blits(void);
 static int object_compare_blits(const void* va, const void* vb);
@@ -349,10 +349,10 @@ void object_ping(tig_timestamp_t timestamp)
     int col;
     int row;
     SectorRectRow* v2;
-    int indexes[3];
-    int widths[3];
-    bool locks[3];
-    Sector* sectors[3];
+    int indexes[SECTOR_RECT_MAX];
+    int widths[SECTOR_RECT_MAX];
+    bool locks[SECTOR_RECT_MAX];
+    Sector* sectors[SECTOR_RECT_MAX];
     int v4;
     int v3;
     ObjectNode* obj_node;
@@ -504,12 +504,12 @@ void object_draw(GameDrawInfo* draw_info)
     bool is_detecting_invisible;
     int col;
     int row;
-    int64_t locations[3];
-    int indexes[3];
-    int widths[3];
-    bool locks[3];
-    Sector* sectors[3];
-    int v5[3];
+    int64_t locations[SECTOR_RECT_MAX];
+    int indexes[SECTOR_RECT_MAX];
+    int widths[SECTOR_RECT_MAX];
+    bool locks[SECTOR_RECT_MAX];
+    Sector* sectors[SECTOR_RECT_MAX];
+    int v5[SECTOR_RECT_MAX];
     int v3;
     int v4;
     ObjectNode* obj_node;
@@ -575,6 +575,10 @@ void object_draw(GameDrawInfo* draw_info)
                                                 location_xy(loc, &loc_x, &loc_y);
                                                 loc_x += obj_field_int32_get(obj_node->obj, OBJ_F_OFFSET_X);
                                                 loc_y += obj_field_int32_get(obj_node->obj, OBJ_F_OFFSET_Y);
+                                                int follow_dx = 0, follow_dy = 0;
+                                                modern_follow_actor_render_offset(obj_node->obj, &follow_dx, &follow_dy);
+                                                loc_x += follow_dx;
+                                                loc_y += follow_dy;
                                                 scale = obj_field_int32_get(obj_node->obj, OBJ_F_BLIT_SCALE);
 
                                                 loc_x += 40;
@@ -998,7 +1002,7 @@ void object_hover_obj_set(int64_t obj)
                     dword_5E2E94 = true;
 
                     if (type == OBJ_TYPE_NPC) {
-                        reaction_level = reaction_get(object_hover_obj, pc_obj);
+                        reaction_level = reaction_preview(object_hover_obj, pc_obj);
                         reaction_type = reaction_translate(reaction_level);
                         object_hover_color = object_reaction_colors[reaction_type];
 
@@ -1804,10 +1808,10 @@ bool sub_43D9F0(int x, int y, int64_t* obj_ptr, unsigned int flags)
     SectorRectRow* v3;
     int row;
     int col;
-    int indexes[3];
-    int widths[3];
-    bool locks[3];
-    Sector* sectors[3];
+    int indexes[SECTOR_RECT_MAX];
+    int widths[SECTOR_RECT_MAX];
+    bool locks[SECTOR_RECT_MAX];
+    Sector* sectors[SECTOR_RECT_MAX];
     int64_t v65;
     int64_t v67;
     int64_t v69;
@@ -2083,6 +2087,10 @@ void object_get_rect(int64_t obj, unsigned int flags, TigRect* rect)
 
     offset_x = obj_field_int32_get(obj, OBJ_F_OFFSET_X);
     offset_y = obj_field_int32_get(obj, OBJ_F_OFFSET_Y);
+    int follow_dx = 0, follow_dy = 0;
+    modern_follow_actor_render_offset(obj, &follow_dx, &follow_dy);
+    offset_x += follow_dx;
+    offset_y += follow_dy;
     scale = obj_field_int32_get(obj, OBJ_F_BLIT_SCALE);
 
     if (scale != 100) {
@@ -3414,10 +3422,10 @@ void object_list_rect(LocRect* loc_rect, unsigned int flags, ObjectList* objects
     ObjectNode** prev_ptr;
     ObjectNode* new_node;
     ObjectNode* obj_node;
-    int indexes[3];
-    int widths[3];
-    bool locks[3];
-    Sector* sectors[3];
+    int indexes[SECTOR_RECT_MAX];
+    int widths[SECTOR_RECT_MAX];
+    bool locks[SECTOR_RECT_MAX];
+    Sector* sectors[SECTOR_RECT_MAX];
     int v3;
     int v4;
 

@@ -53,8 +53,7 @@ typedef struct TargetListEntry {
 } TargetListEntry;
 
 /**
- * A list of collected targeting results. Holds up to 256 entries, although this
- * limit is never validated in the code.
+ * A list of collected targeting results. Holds up to 256 entries.
  */
 typedef struct TargetList {
     /* 0000 */ int cnt;
@@ -195,6 +194,7 @@ void target_descriptor_set_obj(TargetDescriptor* td, int64_t obj);
 bool target_pick_at_screen_xy(int x, int y, TargetDescriptor* td, bool fullscreen);
 bool target_pick_at_screen_xy_ex(int x, int y, TargetDescriptor* td, uint64_t tgt, bool fullscreen);
 uint64_t target_last_rejection_get(void);
+bool target_preview(TargetContext* ctx, bool wall);
 bool target_context_evaluate(TargetContext* ctx);
 void target_context_build_list(TargetContext* ctx);
 bool target_find_displacement_loc(int64_t obj, int distance, int64_t* loc_ptr);

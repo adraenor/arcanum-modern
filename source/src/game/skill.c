@@ -1,6 +1,7 @@
 #include "game/skill.h"
 
 #include "game/ai.h"
+#include "game/modern_combat_ai.h"
 #include "game/anim.h"
 #include "game/background.h"
 #include "game/critter.h"
@@ -786,7 +787,7 @@ int basic_skill_effectiveness(int64_t obj, int bs, int64_t target_obj)
             value = 5 * level + 25;
             break;
         case BASIC_SKILL_DODGE:
-            value = 5 * level;
+            value = 2 * level;
             break;
         case BASIC_SKILL_MELEE:
             value = 5 * level + 25;
@@ -2215,6 +2216,13 @@ bool is_controlled_by_local_pc(int64_t obj)
  */
 int skill_invocation_difficulty(SkillInvocation* skill_invocation)
 {
+    return skill_difficulty_at(skill_invocation, 0);
+}
+
+/* A hypothetical shot uses the same range, light and cover calculations.
+ * Zero keeps the original resolution and the real target armor. */
+int skill_difficulty_at(SkillInvocation* skill_invocation, int64_t from)
+{
     int64_t source_obj;
     int64_t target_obj;
     int64_t item_obj;
@@ -2331,7 +2339,7 @@ int skill_invocation_difficulty(SkillInvocation* skill_invocation)
         // bypasses).
         if ((skill_invocation->flags & SKILL_INVOCATION_BACKSTAB) == 0
             || basic_skill_training_get(source_obj, BASIC_SKILL_BACKSTAB) == TRAINING_NONE) {
-            int armor_penalty = effectiveness * (object_get_ac(target_obj, false) / 2) / 100;
+            int armor_penalty = effectiveness * (from ? 10 : object_get_ac(target_obj, false) / 2) / 100;
             difficulty += armor_penalty;
             skill_invocation->result_armor_penalty = armor_penalty;
         }
@@ -2339,7 +2347,7 @@ int skill_invocation_difficulty(SkillInvocation* skill_invocation)
 
     // Apply distance-based modifiers for skills that depend on range.
     if ((skill_flags[skill] & SKILL_CHECK_DISTANCE) != 0) {
-        int64_t dist = location_dist(skill_invocation->target_loc, obj_field_int64_get(source_obj, OBJ_F_LOCATION));
+        int64_t dist = location_dist(skill_invocation->target_loc, from ? from : obj_field_int64_get(source_obj, OBJ_F_LOCATION));
 
         // Check if objects are way to far away from each other.
         if (dist > INT_MAX) {
@@ -2384,7 +2392,8 @@ int skill_invocation_difficulty(SkillInvocation* skill_invocation)
 
         // Check for obstructions between source and target.
         int64_t blocking_obj;
-        int v2 = sub_4ADE00(source_obj, skill_invocation->target_loc, &blocking_obj);
+        int v2 = from ? expert_ai_line(source_obj, from, skill_invocation->target_loc, &blocking_obj)
+                      : sub_4ADE00(source_obj, skill_invocation->target_loc, &blocking_obj);
         if (blocking_obj != OBJ_HANDLE_NULL) {
             // Target is blocked.
             difficulty += 1000000;
@@ -2440,7 +2449,7 @@ int skill_invocation_difficulty(SkillInvocation* skill_invocation)
             } else if ((critter_flags & OCF_LIGHT_MEDIUM) != 0) {
                 penalty /= 2;
             } else if ((critter_flags & OCF_LIGHT_SMALL) != 0) {
-                penalty = 2 * penalty / 3;
+                penalty = 3 * penalty / 4;
             }
 
             // Adjust for dark sight.
@@ -2565,6 +2574,8 @@ int skill_invocation_difficulty(SkillInvocation* skill_invocation)
             && obj_field_int32_get(item_obj, OBJ_F_TYPE) == OBJ_TYPE_GENERIC
             && (obj_field_int32_get(item_obj, OBJ_F_GENERIC_FLAGS) & OGF_IS_HEALING_ITEM) != 0) {
             difficulty -= obj_field_int32_get(item_obj, OBJ_F_GENERIC_USAGE_BONUS);
+        } else {
+            difficulty += 1000000;
         }
         break;
     case SKILL_PICK_LOCKS:

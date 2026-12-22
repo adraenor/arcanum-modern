@@ -1,5 +1,6 @@
 #include "game/rumor.h"
 #include "game/mp_utils.h"
+#include "modern_tutorial_gamepad.inc"
 
 /* Observe the same character, panel and combat state that drives the HUD. */
 static int64_t tutorial_actor(const char* guid)
@@ -32,6 +33,15 @@ static unsigned tutorial_bound_slot(void)
     return result;
 }
 
+/* The guide can still be controlled after regrouping or skipping a lesson.
+ * The hero owns the gifts, the editable portrait and the plotted route. */
+static bool tutorial_needs_player(enum TutorialStep step)
+{
+    return step==TUTORIAL_MOVE || (step>=TUTORIAL_BAG && step<=TUTORIAL_HOTBAR)
+        || step==TUTORIAL_REGROUP || step==TUTORIAL_SHEET || step==TUTORIAL_PORTRAIT
+        || step==TUTORIAL_SPELLS || step==TUTORIAL_ROUTE;
+}
+
 static void tutorial_draw_lesson(void)
 {
     static int previous=-1;
@@ -39,7 +49,7 @@ static void tutorial_draw_lesson(void)
     static int initial_count;
     static unsigned initial_slot;
     static float initial_zoom;
-    static bool initial_toggle,portrait_seen;
+    static bool initial_toggle,portrait_seen,search_seen;
     tutorial_next_rect=(SDL_FRect){0};
     if(!tutorial_available || tutorial_starting || !visible())return;
     int64_t pc=player_get_local_pc_obj();
@@ -90,12 +100,13 @@ static void tutorial_draw_lesson(void)
         script_local_counter_set(guide,SAP_DIALOG,1,gifts);
     }
     if(previous!=saved || last_pc!=pc){
+        if(tutorial_gamepad)modern_pad_log("tutorial-step",saved,panel);
         previous=saved;last_pc=pc;tutorial_origin=loc;
         tutorial_voice_stop();
-        portrait_seen=false;
+        portrait_seen=search_seen=false;
         if(tutorial_step==TUTORIAL_HELLO)tutorial_hello_started=SDL_GetTicks();
         if(tutorial_step==TUTORIAL_ROUTE)tutorial_route_started=false;
-        if(tutorial_step==TUTORIAL_SERVICES)tutorial_pause_seen=false;
+        if(tutorial_step==TUTORIAL_SERVICES)tutorial_camera_options_seen=false;
         initial_guide_loc=obj_field_int64_get(guide,OBJ_F_LOCATION);
         initial_weapon=weapon;initial_armor=armor;initial_slot=tutorial_bound_slot();
         initial_zoom=tutorial_step==TUTORIAL_CAMERA?world_zoom:map_camera.scale;
@@ -117,7 +128,24 @@ static void tutorial_draw_lesson(void)
     bool complete=false;
     const char* line=NULL;
     const char* voice=NULL;
-    switch(tutorial_step){
+    bool return_to_player=tutorial_needs_player(tutorial_step) && modern_party_selected();
+    if(return_to_player){
+        if(panel || journal){
+            voice="TUTORIAL_RETURN_PANEL";
+            line=tr("Fermez le panneau pour reprendre votre personnage.",
+                    "Close the panel to return to your character.");
+            if(tutorial_gamepad)line=tr("Fermez le panneau [B] pour reprendre votre personnage.",
+                                       "Close the panel [B] to return to your character.");
+        }else{
+            target=2730;
+            if(tutorial_gamepad)line=tutorial_pad_return_line(&voice);
+            else{
+                voice="TUTORIAL_RETURN";
+                line=tr("Cliquez sur le portrait de votre héros en haut à gauche pour en reprendre le contrôle.",
+                        "Click your hero’s portrait at the top left to take control again.");
+            }
+        }
+    }else switch(tutorial_step){
     case TUTORIAL_HELLO:
         voice="TUTORIAL_HELLO";
         line=tr("Bienvenue dans Arcanum Renaissance. Ce tutoriel présente les fonctionnalités du mod. Certaines étapes nécessitent un clavier, même si vous jouez à la manette.",
@@ -152,7 +180,16 @@ static void tutorial_draw_lesson(void)
         voice="TUTORIAL_SEARCH";
         line=tr("Cliquez sur la recherche et tapez quelques lettres. Effacez-les pour retrouver tout votre sac.",
                 "Click the search field and type a few letters. Clear it to see your whole pack again.");
-        target=panel==2?2400:2; complete=panel==2 && *inventory_query;
+        target=panel==2?2400:2;
+        complete=panel==2 && *inventory_query;
+        if(tutorial_gamepad && panel==2){
+            if(*inventory_query)search_seen=true;
+            complete=search_seen && (!inventory_searching || !*inventory_query);
+            if(complete || tutorial_skip){
+                if(inventory_searching)inventory_search_focus(false);
+                inventory_query[0]=0;
+            }
+        }
         break;
     case TUTORIAL_FILTER:
         voice="TUTORIAL_FILTER";
@@ -202,7 +239,8 @@ static void tutorial_draw_lesson(void)
         voice="TUTORIAL_BANK";
         line=tr("Fermez le panneau et maintenez Maj pour afficher la deuxième banque de dix raccourcis.",
                 "Close the panel and hold Shift to see the second bank of ten quick slots.");
-        target=300+hotbar_offset(); complete=hotbar_offset()==10;
+        target=300+hotbar_offset();
+        complete=tutorial_gamepad?(pad_radial && !pad_menu_radial && pad_radial_offset==10):hotbar_offset()==10;
         break;
     case TUTORIAL_DETACH:
         voice="TUTORIAL_DETACH";
@@ -256,7 +294,8 @@ static void tutorial_draw_lesson(void)
         voice="TUTORIAL_JOURNAL_FILTER";
         line=tr("Essayez la recherche, les favoris ou un filtre de quêtes pour réduire la liste du journal.",
                 "Try search, favourites or a quest filter to narrow the journal list.");
-        target=journal?2300:0; complete=journal && (quest_filter!=initial_count || *search || journal_favorites!=initial_toggle);
+        target=!journal?0:tutorial_gamepad?(chapter==1?211:101):2300;
+        complete=journal && (quest_filter!=initial_count || *search || journal_favorites!=initial_toggle);
         break;
     case TUTORIAL_TRACK:
         voice="TUTORIAL_TRACK";
@@ -313,9 +352,9 @@ static void tutorial_draw_lesson(void)
         break;
     case TUTORIAL_SERVICES:
         voice="TUTORIAL_SERVICES";
-        line=tr("Appuyez sur Échap pour ouvrir le menu des sauvegardes et des options, puis revenez au jeu. Cette étape se valide à votre retour.",
-                "Press Escape to open the save and options menu, then return to the game. This step completes when you return.");
-        target=-1; complete=tutorial_pause_seen;
+        line=tr("Appuyez sur Échap et ouvrez les Options. Dans Graphismes, choisissez Libre ou Vue suivie sous Mode de caméra, puis revenez au jeu.",
+                "Press Escape and open Options. Under Graphics, set Camera mode to Free or Follow Camera, then return to the game.");
+        target=-1; complete=tutorial_camera_options_seen;
         break;
     case TUTORIAL_FIGHT:
         voice="TUTORIAL_FIGHT";
@@ -369,7 +408,19 @@ static void tutorial_draw_lesson(void)
         return;
     }
     tutorial_skip=false;
+    if(tutorial_gamepad && !return_to_player){
+        const char* pad_line=tutorial_pad_line(tutorial_step,&voice);
+        if(pad_line)line=pad_line;
+    }
+    if(tutorial_step==TUTORIAL_POSITION && modern_party_selected()==guide){
+        target=-1;
+        line=tutorial_gamepad?tr("Déplacez le garde vers la cheminée avec le stick gauche.",
+                                 "Move the guard towards the fireplace with the left stick."):
+                              tr("Cliquez près de la cheminée pour y envoyer le garde.",
+                                 "Click near the fireplace to move the guard there.");
+    }
     if(voice)tutorial_voice_play(voice);
+    if(tutorial_gamepad && party_menu_obj)return;
     for(int i=0;i<button_count;i++)if(buttons[i].action==target && buttons[i].enabled){
         SDL_FRect r=buttons[i].rect;
         float pulse=0.5f+0.5f*sinf((float)(SDL_GetTicks()%1600)*6.2831853f/1600.0f);
@@ -379,19 +430,30 @@ static void tutorial_draw_lesson(void)
         for(int k=0;k<3;k++){outline(r,glow);r.x--;r.y--;r.w+=2;r.h+=2;}
         break;
     }
-    float width=fminf(1050,canvas_w-32);
+    float width=fminf(tutorial_gamepad && journal?1240:1050,canvas_w-32);
     char hint[768];int binding=target>=0?key_for_action(target):-1;
-    if(binding>=0)snprintf(hint,sizeof(hint),"%s  [%s]",line,key_name(binding));
+    if(tutorial_gamepad)tutorial_pad_prompt(hint,sizeof(hint),line);
+    else if(binding>=0)snprintf(hint,sizeof(hint),"%s  [%s]",line,key_name(binding));
     else SDL_strlcpy(hint,line,sizeof(hint));
-    float text_width=width-(optional?145:24);
+    const char* skip_label=tutorial_gamepad?tr("Passer [View]","Skip [View]"):tr("Passer","Skip");
+    float skip_width=fmaxf(106,text_measure(1,skip_label)+34);
+    float text_width=width-(optional?skip_width+39:24);
     int rows=menu_paragraph(hint,(SDL_FRect){0,0,text_width,0},0,GOLD);
     float height=fmaxf(60.0f,rows*text_line_height()+16.0f);
-    SDL_FRect note={(canvas_w-width)/2,panel||journal?canvas_h-height-5:112,width,height};
-    fill(note,(SDL_Color){28,21,15,245});outline(note,GOLD);
-    menu_paragraph(hint,(SDL_FRect){note.x+12,note.y+8,text_width,rows*text_line_height()},0,GOLD);
+    float top=112;
+    // A connected controller can still show its HUD during keyboard lessons.
+    if(tutorial_gamepad || (gamepad.active && gamepad.enabled && gamepad.device))top=tactical_active()?240:top_bar_rect(0,0,0,TOP_BAR_SOURCE_HEIGHT).h+92;
+    /* Journal filters sit below the book. Other panels put their controls
+     * at the bottom of the screen, including the map's route button. */
+    float footer=tutorial_gamepad && panel && !journal?128:5;
+    SDL_FRect note={(canvas_w-width)/2,panel||journal?canvas_h-height-footer:top,width,height};
+    tutorial_pad_visible=tutorial_gamepad;
+    if(tutorial_gamepad)hud_panel(note);
+    else {fill(note,(SDL_Color){28,21,15,245});outline(note,GOLD);}
+    menu_paragraph(hint,(SDL_FRect){note.x+12,note.y+(height-rows*text_line_height())/2,text_width,rows*text_line_height()},0,GOLD);
     if(optional){
-        tutorial_next_rect=(SDL_FRect){note.x+note.w-117,note.y+9,106,42};
+        tutorial_next_rect=(SDL_FRect){note.x+note.w-skip_width-11,note.y+(height-42)/2,skip_width,42};
         menu_plaque(tutorial_next_rect,true,false);
-        button_label(1,tr("Passer","Skip"),tutorial_next_rect,true,GOLD);
+        button_label(1,skip_label,tutorial_next_rect,true,GOLD);
     }
 }

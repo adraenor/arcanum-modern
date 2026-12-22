@@ -10,8 +10,10 @@
 #include "game/combat.h"
 #include "game/critter.h"
 #include "game/dialog.h"
+#include "game/gamelib.h"
 #include "game/hrp.h"
 #include "game/mes.h"
+#include "game/modern_diagnostic_log.h"
 #include "game/obj.h"
 #include "game/obj_pool.h"
 #include "game/object.h"
@@ -24,6 +26,19 @@
 #include "ui/intgame.h"
 #include "ui/inven_ui.h"
 #include "ui/tb_ui.h"
+
+/* Interrupt only automatic following, never an attack, dialogue or manual move. */
+static void party_stop_following(int64_t obj)
+{
+    AnimID id;
+    AnimRunInfo* run;
+    if (!sub_423300(obj, &id) || !anim_id_to_run_info(&id, &run)) return;
+    AnimGoalData* goal = &run->goals[0];
+    if ((goal->params[AGDATA_FLAGS_DATA].data & 0x1000)
+        && (goal->type == AG_FOLLOW || goal->type == AG_MOVE_NEAR_OBJ || goal->type == AG_RUN_NEAR_OBJ)) {
+        sub_424070(obj, 3, false, false);
+    }
+}
 
 #include "ui/modern_party_control.inc"
 
@@ -535,6 +550,17 @@ void follower_ui_exit(void)
     tig_font_destroy(follower_ui_drop_down_menu_item_highlighted_color);
 }
 
+static void follower_ui_log_party(const char* event)
+{
+    if (!party_selected && !party_detached_count) return;
+
+    char line[128];
+    snprintf(line, sizeof(line), "time_ms=%llu event=%s selected=%d detached=%d",
+        (unsigned long long)SDL_GetTicks(), event, party_selected != OBJ_HANDLE_NULL, party_detached_count);
+    modern_diagnostic_log_append("ArcanumModern/follower-events.log",
+        "ArcanumModern/follower-events.previous.log", line);
+}
+
 /**
  * Called when the game is being reset.
  *
@@ -542,20 +568,12 @@ void follower_ui_exit(void)
  */
 void follower_ui_reset(void)
 {
-    party_detached_count=0;party_selected=OBJ_HANDLE_NULL;
-    int index;
-
+    follower_ui_log_party("party_reset");
+    party_detached_count = 0;
+    party_selected = party_last_guide = OBJ_HANDLE_NULL;
     follower_ui_visible = true;
-    follower_ui_followers_count = 0;
     follower_ui_top_index = 0;
-
-    for (index = 0; index < FOLLOWER_UI_BUTTON_COUNT; index++) {
-        tig_window_hide(follower_ui_windows[index]);
-    }
-
-    if (follower_ui_drop_down_menu_window != TIG_WINDOW_HANDLE_INVALID) {
-        follower_ui_drop_down_menu_destroy();
-    }
+    follower_ui_hide();
 }
 
 /**
@@ -1313,15 +1331,22 @@ void follower_ui_drop_down_menu_refresh(int highlighted_cmd)
 
 void follower_ui_hide(void)
 {
-    if (follower_ui_initialized) {
-        follower_ui_reset();
+    if (!follower_ui_initialized) return;
+
+    // The pause menu can save the game while the portraits are hidden.
+    follower_ui_followers_count = 0;
+    for (int index = 0; index < FOLLOWER_UI_BUTTON_COUNT; index++) {
+        tig_window_hide(follower_ui_windows[index]);
     }
+    follower_ui_drop_down_menu_destroy();
+    follower_ui_log_party("panel_hide");
 }
 
 void follower_ui_show(void)
 {
     if (follower_ui_initialized) {
         follower_ui_refresh();
+        follower_ui_log_party("panel_show");
     }
 }
 
@@ -1459,6 +1484,7 @@ bool modern_follower_command_available(int64_t obj, int command)
         || !pc || !player_is_local_pc_obj(critter_pc_leader_get(obj))
         || dialog_ui_is_in_dialog(pc) || command < 0 || command >= FOLLOWER_UI_COMMAND_COUNT) return false;
     if (command == FOLLOWER_UI_COMMAND_CHARACTER_SHEET) return true;
+    if (combat_realtime_active()) return false;
     if (combat_turn_based_is_active()) {
         /* Never issue AI orders or change the active actor through this menu. */
         return command == FOLLOWER_UI_COMMAND_INVENTORY && obj == combat_input_actor() && combat_input_ready(obj);

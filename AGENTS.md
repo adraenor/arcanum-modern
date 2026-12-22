@@ -20,6 +20,10 @@ and license notices documented in `source/README.md`.
 
 ## Development and Verification
 
+Include every new test in CI when preparing or merging a pull request.
+Use the engine regression workflow for standalone engine tests and the
+appropriate platform or packaging job for tests with specific requirements.
+
 For each newly reported bug whose existing diagnostics do not explain the failure,
 add focused persistent logging as part of the investigation or fix. Record useful
 context, timing and outcomes; bound log growth and exclude personal save contents.
@@ -103,6 +107,13 @@ diaries. Report task-specific changes and test results in the conversation.
   report and these contributor instructions.
 
 ## Localization
+
+Whenever player-facing text is added or changed, update the corresponding
+translations in every existing language pack repository as part of the same
+task. Check the launcher catalogue and the pack repositories, including text
+with built-in fallbacks. Push directly to repositories owned by the project
+owner. For third-party repositories, submit a pull request instead. Validate
+each affected pack and report any outstanding pull requests.
 
 Reuse the installed game's MES entries and engine text accessors for labels,
 descriptions and feedback. Do not hardcode translated copies or track extracted

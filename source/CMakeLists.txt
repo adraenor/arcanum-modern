@@ -23,8 +23,23 @@ include("../tools/cmake/ffmpeg.cmake")
 # ARCANUM
 # ------------------------------------------------------------------------------
 
+set(ui_images
+    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/confirmation.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/gamepad-wheel.png")
+set(ui_data "${CMAKE_CURRENT_BINARY_DIR}/modern_ui_images.c")
+add_custom_command(OUTPUT "${ui_data}"
+    COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" "${ui_data}" ${ui_images}
+    DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" ${ui_images}
+    VERBATIM)
+add_library(modern-ui-images OBJECT "${ui_data}")
+set_target_properties(modern-ui-images PROPERTIES POSITION_INDEPENDENT_CODE ON)
+add_executable(check-ui-images EXCLUDE_FROM_ALL "../tests/test_ui_images.c" $<TARGET_OBJECTS:modern-ui-images>)
+target_include_directories(check-ui-images PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(check-ui-images PRIVATE SDL3::SDL3)
+
 # Keep alphabetically sorted.
 set(SRCS
+    $<TARGET_OBJECTS:modern-ui-images>
     "../shared/world_updates_codec.c"
     "src/game/modern_world_updates.c"
     "src/game/modern_world_state.c"
@@ -40,6 +55,8 @@ set(SRCS
     "src/game/modern_autosave.h"
     "src/game/modern_save_directory.c"
     "src/game/modern_save_directory.h"
+    "src/ui/modern_media.c"
+    "src/ui/modern_media.h"
     "src/ui/modern_movie.c"
     "src/ui/modern_movie.h"
     "src/ui/modern_graphics.c"
@@ -53,6 +70,8 @@ set(SRCS
     "src/game/a_name.c"
     "src/game/a_name.h"
     "src/game/ai.c"
+    "src/game/modern_combat_ai.c"
+    "src/game/modern_combat_ai.h"
     "src/game/ai.h"
     "src/game/anim_private.c"
     "src/game/anim_private.h"
@@ -362,6 +381,7 @@ target_link_libraries(arcanum-ce PUBLIC
     ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil
 )
 add_dependencies(arcanum-ce arcanum-ffmpeg)
+include("../tools/cmake/map-tiles.cmake")
 if(APPLE)
     set_target_properties(arcanum-ce PROPERTIES BUILD_WITH_INSTALL_RPATH TRUE INSTALL_RPATH "@executable_path/../Frameworks")
     set(movie_library_directory "$<TARGET_FILE_DIR:arcanum-ce>/../Frameworks")
@@ -379,6 +399,7 @@ add_custom_command(TARGET arcanum-ce POST_BUILD
 add_executable(check-utf8-files EXCLUDE_FROM_ALL "../tools/check-utf8-files.c")
 target_link_libraries(check-utf8-files PRIVATE ${TIG_LIBRARY})
 add_executable(check-name-input EXCLUDE_FROM_ALL "../tools/check-name-input.c")
+target_include_directories(check-name-input PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
 target_link_libraries(check-name-input PRIVATE ${TIG_LIBRARY})
 # Native housing checks operate only on a marked disposable game copy.
 set(HOUSE_CHECK_SRCS ${SRCS})
@@ -516,7 +537,14 @@ if(APPLE)
 endif()
 
 if(UNIX AND NOT ANDROID)
-    add_executable(renaissance-launcher-ui "../tools/launcher-ui/main.c")
+    # Embed the same Discord symbol as the Windows launcher, without a new runtime file.
+    set(discord_icon "${CMAKE_CURRENT_SOURCE_DIR}/../tools/launcher/assets/discord.png")
+    set(launcher_data "${CMAKE_CURRENT_BINARY_DIR}/launcher_images.c")
+    add_custom_command(OUTPUT "${launcher_data}"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" "${launcher_data}" "${discord_icon}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" "${discord_icon}"
+        VERBATIM)
+    add_executable(renaissance-launcher-ui "../tools/launcher-ui/main.c" "${launcher_data}")
     target_include_directories(renaissance-launcher-ui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
     target_link_libraries(renaissance-launcher-ui PRIVATE SDL3::SDL3 m)
 endif()

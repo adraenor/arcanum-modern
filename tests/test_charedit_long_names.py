@@ -121,7 +121,8 @@ static void object_examine(int64_t obj, int64_t pc, char* buffer) { (void)obj; (
 static void obj_field_string_get(int64_t obj, int field, char** value)
 {
     (void)obj;
-    assert(field == OBJ_F_PC_PLAYER_NAME);
+    /* Only a player has this field. */
+    assert(field == OBJ_F_PC_PLAYER_NAME && obj_type == OBJ_TYPE_PC);
     *value = NULL;
     if (object_name) {
         *value = malloc(strlen(object_name) + 1);
@@ -254,6 +255,13 @@ static void test_stored_name(void)
     /* Marks take no width, so only the copy limit cuts this name: 666 whole marks. */
     text = repeat(BOM, 6000);
     char* expected = repeat(BOM, 1998);
+    name_as(OBJ_TYPE_PC, text, expected);
+    /* Two letters before the marks: the limit leaves two bytes of the last one, not one. */
+    memcpy(text, "aaa", 3);
+    memmove(text + 2, text + 3, 6000 - 2);
+    memcpy(expected, "aa", 2);
+    memcpy(expected + 2, text + 2, 1995);
+    expected[1997] = 0;
     name_as(OBJ_TYPE_PC, text, expected);
     free(text);
     free(expected);

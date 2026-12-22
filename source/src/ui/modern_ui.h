@@ -21,7 +21,6 @@ void modern_combat_sync(void);
 bool modern_combat_input_blocked(void);
 void modern_combat_log(int64_t object, const char* text);
 void modern_combat_event(int64_t attacker,int64_t target,const char* raw);
-void modern_combat_feedback(int64_t attacker,int64_t target,const char* raw);
 void modern_combat_rejected(int64_t actor,int64_t target,int reason,int required);
 int modern_spell_selected(void);
 bool modern_spell_resources(int64_t actor, int spell, int* fatigue_cost);

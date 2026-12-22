@@ -595,7 +595,7 @@ static bool pad_cycle_menu(int step)
         return true;
     }
     if(type==MM_WINDOW_MAINMENU || type==MM_WINDOW_SINGLE_PLAYER || type==MM_WINDOW_PICK_NEW_OR_PREGEN
-        || type==MM_WINDOW_MAINMENU_IN_PLAY || type==MM_WINDOW_MAINMENU_IN_PLAY_LOCKED || type==MM_WINDOW_26) {
+        || type==MM_WINDOW_MAINMENU_IN_PLAY || type==MM_WINDOW_MAINMENU_IN_PLAY_LOCKED) {
         /* These menus have a vertical list. Never execute a choice on a shoulder press. */
         if(pad_focus_count>1) {
             pad_focus_index=(pad_focus_index+step+pad_focus_count)%pad_focus_count;

@@ -311,7 +311,6 @@ static void wmap_ui_town_notes_load(void);
 static bool sub_5650C0(void);
 static int wmap_ui_compass_arrow_frame_calc(WmapCoords* a, WmapCoords* b);
 static void wmap_ui_compass_arrow_frame_set(int frame);
-static int wmap_ui_compass_arrow_frame_get(void);
 static bool sub_565140(void);
 static void sub_565170(WmapCoords* coords);
 static void sub_565230(void);
@@ -4179,14 +4178,6 @@ int wmap_ui_compass_arrow_frame_calc(WmapCoords* a, WmapCoords* b)
 void wmap_ui_compass_arrow_frame_set(int frame)
 {
     (void)frame;
-}
-
-// NOTE: It's just a guess, never used.
-//
-// 0x5649E0
-int wmap_ui_compass_arrow_frame_get(void)
-{
-    return 0;
 }
 
 // 0x565140

@@ -729,9 +729,6 @@ static tig_button_handle_t dword_64CDD8;
 // 0x64CDDC
 static int charedit_player_spell_college_levels_tbl[8][COLLEGE_COUNT];
 
-// 0x64CFDC
-static tig_button_handle_t dword_64CFDC;
-
 // 0x64CFE0
 static tig_font_handle_t charedit_nick16_white_font;
 
@@ -779,9 +776,6 @@ static tig_font_handle_t charedit_pork12_yellow_font;
 
 // 0x64D424
 static int charedit_top_scheme_index;
-
-// 0x64D428
-static tig_button_handle_t dword_64D428;
 
 // 0x64D42C
 static tig_font_handle_t charedit_garmond9_gray_font;
@@ -910,6 +904,10 @@ bool charedit_open(int64_t obj, ChareditMode mode)
     if (charedit_created) {
         charedit_close();
         return true;
+    }
+
+    if (obj == OBJ_HANDLE_NULL) {
+        return false;
     }
 
     pc_obj = player_get_local_pc_obj();
@@ -1079,27 +1077,6 @@ bool charedit_open(int64_t obj, ChareditMode mode)
 
     dword_64E01C = 0;
     sub_55BD10(dword_64E020);
-
-    if (charedit_obj != OBJ_HANDLE_NULL) {
-        dword_64D428 = TIG_BUTTON_HANDLE_INVALID;
-        dword_64CFDC = TIG_BUTTON_HANDLE_INVALID;
-    } else {
-        button_data.flags = 1;
-        button_data.window_handle = charedit_window_handle;
-        button_data.mouse_down_snd_id = SND_INTERFACE_BUTTON_MEDIUM;
-        button_data.mouse_up_snd_id = SND_INTERFACE_BUTTON_MEDIUM_RELEASE;
-        button_data.mouse_enter_snd_id = -1;
-        button_data.mouse_exit_snd_id = -1;
-
-        tig_art_interface_id_create(24, 0, 0, 0, &(button_data.art_id));
-        button_data.x = 82;
-        button_data.y = 196;
-        tig_button_create(&button_data, &dword_64D428);
-
-        button_data.y += 12;
-        tig_art_interface_id_create(23, 0, 0, 0, &(button_data.art_id));
-        tig_button_create(&button_data, &dword_64CFDC);
-    }
 
     charedit_refresh_internal();
     location_origin_set(obj_field_int64_get(charedit_obj, OBJ_F_LOCATION));
@@ -1543,28 +1520,6 @@ bool charedit_window_message_filter(TigMessage* msg)
                 }
                 dword_64E01C = 3;
                 charedit_refresh_internal();
-                return true;
-            }
-
-            if (msg->data.button.button_handle == dword_64D428) {
-                value = stat_base_get(charedit_obj, STAT_LEVEL) + 1;
-                if (stat_base_set(charedit_obj, STAT_LEVEL, value) == value) {
-                    unspent_points = stat_base_get(charedit_obj, STAT_UNSPENT_POINTS);
-                    stat_base_set(charedit_obj, STAT_UNSPENT_POINTS, unspent_points + 1);
-                    charedit_refresh_internal();
-                }
-                return true;
-            }
-
-            if (msg->data.button.button_handle == dword_64CFDC) {
-                unspent_points = stat_base_get(charedit_obj, STAT_UNSPENT_POINTS);
-                if (unspent_points >= 1) {
-                    value = stat_base_get(charedit_obj, STAT_LEVEL) - 1;
-                    if (stat_base_set(charedit_obj, STAT_LEVEL, value) == value) {
-                        stat_base_set(charedit_obj, STAT_UNSPENT_POINTS, unspent_points - 1);
-                    }
-                    charedit_refresh_internal();
-                }
                 return true;
             }
 

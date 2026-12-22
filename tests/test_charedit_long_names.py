@@ -10,6 +10,7 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 ui = root / 'source/src/ui'
 source = (ui / 'charedit_ui.c').read_text(encoding='utf-8')
+objects = (root / 'source/src/game/object.c').read_text(encoding='utf-8')
 classic = (ui / 'modern_classic_text.inc').read_text(encoding='utf-8')
 floating = (ui / 'modern_floating_text.inc').read_text(encoding='utf-8')
 
@@ -41,7 +42,8 @@ code = r"""
 #define GRAVITY_CENTER_VERTICAL 2
 #define HRP_SHIFT 240
 #define FREE(p) (names_alive--, free(p))
-enum { OBJ_F_TYPE, OBJ_F_PC_PLAYER_NAME, OBJ_TYPE_PC, OBJ_TYPE_NPC };
+enum { OBJ_F_TYPE, OBJ_F_PC_PLAYER_NAME, OBJ_F_KEY_KEY_ID, OBJ_F_ITEM_DESCRIPTION_UNKNOWN, OBJ_F_DESCRIPTION };
+enum { OBJ_TYPE_KEY, OBJ_TYPE_PC, OBJ_TYPE_NPC };
 enum { STAT_RACE, STAT_GENDER, STAT_AGE };
 enum { CHAREDIT_STAT_UNSPENT_POINTS, CHAREDIT_STAT_LEVEL, CHAREDIT_STAT_XP_TO_NEXT_LEVEL };
 typedef int tig_font_handle_t;
@@ -117,7 +119,12 @@ static int charedit_stat_value_get(int64_t obj, int stat) { (void)obj; return st
 static int stat_level_get(int64_t obj, int stat) { (void)obj; return stat; }
 static const char* race_name(int race) { (void)race; return "RACE"; }
 static const char* gender_name(int gender) { (void)gender; return "GENDER"; }
-static void object_examine(int64_t obj, int64_t pc, char* buffer) { (void)obj; (void)pc; strcpy(buffer, object_name ? object_name : ""); }
+static const bool object_editor = false;
+static bool obj_type_is_item(int type) { (void)type; return false; }
+static bool item_is_identified(int64_t obj) { (void)obj; return true; }
+static const char* key_description_get(int key) { (void)key; return NULL; }
+static int critter_description_get(int64_t obj, int64_t pc) { assert(obj == pc); return 1; }
+static const char* description_get(int num) { assert(num == 1 && obj_type == OBJ_TYPE_NPC); return object_name; }
 static void obj_field_string_get(int64_t obj, int field, char** value)
 {
     (void)obj;
@@ -147,7 +154,9 @@ static void sub_55B880(int window, int font, S5C8150* items, const char** list, 
     (void)window; (void)font; (void)a5; (void)count;
     if (list && items == &stru_5C8150[3]) snprintf(drawn, sizeof(drawn), "%s", list[0]);
 }
-""" + function('charedit_name_get') + function('charedit_trim_text') \
+""" + ''.join(function(name, objects) for name in (
+    'object_examine_copy', 'object_examine_impl', 'object_examine', 'object_examine_bounded')) \
+    + function('charedit_trim_text') \
     + function('charedit_refresh_basic_info') + r"""
 static void component_lines(void)
 {
@@ -166,7 +175,6 @@ static void component_lines(void)
 #define EURO "\xe2\x82\xac"       /* three bytes */
 #define CLEF "\xf0\x9d\x84\x9e"   /* four bytes */
 #define NTILDE "\xf1"             /* one byte in Windows-1252 */
-#define BOM "\xef\xbb\xbf"
 
 static void name_as(int type, const char* text, const char* expected)
 {
@@ -247,28 +255,19 @@ static void test_legacy(void)
 static void test_stored_name(void)
 {
     char* text = repeat("a", 60000);
-    name_as(OBJ_TYPE_PC, text, "aaaaaaaaaaaaaaaaaaaaaaaa");
+    name(text, "aaaaaaaaaaaaaaaaaaaaaaaa");
     free(text);
+    /* The buffer limit falls inside a letter; trimming to the line removes the rest of it. */
     text = repeat(ZH, 60000);
-    name_as(OBJ_TYPE_PC, text, X20(ZH) ZH ZH ZH ZH);
+    name(text, X20(ZH) ZH ZH ZH ZH);
     free(text);
-    /* Marks take no width, so only the copy limit cuts this name: 666 whole marks. */
-    text = repeat(BOM, 6000);
-    char* expected = repeat(BOM, 1998);
-    name_as(OBJ_TYPE_PC, text, expected);
-    /* Two letters before the marks: the limit leaves two bytes of the last one, not one. */
-    memcpy(text, "aaa", 3);
-    memmove(text + 2, text + 3, 6000 - 2);
-    memcpy(expected, "aa", 2);
-    memcpy(expected + 2, text + 2, 1995);
-    expected[1997] = 0;
-    name_as(OBJ_TYPE_PC, text, expected);
+    text = repeat(CLEF, 60000);
+    name(text, X20(CLEF) CLEF CLEF CLEF CLEF);
     free(text);
-    free(expected);
-    name_as(OBJ_TYPE_PC, NULL, "");
+    name(NULL, "");
     encoding = GAME_TEXT_LEGACY;
     text = repeat(NTILDE, 60000);
-    name_as(OBJ_TYPE_PC, text, X20(NTILDE) NTILDE NTILDE NTILDE NTILDE);
+    name(text, X20(NTILDE) NTILDE NTILDE NTILDE NTILDE);
     free(text);
 }
 

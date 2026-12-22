@@ -11,7 +11,7 @@ Magick Obscura**, based on
 
 [Discord](https://discord.gg/QNAjr6fHVf)
 
-**What’s next?** See the [Arcanum Renaissance roadmap](ROADMAP.md).
+**What’s next?** See the [Arcanum Renaissance roadmap](https://github.com/adraenor/arcanum-modern/blob/main/ROADMAP.md).
 
 ## Windows Quick start
 

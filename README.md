@@ -274,7 +274,7 @@ In combat, a red outline marks your selected target.
 | Right stick click (R3) | Cycle visible targets |
 | LT / RT (L2 / R2) | Zoom the world or map. In inventory, cycle item categories. |
 | LB / RB (L1 / R1) in inventory | Switch party members outside combat. Scroll when looting or trading. |
-| LT / L2 on the character sheet | Hold and press up to add a point or down to remove one. Release the direction between adjustments. |
+| LT / L2 on the character sheet | Hold and press left to remove a point or right to add one. Release the direction between adjustments. |
 | LB / RB (L1 / R1) in other panels | Cycle menu choices, tabs, journal chapters, character sheet sections or schematic disciplines. Turn pages in key bindings. |
 | Start / Options | Pause menu |
 | Back / View | Open the journal or skip an optional gamepad tutorial lesson |

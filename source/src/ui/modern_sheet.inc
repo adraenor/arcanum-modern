@@ -75,6 +75,12 @@ static SDL_FRect sheet_rect(SDL_FRect board,int x,int y,int w,int h)
     return (SDL_FRect){board.x+x*s,board.y+y*s,w*s,h*s};
 }
 
+static SDL_FRect sheet_centered(SDL_FRect board,float cx,float cy,float w,float h)
+{
+    float s=board.w/800;
+    return (SDL_FRect){board.x+(cx-w/2)*s,board.y+(cy-h/2)*s,w*s,h*s};
+}
+
 static const SDL_Color SHEET_IVORY={248,243,222,255};
 static const SDL_Color SHEET_GOLD={255,220,101,255};
 
@@ -294,6 +300,27 @@ static void sheet_gauges(int64_t obj,SDL_FRect board)
     }
 }
 
+/* The two symbols in the HD texture sit to the right of their dials.
+ * Sample only the black dial face so the brass and the buttons stay put. */
+static SDL_FRect sheet_vital_face(SDL_FRect board,int index)
+{
+    const float cx=446.75f,cy=index?223.75f:153.5f,radius=17.5f;
+    enum { segments=32 };
+    SDL_Vertex face[segments+2];
+    int indices[segments*3];
+    for(int i=0;i<=segments+1;i++) {
+        float angle=i*6.2831853f/segments;
+        float dx=i?radius*cosf(angle):0,dy=i?radius*sinf(angle):0;
+        face[i]=(SDL_Vertex){
+            {board.x+(cx+dx)*board.w/800,board.y+(cy+dy)*board.h/400},
+            {1,1,1,1},{(448.5f+dx)/800,(cy+dy)/400}
+        };
+        if(i<segments){indices[3*i]=0;indices[3*i+1]=i+1;indices[3*i+2]=i+2;}
+    }
+    SDL_RenderGeometry(renderer,sheet_texture,face,segments+2,indices,segments*3);
+    return sheet_centered(board,cx,cy,36,21);
+}
+
 static void sheet_stat_control(int64_t obj,int index,SDL_FRect board)
 {
     int value;const char *name,*description;
@@ -301,8 +328,8 @@ static void sheet_stat_control(int64_t obj,int index,SDL_FRect board)
     bool vital=index<2;
     int x=vital?409:index<6?170:sheet_texture?312:313;
     int y=vital?144+70*index:117+40*((index-2)%4);
-    int gap=sheet_texture?55:vital?56:54;
-    SDL_FRect row=sheet_rect(board,vital?x:x-51,y-8,vital?75:124,35);
+    int gap=vital?(sheet_texture?57:56):(sheet_texture?55:54);
+    SDL_FRect row=sheet_rect(board,vital?x:x-51,y-8,vital?gap+19:124,35);
     if(!vital)sheet_region(sheet_rect(board,x-51,y-8,51,35),690+index);
     sheet_region(sheet_rect(board,x+19,y-8,gap-19,35),690+index);
     sheet_hint(row,name);
@@ -310,7 +337,9 @@ static void sheet_stat_control(int64_t obj,int index,SDL_FRect board)
     if(active || inside(row,mouse_x,mouse_y))rule(row.x,row.y+row.h,row.w,active?SHEET_GOLD:GOLD);
     char number[32];snprintf(number,sizeof(number),"%d",value);
     SDL_Color color=vital?SHEET_IVORY:sheet_stat_color(obj,sheet_stats[index]);
-    sheet_readout(2,number,sheet_rect(board,x+19,y-1,gap-19,21),true,color);
+    SDL_FRect readout=vital && sheet_texture?sheet_vital_face(board,index)
+        :sheet_rect(board,x+19,y-1,gap-19,21);
+    sheet_readout(2,number,readout,true,color);
     bool editable=modern_charedit_editable();
     sheet_adjust_button(sheet_rect(board,x,y,19,19),620+index*2,23,editable);
     sheet_adjust_button(sheet_rect(board,x+gap,y,19,19),621+index*2,24,
@@ -357,7 +386,12 @@ static void sheet_schemes(int64_t obj,SDL_FRect board)
 static void sheet_skills_panel(int64_t obj,SDL_FRect board)
 {
     const int group_x[]={524,578,632,687};
-    for(int i=0;i<4;i++)sheet_icon(sheet_rect(board,group_x[i],80,32,32),684+i,302+i,character_text(135+i),sheet_page==i);
+    const float group_center[]={540,594.5f,648.5f,702};
+    for(int i=0;i<4;i++) {
+        SDL_FRect icon=sheet_texture?sheet_centered(board,group_center[i],95.5f,30,30)
+            :sheet_rect(board,group_x[i],80,32,32);
+        sheet_icon(icon,684+i,302+i,character_text(135+i),sheet_page==i);
+    }
 
     tig_art_id_t id;
     ArtTexture* tube=tig_art_interface_id_create(623,0,0,0,&id)==TIG_OK?art_get(id):NULL;
@@ -395,11 +429,22 @@ static void sheet_degrees(int64_t obj,SDL_FRect board)
     bool tech=sheet_category==2;
     const int tech_x[]={8,34,61,88,116,142,171,198};
     const int college_x[]={13,38,63,88,113,138,162,187,25,50,75,100,124,149,174,199};
+    /* Centers relative to the HD pane. Its staggered rows have uneven spacing. */
+    const float tech_center[]={22.75f,49,76.5f,103.5f,131.25f,157.5f,186.25f,213};
+    const float college_center[]={24.5f,49.5f,74.5f,99.5f,124.5f,149.25f,173.75f,198.5f,
+        36,61.25f,86.25f,111.25f,135.5f,160.75f,186,210.75f};
     for(int i=0;i<(tech?8:16);i++) {
-        int x=tech?tech_x[i]:college_x[i];
-        int y=tech?(i%2?29:7):(i<8?15:40);
-        int side=tech?32:24;
-        sheet_icon(sheet_rect(board,503+x,63+y,side,side),660+i,tech?306+i:spell_college_small_icon(i),
+        SDL_FRect icon;
+        if(sheet_texture) {
+            float cx=tech?tech_center[i]:college_center[i];
+            float cy=tech?(i%2?43.75f:21.5f):(i<8?25.75f:51.25f);
+            float side=tech?30.f:23.f;
+            icon=sheet_centered(board,503+cx,63+cy,side,side);
+        } else {
+            int side=tech?32:24;
+            icon=sheet_rect(board,503+(tech?tech_x[i]:college_x[i]),63+(tech?(i%2?29:7):(i<8?15:40)),side,side);
+        }
+        sheet_icon(icon,660+i,tech?306+i:spell_college_small_icon(i),
             game_text(tech?tech_discipline_name_get(i):spell_college_name(i)),sheet_selected==i);
     }
     int rows=tech?7:5,value;
@@ -463,7 +508,12 @@ static void draw_character_sheet(void)
     sheet_gauges(obj,board);
     for(int i=0;i<10;i++)sheet_stat_control(obj,i,board);
     sheet_derived(obj,board);
-    for(int i=0;i<3;i++)sheet_icon(sheet_rect(board,527+i*68,11,39,39),651+i,34+i,character_text(132+i),sheet_category==i+1);
+    const SDL_FPoint centers[]={{547.25f,30.5f},{615.25f,30.5f},{684,31.25f}};
+    for(int i=0;i<3;i++) {
+        SDL_FRect icon=sheet_texture?sheet_centered(board,centers[i].x,centers[i].y,39,39)
+            :sheet_rect(board,527+i*68,11,39,39);
+        sheet_icon(icon,651+i,34+i,character_text(132+i),sheet_category==i+1);
+    }
     sheet_icon(sheet_rect(board,754,21,32,32),654,568,character_text(140),sheet_category==4);
     if(sheet_category==1)sheet_skills_panel(obj,board);
     else if(sheet_category==4)sheet_schemes(obj,board);

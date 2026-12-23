@@ -1767,11 +1767,33 @@ bool gamelib_saveinfo_save(GameSaveInfo* save_info)
     return success;
 }
 
+// Reads text stored as a length and its bytes, without a terminator. Pregenerated
+// heroes can have names longer than `pc_name`; the rest of such text is skipped
+// so that the fields after it are still read correctly.
+static bool gamelib_saveinfo_read_string(TigFile* stream, char* str, size_t capacity)
+{
+    int size;
+    int kept;
+    char skipped;
+
+    if (tig_file_fread(&size, sizeof(size), 1, stream) != 1) return false;
+    if (size < 0) return false;
+
+    kept = size < (int)capacity ? size : (int)capacity - 1;
+    if (kept != 0 && tig_file_fread(str, kept, 1, stream) != 1) return false;
+    str[kept] = '\0';
+
+    for (; kept < size; kept++) {
+        if (tig_file_fread(&skipped, sizeof(skipped), 1, stream) != 1) return false;
+    }
+
+    return true;
+}
+
 // 0x404270
 bool gamelib_saveinfo_load(const char* name, GameSaveInfo* save_info)
 {
     TigFile* stream;
-    int size;
     bool success = false;
 
     snprintf(byte_5D0A50, sizeof(byte_5D0A50), "save\\%s.gsi", name);
@@ -1792,11 +1814,9 @@ bool gamelib_saveinfo_load(const char* name, GameSaveInfo* save_info)
 
         if (tig_file_fread(&(save_info->version), sizeof(save_info->version), 1, stream) != 1) break;
 
-        if (tig_file_fread(&size, sizeof(size), 1, stream) != 1) break;
-        if (tig_file_fread(save_info->module_name, size, 1, stream) != 1) break;
+        if (!gamelib_saveinfo_read_string(stream, save_info->module_name, sizeof(save_info->module_name))) break;
 
-        if (tig_file_fread(&size, sizeof(size), 1, stream) != 1) break;
-        if (tig_file_fread(save_info->pc_name, size, 1, stream) != 1) break;
+        if (!gamelib_saveinfo_read_string(stream, save_info->pc_name, sizeof(save_info->pc_name))) break;
 
         if (tig_file_fread(&(save_info->map), sizeof(save_info->map), 1, stream) != 1) break;
         if (tig_file_fread(&(save_info->datetime), sizeof(save_info->datetime), 1, stream) != 1) break;
@@ -1805,8 +1825,7 @@ bool gamelib_saveinfo_load(const char* name, GameSaveInfo* save_info)
         if (tig_file_fread(&(save_info->pc_location), sizeof(save_info->pc_location), 1, stream) != 1) break;
         if (tig_file_fread(&(save_info->story_state), sizeof(save_info->story_state), 1, stream) != 1) break;
 
-        if (tig_file_fread(&size, sizeof(size), 1, stream) != 1) break;
-        if (size != 0 && tig_file_fread(save_info->description, size, 1, stream) != 1) break;
+        if (!gamelib_saveinfo_read_string(stream, save_info->description, sizeof(save_info->description))) break;
 
         success = true;
     } while (0);

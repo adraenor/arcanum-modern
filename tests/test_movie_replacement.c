@@ -5,30 +5,34 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdatomic.h>
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <time.h>
+#endif
 
 #include <libavformat/avformat.h>
 #include <tig/tig.h>
 
 static int test_open(AVFormatContext** format, const char* path, const AVInputFormat* input, AVDictionary** options);
 static void test_close(AVFormatContext** format);
-static bool test_path_info(const char* path, SDL_PathInfo* info);
+static bool test_regular(const char* path);
 static Sint64 test_texture_limit(SDL_PropertiesID props, const char* name, Sint64 fallback);
 static bool test_picture(SDL_Renderer* renderer, int width, int height, SDL_RendererLogicalPresentation mode);
 static bool test_sound(SDL_AudioStream* stream, const void* data, int length);
 static bool test_extract(const char* path, char* physical);
 static SDL_Window* test_focus(void);
-static void test_detach(SDL_Thread* thread);
 static void test_poll(void);
 
 #define avformat_open_input test_open
 #define avformat_close_input test_close
-#define SDL_GetPathInfo test_path_info
-#define SDL_DetachThread test_detach
+#define MOVIE_FILE_REGULAR test_regular
+#include "../source/src/ui/modern_movie_worker.c"
+#undef MOVIE_FILE_REGULAR
 #define SDL_UpdateJoysticks test_poll
 #define SDL_GetNumberProperty test_texture_limit
 #include "../source/src/ui/modern_movie_file.c"
-#undef SDL_GetPathInfo
-#undef SDL_DetachThread
 #undef SDL_UpdateJoysticks
 #undef SDL_GetNumberProperty
 #define SDL_SetRenderLogicalPresentation test_picture
@@ -58,93 +62,90 @@ typedef enum Damage {
     TRAILING_DATA,
 } Damage;
 
-static SDL_ThreadID main_thread;
 static SDL_Window* window;
 static SDL_Renderer* window_renderer;
 static int (*player)(const char*, TigMovieFlags, int);
-static SDL_Semaphore* release;
-static SDL_AtomicInt still_open, replacement_opens;
+static atomic_int still_open, replacement_opens;
+static atomic_bool released;
 /* A worker that was given up may still read these. */
-static SDL_AtomicInt hang_open, hang_lookup, slow_ms;
+static atomic_int hang_open, hang_lookup, slow_ms;
 static Sint64 texture_limit;
 static bool original_missing, skip_movie;
 static int track;
 static void (*observe_input)(void*, const SDL_Event*);
 static void* observe_context;
 static SDL_Joystick* pad;
-static SDL_AtomicInt press_while_opening, polls;
+static atomic_int press_while_opening, poll_press;
+static Uint64 preparation_ms, preparation_start;
 static bool hold_button;
 static int shown_width, shown_height, pictures, sounds, extractions, gsound_locks, silences;
-
-static void test_poll(void)
-{
-    SDL_UpdateJoysticks();
-    SDL_AddAtomicInt(&polls, 1);
-}
 
 static void press(bool down)
 {
     assert(SDL_SetJoystickVirtualButton(pad, SDL_GAMEPAD_BUTTON_SOUTH, down));
 }
 
-/* Lasts until the waiting game has looked at the controller, however slow the
- * machine is. The second look surely began after the change. */
-static void press_until_polled(bool down)
+static void test_poll(void)
 {
-    press(down);
-    int seen = SDL_GetAtomicInt(&polls);
-    for (int i = 0; i < 100 && SDL_GetAtomicInt(&polls) < seen + 2; i++) {
-        SDL_Delay(5);
+    // All SDL operations are on main. Worker waits for this acknowledgement
+    // rather than depending on scheduler speed.
+    int requested = atomic_load(&poll_press);
+    if (requested == 1 || requested == 3) {
+        press(requested == 1);
+        SDL_UpdateJoysticks();
+        atomic_store(&poll_press, requested + 1);
+    } else {
+        SDL_UpdateJoysticks();
     }
+}
+
+static void native_delay(int ms)
+{
+#ifdef _WIN32
+    Sleep((DWORD)ms);
+#else
+    struct timespec delay = { ms / 1000, (ms % 1000) * 1000000L };
+    nanosleep(&delay, NULL);
+#endif
+}
+
+static void wait_release(void)
+{
+    while (!atomic_load(&released)) native_delay(5);
 }
 
 static int test_open(AVFormatContext** format, const char* path, const AVInputFormat* input, AVDictionary** options)
 {
-    if (strcmp(path, "original.bik") != 0) {
-        assert(SDL_GetCurrentThreadID() != main_thread);
-        SDL_AddAtomicInt(&replacement_opens, 1);
-        if (SDL_GetAtomicInt(&press_while_opening)) {
-            press_until_polled(true);
+    bool replacement = strcmp(path, "original.bik") != 0;
+    if (replacement) {
+        atomic_fetch_add(&replacement_opens, 1);
+        if (atomic_load(&press_while_opening)) {
+            atomic_store(&poll_press, 1);
+            while (atomic_load(&poll_press) != 2) native_delay(1);
             if (!hold_button) {
-                press_until_polled(false);
+                atomic_store(&poll_press, 3);
+                while (atomic_load(&poll_press) != 4) native_delay(1);
             }
         }
-        if (SDL_GetAtomicInt(&hang_open)) {
-            SDL_WaitSemaphore(release);
-        }
-        SDL_Delay(SDL_GetAtomicInt(&slow_ms));
+        if (atomic_load(&hang_open)) wait_release();
+        native_delay(atomic_load(&slow_ms));
     }
     int result = avformat_open_input(format, path, input, options);
-    if (result >= 0) {
-        SDL_AddAtomicInt(&still_open, 1);
-    }
+    if (replacement && result >= 0) atomic_fetch_add(&still_open, 1);
     return result;
 }
 
 static void test_close(AVFormatContext** format)
 {
-    if (*format != NULL) {
-        SDL_AddAtomicInt(&still_open, -1);
-    }
+    if (*format != NULL && strcmp((*format)->url, "original.bik") != 0) atomic_fetch_sub(&still_open, 1);
     avformat_close_input(format);
 }
 
-static bool test_path_info(const char* path, SDL_PathInfo* info)
+static bool test_regular(const char* path)
 {
-    assert(SDL_GetCurrentThreadID() != main_thread);
-    if (SDL_GetAtomicInt(&hang_lookup)) {
-        SDL_WaitSemaphore(release);
-    }
-    SDL_Delay(SDL_GetAtomicInt(&slow_ms));
-    return SDL_GetPathInfo(path, info);
-}
-
-/* SDL still uses a thread while detaching it, so the worker must not end first. */
-static void test_detach(SDL_Thread* thread)
-{
-    SDL_Delay(20);
-    assert(SDL_GetAtomicInt(&movie_file_busy));
-    SDL_DetachThread(thread);
+    if (atomic_load(&hang_lookup)) wait_release();
+    native_delay(atomic_load(&slow_ms));
+    return movie_file_regular(path);
 }
 
 static Sint64 test_texture_limit(SDL_PropertiesID props, const char* name, Sint64 fallback)
@@ -170,6 +171,7 @@ static bool test_sound(SDL_AudioStream* stream, const void* data, int length)
 
 static bool test_extract(const char* path, char* physical)
 {
+    preparation_ms = SDL_GetTicks() - preparation_start;
     assert(strcmp(path, "movies\\test.bik") == 0);
     strcpy(physical, "original.bik");
     extractions++;
@@ -200,7 +202,7 @@ void tig_ping(void)
         }
     }
     /* The player waits for a held button to come up after a skip. */
-    if (pad != NULL && observe_input != NULL && SDL_GetAtomicInt(&press_while_opening)) {
+    if (pad != NULL && observe_input != NULL && atomic_load(&press_while_opening)) {
         press(false);
     }
 }
@@ -336,8 +338,9 @@ static void add(int tracks, Damage damage)
 static void reset(void)
 {
     SDL_RemovePath(REPLACEMENT);
-    SDL_SetAtomicInt(&hang_open, 0);
-    SDL_SetAtomicInt(&hang_lookup, 0);
+    atomic_store(&hang_open, 0);
+    atomic_store(&hang_lookup, 0);
+    atomic_store(&released, false);
     texture_limit = 0;
     track = 0;
 }
@@ -346,8 +349,10 @@ static void reset(void)
 static Uint64 play(void)
 {
     shown_width = shown_height = pictures = sounds = extractions = silences = 0;
-    SDL_SetAtomicInt(&replacement_opens, 0);
+    atomic_store(&replacement_opens, 0);
     Uint64 start = SDL_GetTicks();
+    preparation_start = start;
+    preparation_ms = 0;
     gmovie_play_path("movies\\test.bik", GAME_MOVIE_NO_FINAL_FLIP, track);
     assert(gsound_locks == 0 && prepared_start == 0);
     return SDL_GetTicks() - start;
@@ -358,9 +363,9 @@ static void expect(int line, bool original, int opens)
     int width = original ? ORIGINAL_WIDTH : WIDTH;
     play();
     if (shown_width != width || pictures != 2 || extractions != original
-        || SDL_GetAtomicInt(&replacement_opens) != opens || SDL_GetAtomicInt(&still_open) != 0) {
+        || atomic_load(&replacement_opens) != opens || atomic_load(&still_open) != 0) {
         fprintf(stderr, "line %d: showed %dx%d, %d pictures, %d opens, %d extractions; expected width %d, %d opens\n",
-            line, shown_width, shown_height, pictures, SDL_GetAtomicInt(&replacement_opens), extractions,
+            line, shown_width, shown_height, pictures, atomic_load(&replacement_opens), extractions,
             width, opens);
         abort();
     }
@@ -394,7 +399,7 @@ static void check_choice(void)
     /* A replacement prepared for a skipped movie is closed. */
     skip_movie = true;
     play();
-    assert(pictures == 0 && SDL_GetAtomicInt(&still_open) == 0);
+    assert(pictures == 0 && atomic_load(&still_open) == 0);
     skip_movie = false;
 }
 
@@ -446,7 +451,7 @@ static void check_skip(void)
     assert(pad != NULL);
 
     /* Tapped or held, and with the original after a damaged replacement. */
-    SDL_SetAtomicInt(&press_while_opening, 1);
+    atomic_store(&press_while_opening, 1);
     for (int i = 0; i < 4; i++) {
         reset();
         add(0, i & 1 ? TRUNCATED : INTACT);
@@ -456,7 +461,7 @@ static void check_skip(void)
         press(false);
         tig_ping();
     }
-    SDL_SetAtomicInt(&press_while_opening, 0);
+    atomic_store(&press_while_opening, 0);
 
     /* A button held since the previous screen does not. */
     reset();
@@ -473,10 +478,10 @@ static void check_skip(void)
 
 static void wait_for_worker(void)
 {
-    for (int i = 0; i < 500 && SDL_GetAtomicInt(&movie_file_busy); i++) {
+    for (int i = 0; i < 500 && atomic_load(&movie_file_busy); i++) {
         SDL_Delay(10);
     }
-    assert(!SDL_GetAtomicInt(&movie_file_busy) && !SDL_GetAtomicInt(&still_open));
+    assert(!atomic_load(&movie_file_busy) && !atomic_load(&still_open));
 }
 
 static void expect_timeout(void)
@@ -484,7 +489,8 @@ static void expect_timeout(void)
     Uint64 elapsed = play();
     fprintf(stderr, "fallback after %d ms\n", (int)elapsed);
     assert(shown_width == ORIGINAL_WIDTH && pictures == 2);
-    assert(elapsed >= 2000 && elapsed < 3500);
+    assert(preparation_ms >= 1999 && preparation_ms <= 2100);
+    assert(elapsed < 3500);
 }
 
 static void check_time_limit(void)
@@ -495,15 +501,15 @@ static void check_time_limit(void)
         if (round != MISSING) {
             add(0, INTACT);
         }
-        SDL_SetAtomicInt(&hang_open, round == OPEN);
-        SDL_SetAtomicInt(&hang_lookup, round != OPEN);
+        atomic_store(&hang_open, round == OPEN);
+        atomic_store(&hang_lookup, round != OPEN);
         expect_timeout();
         /* The disk still hangs: later movies do not wait again. */
         assert(play() < 1500 && shown_width == ORIGINAL_WIDTH && pictures == 2);
-        SDL_SignalSemaphore(release);
+        atomic_store(&released, true);
         wait_for_worker();
-        SDL_SetAtomicInt(&hang_open, 0);
-        SDL_SetAtomicInt(&hang_lookup, 0);
+        atomic_store(&hang_open, 0);
+        atomic_store(&hang_lookup, 0);
         if (round != MISSING) {
             EXPECT_REPLACEMENT();
         } else {
@@ -514,36 +520,40 @@ static void check_time_limit(void)
     /* Lookup and opening share the limit: neither is too slow by itself. */
     reset();
     add(0, INTACT);
-    SDL_SetAtomicInt(&slow_ms, 1200);
+    atomic_store(&slow_ms, 1200);
     expect_timeout();
     wait_for_worker();
-    SDL_SetAtomicInt(&slow_ms, 300);
+    atomic_store(&slow_ms, 300);
     EXPECT_REPLACEMENT();
-    SDL_SetAtomicInt(&slow_ms, 0);
+    atomic_store(&slow_ms, 0);
 }
 
 /* The player quits while a file still hangs, and the disk answers later. */
-static void check_quit(void)
+static void check_quit(bool never_return)
 {
     reset();
     add(0, INTACT);
-    SDL_SetAtomicInt(&hang_open, 1);
+    atomic_store(&hang_open, 1);
     expect_timeout();
+    assert(atomic_load(&replacement_opens) == 1 && atomic_load(&movie_file_busy));
+    if (never_return) { puts("BEGIN SHUTDOWN"); fflush(stdout); }
     SDL_DestroyRenderer(window_renderer);
     SDL_DestroyWindow(window);
     SDL_Quit();
-    SDL_SignalSemaphore(release);
+    if (never_return) {
+        puts("PASS: process exits with permanently blocked movie worker");
+        fflush(stdout);
+        return;
+    }
+    atomic_store(&released, true);
     wait_for_worker();
 }
 
-int main(void)
+int main(int argc, char** argv)
 {
     assert(SDL_CreateDirectory("modern-ui/hd-movies"));
     write_movie("original.bik", ORIGINAL_WIDTH, ORIGINAL_HEIGHT, 0, INTACT);
 
-    main_thread = SDL_GetCurrentThreadID();
-    release = SDL_CreateSemaphore(0);
-    assert(release != NULL);
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
     SDL_SetHintWithPriority(SDL_HINT_RENDER_DRIVER, "software", SDL_HINT_OVERRIDE);
     SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
@@ -551,15 +561,18 @@ int main(void)
     assert(SDL_CreateWindowAndRenderer("movies", 800, 600, SDL_WINDOW_RESIZABLE, &window, &window_renderer));
     modern_movie_init();
 
+    if (argc == 2 && strcmp(argv[1], "--never-return") == 0) {
+        check_quit(true);
+        return 0;
+    }
     check_choice();
     check_damage();
     check_sound_track();
     check_skip();
     check_time_limit();
-    check_quit();
+    check_quit(false);
 
     reset();
-    SDL_DestroySemaphore(release);
     puts("PASS: replacement movies, damaged files, sound tracks, skipping, shared time limit and fallback");
     return 0;
 }

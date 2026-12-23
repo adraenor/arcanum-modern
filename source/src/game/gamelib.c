@@ -1786,14 +1786,17 @@ static bool gamelib_saveinfo_read_string(TigFile* stream, char* str, size_t capa
     int size;
     int stored;
     int position;
+    int length;
 
     str[0] = '\0';
     if (tig_file_fread(&size, sizeof(size), 1, stream) != 1) return false;
 
     // A damaged length can be anything up to INT_MAX. Reject one that runs past
-    // the end of the file before reading or skipping.
+    // the end of the file before reading or skipping. The file length is an int
+    // too: it is negative on an error and can be wrong for a file over 2 GB.
     position = tig_file_ftell(stream);
-    if (size < 0 || position < 0 || size > tig_file_filelength(stream) - position) return false;
+    length = tig_file_filelength(stream);
+    if (size < 0 || position < 0 || length < position || size > length - position) return false;
 
     stored = size < (int)capacity ? size : (int)capacity - 1;
     if (stored != 0 && tig_file_fread(str, stored, 1, stream) != 1) {

@@ -65,8 +65,9 @@ static size_t tig_file_fread(void* p, size_t size, size_t count, TigFile* f)
 { reads++; bytes_read += size * count; return size && count ? fread(p, size, count, f) : 0; }
 static int tig_file_ftell(TigFile* f) { return (int)ftell(f); }
 static int tig_file_fseek(TigFile* f, int offset, int origin) { return fseek(f, offset, origin); }
+static const int* reported_length;
 static int tig_file_filelength(TigFile* f)
-{ long at = ftell(f); assert(!fseek(f, 0, SEEK_END)); long end = ftell(f); assert(!fseek(f, at, SEEK_SET)); return (int)end; }
+{ if (reported_length) return *reported_length; long at = ftell(f); assert(!fseek(f, 0, SEEK_END)); long end = ftell(f); assert(!fseek(f, at, SEEK_SET)); return (int)end; }
 static int tig_file_fclose(TigFile* f) { (void)f; return 0; }
 static int tig_video_buffer_load_from_bmp(const char* path, TigVideoBuffer** out, unsigned flags) { (void)path; (void)out; (void)flags; return TIG_OK; }
 enum { GAME_TEXT_CP1251, GAME_TEXT_UTF8 };
@@ -224,6 +225,13 @@ int main(void)
     check_huge(&s, 64L << 20, 0);
     check_huge(&s, 64L << 20, 1);
     check_huge(&s, 64L << 20, 32L << 20);
+    /* A file length that failed or does not fit in an int. */
+    static const int lengths[] = {-1, INT_MIN, INT_MIN + 1, 0, 3};
+    for (size_t i = 0; i < sizeof(lengths) / sizeof(lengths[0]); i++) {
+        reported_length = &lengths[i];
+        assert(!read_header(&s, text("Arcanum"), text("Bob"), text("Inn")));
+    }
+    reported_length = NULL;
 
     /* Damaged lengths fail without writing past the field. */
     assert(!read_header(&s, text("Arcanum"), (Text){-1, oversized}, text("Inn")));

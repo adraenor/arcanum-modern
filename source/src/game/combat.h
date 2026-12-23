@@ -152,6 +152,8 @@ void sub_4B7010(int64_t obj);
 bool combat_tb_timeevent_process(TimeEvent* timeevent);
 void combat_turn_based_next_subturn(void);
 int combat_action_points_get(void);
+int combat_run_fatigue_interval(int64_t obj);
+bool combat_plan_affordable(int64_t obj, int steps, int step_cost, int action_cost, bool* use_fatigue);
 bool combat_check_action_points(int64_t obj, int required_action_points);
 bool combat_check_move_to(int64_t source_obj, int64_t target_loc);
 bool combat_check_attack(int64_t source_obj, int64_t target_obj);

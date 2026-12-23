@@ -21,7 +21,14 @@ code = r'''
 #include <stdio.h>
 #include <string.h>
 #define PATH_FLAG_0x0001 1u
-enum {OBJ_F_LOCATION};
+enum {OBJ_HANDLE_NULL, OBJ_F_LOCATION};
+static int64_t final_blocker;
+static int expert_ai_line(int64_t actor, int64_t from, int64_t to, int64_t* blocker)
+{
+    assert(actor == 1 && from == to - 1);
+    *blocker = final_blocker;
+    return 0;
+}
 typedef enum {ANIM_PATH_EXECUTE, ANIM_PATH_PREVIEW, ANIM_PATH_PREVIEW_CENTERED} AnimPathMode;
 typedef struct {int8_t rotations[200]; int max; int field_CC;} AnimPath;
 /* One row of tiles: rotation 0 steps east. A wall can stop the route. */
@@ -52,11 +59,11 @@ static bool anim_preview_path(int64_t obj, int64_t to, bool adjacent, AnimPath* 
     path->max = segment(start, to, path, adjacent ? PATH_FLAG_0x0001 : 0);
     return path->max > 0;
 }
-''' + fn(anim, 'bool anim_preview_full_path(int64_t obj, int64_t to, bool adjacent, AnimPath* path)') + r'''
+''' + fn(anim, 'bool anim_preview_full_path(int64_t obj, int64_t to, int64_t attack_target, AnimPath* path)') + r'''
 static int quote(int64_t to, bool adjacent)
 {
     AnimPath path; calls = 0;
-    return anim_preview_full_path(1, to, adjacent, &path) ? path.max : -1;
+    return anim_preview_full_path(1, to, adjacent ? 9 : 0, &path) ? path.max : -1;
 }
 int main(void)
 {
@@ -66,6 +73,9 @@ int main(void)
     assert(quote(start + 20, false) == 20 && calls == 2);
     assert(quote(start + 20, true) == 19);
     assert(quote(start + 2, true) == 1);
+    final_blocker = 8; assert(quote(start + 20, true) == -1);
+    final_blocker = 9; assert(quote(start + 20, true) == 19);
+    final_blocker = 0;
     assert(quote(start + 200, false) == 200);
     assert(quote(start + 201, false) == -1);
     wall = start + 12; assert(quote(start + 20, false) == -1);
@@ -75,7 +85,7 @@ int main(void)
 }
 '''
 
-assert 'p->reachable = anim_preview_full_path(p->actor, p->location, adjacent, &path);' in intgame, \
+assert 'p->reachable = anim_preview_full_path(p->actor, p->location, p->target, &path);' in intgame, \
     'the tactical preview must quote the full route'
 assert 'if(!p->reachable)SDL_strlcpy(line,action,sizeof(line));' in combat_ui, \
     'a blocked preview must not quote a cost'

@@ -9148,7 +9148,7 @@ bool modern_combat_preview_at(ModernCombatPreview* p,int x,int y,int64_t target)
     p->location = td.is_loc ? td.loc : obj_field_int64_get(td.obj, OBJ_F_LOCATION);
     int target_type = p->target ? obj_field_int32_get(p->target, OBJ_F_TYPE) : -1;
     int64_t from = obj_field_int64_get(p->actor, OBJ_F_LOCATION);
-    bool adjacent = false, needs_path = false;
+    bool needs_path = false;
     p->step_cost = 2;
     /* Match the command's run/walk choice, including NumLock/Ctrl for NPCs. */
     bool run = p->target
@@ -9184,7 +9184,6 @@ bool modern_combat_preview_at(ModernCombatPreview* p,int x,int y,int64_t target)
         int range = weapon ? item_weapon_range(weapon, p->actor) : 1;
         p->range = range;
         needs_path = range <= 1 && location_dist(from, p->location) > 1;
-        adjacent = true;
         p->in_range = range <= 1 || location_dist(from, p->location) <= range;
         if (obj_type_is_critter(target_type)) {
             SkillInvocation si; skill_invocation_init(&si);
@@ -9214,7 +9213,7 @@ bool modern_combat_preview_at(ModernCombatPreview* p,int x,int y,int64_t target)
     }
     if (needs_path) {
         AnimPath path;
-        p->reachable = anim_preview_full_path(p->actor, p->location, adjacent, &path);
+        p->reachable = anim_preview_full_path(p->actor, p->location, p->target, &path);
         if (p->reachable) {
             p->path[p->count++] = from;
             int64_t loc = from;
@@ -9225,8 +9224,10 @@ bool modern_combat_preview_at(ModernCombatPreview* p,int x,int y,int64_t target)
             p->cost += path.max * p->step_cost;
         }
     }
-    int ap = combat_action_points_get();
-    p->fatigue = p->cost > ap && ap > 0 && player_is_local_pc_obj(p->actor) && critter_fatigue_current(p->actor) > 1;
-    p->affordable = p->reachable && p->resources && (p->cost <= ap || p->fatigue);
+    int steps = p->count > 0 ? p->count - 1 : 0;
+    int action_cost = p->cost - steps * p->step_cost;
+    p->fatigue = false;
+    p->affordable = p->reachable && p->resources
+        && combat_plan_affordable(p->actor, steps, p->step_cost, action_cost, &p->fatigue);
     return true;
 }

@@ -5325,8 +5325,9 @@ bool anim_preview_path(int64_t obj, int64_t to, bool adjacent, AnimPath* path)
 /* The whole route a move will take. Movement re-plans every eight steps, so
  * the preview chains eight-step segments the same way instead of stopping at
  * the first one, which made far tiles look cheap. */
-bool anim_preview_full_path(int64_t obj, int64_t to, bool adjacent, AnimPath* path)
+bool anim_preview_full_path(int64_t obj, int64_t to, int64_t attack_target, AnimPath* path)
 {
+    bool adjacent = attack_target != OBJ_HANDLE_NULL;
     if (!anim_preview_path(obj, to, adjacent, path)) return false;
     int capacity = (int)sizeof(path->rotations);
     int64_t loc = obj_field_int64_get(obj, OBJ_F_LOCATION);
@@ -5345,6 +5346,13 @@ bool anim_preview_full_path(int64_t obj, int64_t to, bool adjacent, AnimPath* pa
             if (!location_in_dir(loc, segment.rotations[i], &loc)) return false;
             path->rotations[path->max++] = segment.rotations[i];
         }
+    }
+    // The pathfinder omits the final edge to an occupied tile. Check that
+    // the attack can cross it before quoting or committing the approach.
+    if (adjacent) {
+        int64_t blocker;
+        if (expert_ai_line(obj, loc, to, &blocker) >= 26
+            || (blocker != OBJ_HANDLE_NULL && blocker != attack_target)) return false;
     }
     return true;
 }
@@ -6251,6 +6259,25 @@ bool sub_427990(AnimRunInfo* run_info)
     return true;
 }
 
+static bool manual_attack_rejected(int64_t actor, int64_t target, int reason, int required)
+{
+    char detail[128];
+    snprintf(detail, sizeof(detail), "attack_rejected reason=%s ap=%d required=%d turn_preserved=1",
+        reason == 0 ? "ap" : reason == 1 ? "range" : "blocked", combat_action_points_get(), required);
+    combat_log_engagement(actor, target, detail);
+    modern_combat_rejected(actor, target, reason, required);
+    return false;
+}
+
+static bool attack_approach_failed(int64_t actor, int64_t target)
+{
+    if (combat_turn_based_is_active() && actor == combat_input_actor()) {
+        return manual_attack_rejected(actor, target, 2, 0);
+    }
+    if (!player_is_pc_obj(actor)) combat_turn_based_end_critter_turn(actor);
+    return false;
+}
+
 // 0x4280D0
 bool sub_4280D0(AnimRunInfo* run_info)
 {
@@ -6331,18 +6358,12 @@ bool sub_4280D0(AnimRunInfo* run_info)
 
     if (path_create_flags == path_create_info.flags
         || (run_info->flags & 0x4000) != 0) {
-        if (!player_is_pc_obj(source_obj)) {
-            combat_turn_based_end_critter_turn(source_obj);
-        }
-        return false;
+        return attack_approach_failed(source_obj, target_obj);
     }
 
     path_create_info.flags = path_create_flags;
     if (!sub_425BF0(&path_create_info, false)) {
-        if (!player_is_pc_obj(source_obj)) {
-            combat_turn_based_end_critter_turn(source_obj);
-        }
-        return false;
+        return attack_approach_failed(source_obj, target_obj);
     }
 
     run_info->path.max = path_make(&path_create_info);
@@ -6350,10 +6371,7 @@ bool sub_4280D0(AnimRunInfo* run_info)
     run_info->path.field_F0 = path_create_info.to;
 
     if (run_info->path.max == 0) {
-        if (!player_is_pc_obj(source_obj)) {
-            combat_turn_based_end_critter_turn(source_obj);
-        }
-        return false;
+        return attack_approach_failed(source_obj, target_obj);
     }
 
     run_info->path.flags &= ~0x03;
@@ -6362,10 +6380,7 @@ bool sub_4280D0(AnimRunInfo* run_info)
     if (range > 0) {
         run_info->path.max -= (int)range - 1;
         if (run_info->path.max < 1) {
-            if (!player_is_pc_obj(source_obj)) {
-                combat_turn_based_end_critter_turn(source_obj);
-            }
-            return false;
+            return attack_approach_failed(source_obj, target_obj);
         }
     }
 
@@ -7042,22 +7057,52 @@ static bool attack_still_valid(int64_t actor, int64_t target)
         && ai_can_see(actor, target) == 0 && attack_in_range(actor, target);
 }
 
+/* Check the entire command before walking. A rejected attack must leave
+ * the player free to choose a different target or move independently. */
+static bool manual_attack_ready(int64_t actor, int64_t target, bool running)
+{
+    int steps = 0;
+    int step_cost = running && critter_fatigue_current(actor) > 0 ? 1 : 2;
+    if (!attack_in_range(actor, target)) {
+        int64_t from = obj_field_int64_get(actor, OBJ_F_LOCATION);
+        int64_t to = obj_field_int64_get(target, OBJ_F_LOCATION);
+        int64_t weapon = combat_critter_weapon(actor);
+        int range = weapon ? item_weapon_range(weapon, actor) : 1;
+        int64_t distance = location_dist(from, to);
+        if (range > 1 || distance <= 1) {
+            return manual_attack_rejected(actor, target, distance > range ? 1 : 2, 0);
+        }
+
+        AnimPath path;
+        if (!anim_preview_full_path(actor, to, target, &path)) {
+            return manual_attack_rejected(actor, target, 2, 0);
+        }
+        steps = path.max;
+    }
+
+    int cost = combat_attack_cost(actor);
+    if (!combat_plan_affordable(actor, steps, step_cost, cost, NULL)) {
+        return manual_attack_rejected(actor, target, 0, steps * step_cost + cost);
+    }
+    return true;
+}
+
 // 0x4294A0
 bool sub_4294A0(AnimRunInfo* run_info)
 {
-    bool rc;
-
+    int64_t actor = run_info->params[0].obj;
+    int64_t target = run_info->params[1].obj;
     if (run_info->cur_stack_data->params[AGDATA_SCRATCH_VAL6].data
-        && !attack_still_valid(run_info->params[0].obj, run_info->params[1].obj)) return false;
+        && !attack_still_valid(actor, target)) return false;
 
-    rc = sub_4294F0(run_info->params[0].obj, run_info->params[1].obj);
-    if (!rc) {
-        if (combat_turn_based_is_active()) {
-            combat_turn_based_end_critter_turn(run_info->params[0].obj);
-        }
+    bool valid = sub_4294F0(actor, target);
+    if (!combat_turn_based_is_active()) return valid;
+    if (actor && actor == combat_input_actor()) {
+        if (!valid) return manual_attack_rejected(actor, target, 2, 0);
+        return manual_attack_ready(actor, target, (run_info->flags & 0x40) != 0);
     }
-
-    return rc;
+    if (!valid) combat_turn_based_end_critter_turn(actor);
+    return valid;
 }
 
 // 0x4294F0
@@ -11800,9 +11845,6 @@ int sub_430FC0(AnimRunInfo* run_info)
     int64_t obj;
     int action_points;
     tig_art_id_t art_id;
-    int v1;
-    unsigned int critter_flags;
-    unsigned int critter_flags2;
     int fatigue_dam;
 
     obj = run_info->params[0].obj;
@@ -11818,25 +11860,8 @@ int sub_430FC0(AnimRunInfo* run_info)
     if (run_info->current_goal > 0 && (run_info->flags & 0x40) != 0) {
         if (critter_fatigue_current(obj) > 0) {
             if (combat_critter_is_combat_mode_active(obj)) {
-                v1 = 5;
-
                 run_info->cur_stack_data->params[AGDATA_SCRATCH_VAL4].data++;
-
-                critter_flags = obj_field_int32_get(obj, OBJ_F_CRITTER_FLAGS);
-                critter_flags2 = obj_field_int32_get(obj, OBJ_F_CRITTER_FLAGS2);
-
-                if ((critter_flags & OCF_FATIGUE_LIMITING) != 0) {
-                    v1 *= 4;
-                }
-
-                if ((critter_flags2 & OCF2_FATIGUE_DRAINING) != 0) {
-                    v1 /= 4;
-                    if (v1 == 0) {
-                        v1 = 1;
-                    }
-                }
-
-                if (run_info->cur_stack_data->params[AGDATA_SCRATCH_VAL4].data >= v1) {
+                if (run_info->cur_stack_data->params[AGDATA_SCRATCH_VAL4].data >= combat_run_fatigue_interval(obj)) {
                     run_info->cur_stack_data->params[AGDATA_SCRATCH_VAL4].data = 0;
 
                     fatigue_dam = critter_fatigue_damage_get(obj);
@@ -12888,6 +12913,11 @@ bool AGbeginAnimAttack(AnimRunInfo* run_info)
     }
 
     action_points = combat_attack_cost(source_obj);
+    // Shift-attacks can enter this goal directly, without an approach.
+    if (combat_turn_based_is_active() && source_obj == combat_input_actor()
+        && !combat_plan_affordable(source_obj, 0, 0, action_points, NULL)) {
+        return manual_attack_rejected(source_obj, target_obj, 0, action_points);
+    }
     if (!combat_consume_action_points(source_obj, action_points)) {
         anim_interrupt(&(run_info->id), PRIORITY_HIGHEST);
         return false;

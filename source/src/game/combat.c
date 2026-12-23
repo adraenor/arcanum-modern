@@ -3716,6 +3716,34 @@ int combat_action_points_get(void)
     return combat_action_points;
 }
 
+int combat_run_fatigue_interval(int64_t obj)
+{
+    int interval = 5;
+    if (obj_field_int32_get(obj, OBJ_F_CRITTER_FLAGS) & OCF_FATIGUE_LIMITING) interval *= 4;
+    if (obj_field_int32_get(obj, OBJ_F_CRITTER_FLAGS2) & OCF2_FATIGUE_DRAINING) interval /= 4;
+    return interval;
+}
+
+/* Movement is charged one tile at a time. Overdrawing AP consumes the rest
+ * of the turn, so only the last step or the action after it can use fatigue. */
+bool combat_plan_affordable(int64_t obj, int steps, int step_cost, int action_cost, bool* use_fatigue)
+{
+    int ap = combat_action_points_get();
+    int total = steps * step_cost + action_cost;
+    int last = action_cost > 0 ? action_cost : step_cost;
+    if (use_fatigue) *use_fatigue = false;
+    if (total <= ap) return true;
+    if (ap <= total - last || !player_is_local_pc_obj(obj)) return false;
+
+    int fatigue = critter_fatigue_current(obj);
+    if (steps > 0 && step_cost == 1 && combat_critter_is_combat_mode_active(obj)) {
+        fatigue -= steps / combat_run_fatigue_interval(obj);
+    }
+    if (fatigue <= 1) return false;
+    if (use_fatigue) *use_fatigue = true;
+    return true;
+}
+
 // 0x4B7790
 bool combat_check_action_points(int64_t obj, int required_action_points)
 {

@@ -283,7 +283,7 @@ int main(void)
     /* A confirmed change is written as UTF-8. */
     open_note(&note); strcat(wmap_ui_textedit.buffer, " ñ"); wmap_ui_textedit_on_enter(&wmap_ui_textedit);
     assert(!strcmp(note.str, "Taberna de Íñigo ñ") && !added && !removed);
-    open_note(&note); assert(wmap_ui_textedit.buffer == note.str && wmap_ui_textedit.size == 50);
+    open_note(&note); assert(wmap_ui_textedit.buffer != note.str && wmap_ui_textedit.size == 50);
     /* A full note takes more bytes in UTF-8 and is not cut. */
     encodings("utf-8", "windows-1251");
     memset(&note, 0, sizeof(note)); memset(note.str, '\xE6', 49); before = note;

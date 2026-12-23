@@ -54,6 +54,11 @@ static bool player_text_legacy(void)
     return legacy_encoding_known;
 }
 
+bool modern_ui_player_text_active(void)
+{
+    return floating_text_encoding() == GAME_TEXT_UTF8 && player_text_legacy();
+}
+
 /* Returns `raw` itself when there is nothing to convert, else `buffer`.
  * `limit` is the length at which old versions stopped input at a byte, not at a
  * letter; one more byte could still be inserted before the end. At these two
@@ -64,7 +69,7 @@ const char* modern_ui_player_text(const char* raw, size_t limit, char* buffer, s
     if (!raw || !capacity) return raw;
     const char* p = raw;
     while (*p && !((unsigned char)*p & 0x80)) p++;
-    if (!*p || floating_text_encoding() != GAME_TEXT_UTF8 || !player_text_legacy()) return raw;
+    if (!*p || !modern_ui_player_text_active()) return raw;
     bool letters = false;
     while (*p) {
         const char* current = p;

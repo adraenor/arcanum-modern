@@ -187,13 +187,41 @@ int main(void)
     for (size_t i = 0; i < 2; i++) {
         encodings("utf-8", hints[i]);
         WmapNote plain = make("", 'n', 249), kept = plain;
-        sub_564030(&plain); assert(wmap_ui_textedit.buffer == plain.str);
+        sub_564030(&plain); assert((wmap_ui_textedit.buffer == plain.str) == !hints[i]);
         type("a"); press(SDLK_BACKSPACE); textedit_ui_restore(); press(SDLK_RETURN);
         same(&plain, &kept);
     }
     encodings("windows-1251", "windows-1251");
     WmapNote legacy = before = make("", '\xE6', 249);
     sub_564030(&legacy); textedit_ui_clear(); textedit_ui_restore(); press(SDLK_RETURN); same(&legacy, &before);
+
+    /* With a hint, every saved note is staged: closing the editor after typing
+     * keeps its bytes, and only a confirmed change is stored. */
+    static const char* const notes[] = {"Inn", "Taberna de Íñigo", "Taberna de \xCD\xF1igo"};
+    static const char* const off[][2] = {{"utf-8", NULL}, {"utf-8", "latin1"}, {"windows-1252", "windows-1252"}};
+    for (size_t i = 0; i < SDL_arraysize(notes); i++) {
+        encodings("utf-8", "windows-1252");
+        WmapNote saved = make(notes[i], '\0', 0), stored = saved;
+        check_untouched(&saved);
+        sub_564030(&saved); type("abc"); sub_564070(false); same(&saved, &stored);
+        sub_564030(&saved); textedit_ui_clear(); sub_564070(true); same(&saved, &stored);
+        sub_564030(&saved); type("!"); press(SDLK_RETURN);
+        assert(!strcmp(saved.str, i ? "Taberna de Íñigo!" : "Inn!"));
+        /* Without one, the note itself is edited, as in earlier versions. */
+        for (size_t j = 0; j < SDL_arraysize(off); j++) {
+            encodings(off[j][0], off[j][1]);
+            saved = stored;
+            sub_564030(&saved); assert(wmap_ui_textedit.buffer == saved.str && wmap_ui_textedit.size == 50);
+            type("abc"); sub_564070(true);
+            assert(!strncmp(saved.str, stored.str, strlen(stored.str)) && !strcmp(saved.str + strlen(stored.str), "abc"));
+        }
+    }
+    /* A new note is typed into its own record and added from there. */
+    encodings("utf-8", "windows-1252");
+    stru_66D718.str[0] = '\0'; added = 0;
+    sub_564030(&stru_66D718); assert(wmap_ui_textedit.buffer == stru_66D718.str);
+    type("Íñigo"); assert(!strcmp(stru_66D718.str, "Íñigo"));
+    press(SDLK_RETURN); assert(added == 1); added = 0;
 
     /* Erasing removes the note. */
     encodings("utf-8", "windows-1252");

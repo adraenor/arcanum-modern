@@ -21,6 +21,9 @@ bool modern_ui_game_text_is_utf8(void);
 enum { PLAYER_NAME_LIMIT = 22, PLAYER_NOTE_LIMIT = 49 };
 /* Room for the readable copy of a player's name or save description. */
 enum { PLAYER_NAME_TEXT_CAPACITY = 256 * 3 };
+/* Whether text from an older encoding is recognized at all: UTF-8 game text and
+ * a configured legacy code page. */
+bool modern_ui_player_text_active(void);
 const char* modern_ui_player_text(const char* raw, size_t limit, char* buffer, size_t capacity);
 void modern_ui_normalize_game_text(const char* source, char* destination, size_t capacity);
 void modern_combat_sync(void);

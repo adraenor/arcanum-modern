@@ -3552,8 +3552,8 @@ char* wmap_note_text(WmapNote* note)
     return (char*)modern_ui_player_text(note->str, PLAYER_NOTE_LIMIT, readable, sizeof(readable));
 }
 
-// An old note opens as a readable copy, so that looking at it or leaving the
-// editor keeps its stored bytes. Returns NULL when the readable text is too long
+// With a legacy encoding configured, a saved note opens as a readable copy, so
+// that looking at it or leaving the editor keeps its stored bytes. Returns NULL when the readable text is too long
 // to be stored in the note; such a note can still be read, but not edited.
 static char* wmap_note_edit_begin(WmapNote* note)
 {
@@ -3565,7 +3565,7 @@ static char* wmap_note_edit_begin(WmapNote* note)
     }
 
     wmap_ui_textedit.size = WMAP_NOTE_EDIT_SIZE;
-    if (text == note->str) {
+    if (note == &stru_66D718 || !modern_ui_player_text_active()) {
         return note->str;
     }
 

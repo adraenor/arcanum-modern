@@ -1,13 +1,8 @@
 name: Deploy website
 
 on:
-  release:
-    types: [published]
   push:
-    branches: [main]
-    paths:
-      - 'website/**'
-      - 'tools/website-downloads.py'
+    branches: [release]
 
 permissions:
   contents: read
@@ -18,7 +13,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.repository == 'adraenor/arcanum-modern'
+    if: github.repository == 'adraenor/arcanum-modern' && github.ref == 'refs/heads/release' && !github.event.deleted
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
@@ -28,7 +23,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: main
+          ref: ${{ github.sha }}
           sparse-checkout: |
             /website/
             /tools/website-downloads.py

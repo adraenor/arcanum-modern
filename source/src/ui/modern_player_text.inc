@@ -56,8 +56,9 @@ static bool player_text_legacy(void)
 
 /* Returns `raw` itself when there is nothing to convert, else `buffer`.
  * `limit` is the length at which old versions stopped input at a byte, not at a
- * letter. At that length, a field that has a complete UTF-8 letter and ends in
- * the start of another is cut UTF-8. A shorter one is legacy text: "Jos\xE9". */
+ * letter; one more byte could still be inserted before the end. At these two
+ * lengths, a field that has a complete UTF-8 letter and ends in the start of
+ * another is cut UTF-8. At any other length it is legacy text: "Jos\xE9". */
 const char* modern_ui_player_text(const char* raw, size_t limit, char* buffer, size_t capacity)
 {
     if (!raw || !capacity) return raw;
@@ -70,7 +71,8 @@ const char* modern_ui_player_text(const char* raw, size_t limit, char* buffer, s
         int code = floating_text_step(&p);
         if (code < 0) {
             size_t length = (size_t)(current - raw);
-            if (letters && classic_utf8_tail(current) && strlen(raw) >= limit && length < capacity) {
+            size_t size = strlen(raw);
+            if (letters && classic_utf8_tail(current) && (size == limit || size == limit + 1) && length < capacity) {
                 memcpy(buffer, raw, length);
                 buffer[length] = '\0';
             } else {

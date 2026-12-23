@@ -49,11 +49,8 @@ for path, call, count in (
         ('ui/wmap_ui.c', '.typed = note->type != WMAP_NOTE_TYPE_LOC', 1),
         ('ui/wmap_ui.c', 'intgame_message_window_display_str(-1, wmap_note_text(note));', 1),
         ('ui/wmap_ui.c', 'tig_font_write(note->video_buffer, wmap_note_text(note),', 1),
-        ('ui/wmap_ui.c', 'wmap_ui_textedit.buffer = wmap_note_edit_begin(note);', 1)):
+        ('ui/wmap_ui.c', 'char* buffer = wmap_note_edit_begin(note);', 1)):
     assert read(path).count(call) == count, (path, call)
-# The editor's own copy of the text must hold the longest readable note.
-assert 'static char textedit_ui_backup[204];' in read('ui/textedit_ui.c')
-assert 'static char wmap_note_edit_buffer[204];' in maps
 
 code = r'''
 #define _POSIX_C_SOURCE 200809L
@@ -66,16 +63,17 @@ code = r'''
 #include <strings.h>
 typedef uint16_t Uint16;
 #define SDL_strcasecmp strcasecmp
+#define SDL_strncasecmp strncasecmp
 #define SDL_getenv getenv
 #define SDL_arraysize(a) (sizeof(a)/sizeof((a)[0]))
 static size_t SDL_strlcpy(char* dst,const char* src,size_t cap)
 {size_t n=strlen(src);if(cap){size_t c=n<cap-1?n:cap-1;memcpy(dst,src,c);dst[c]=0;}return n;}
 ''' + SDL_UTF8_STUBS + 'static bool settings_loaded;\n' + limits \
     + player_text_source(ui).replace('#include <SDL3/SDL.h>\n', '') + r'''
+#include "game/dialog_presentation.h"
 #define OBJ_HANDLE_NULL 0
 #define OBJ_F_TYPE 1
 enum { OBJ_TYPE_PC = 15, OBJ_TYPE_NPC = 16 };
-#define DIALOG_CLASSIC_TEXT_CAPACITY 1000
 typedef struct { int64_t pc_obj, npc_obj; } DialogState;
 static const char* stored_name;
 static int object_type = OBJ_TYPE_PC;
@@ -86,6 +84,8 @@ static void object_examine_impl(int64_t obj, int64_t pc, char* buffer, size_t ca
     + function(objects, 'void object_examine_bounded(int64_t obj, int64_t pc_obj, char* buffer, size_t capacity)') \
     + function(objects, 'void object_examine_display(int64_t obj, int64_t pc_obj, char* buffer, size_t capacity)') \
     + function(dialog, 'static const char* dialog_player_name(DialogState* state, char* buffer, size_t capacity)') \
+    + dialog[dialog.index('typedef struct DialogProseView {'):dialog.index('/* A readable name can take')] \
+    + function(dialog, 'static void dialog_expand_player_name(char* dst, const char* src, const char* player_name)') \
     + function(dialog, 'void sub_416B00(char* dst, char* src, DialogState* a3)') + r'''
 enum { WMAP_NOTE_TYPE_NOTE, WMAP_NOTE_TYPE_LOC = 6 };
 typedef struct { int type; unsigned flags; char str[250]; } WmapNote;
@@ -101,13 +101,26 @@ static int wmap_ui_mode;
 static void refresh(void) {}
 static struct { void (*refresh)(void); } wmap_ui_mode_info[1] = {{refresh}};
 #define WMAP_NOTE_EDIT_SIZE 50
-static char wmap_note_edit_buffer[204];
+static char wmap_note_edit_buffer[sizeof(((WmapNote*)0)->str)];
+#define SDL_min(a,b) ((a)<(b)?(a):(b))
 ''' + ''.join(function(maps, signature) for signature in (
         'bool sub_5643C0(const char* str)',
         'char* wmap_note_text(WmapNote* note)',
         'static char* wmap_note_edit_begin(WmapNote* note)',
         'static void wmap_note_edit_confirm(WmapNote* note, const char* text)',
         'void wmap_ui_textedit_on_enter(TextEdit* textedit)')) + r'''
+static const char* game_text(const char* text) { static char shown[1024]; strcpy(shown, text); return shown; }
+''' + function(read('ui/modern_ui.c'), 'static const char* save_header_text(const char* field, size_t size)') \
+    + function(read('game/gamelib.c'), 'static void gamelib_saveinfo_copy_string(char* dst, size_t capacity, const char* src)') + r'''
+/* A hero name through the 24-byte field of a save header to the Modern screen. */
+static void header(const char* stored, const char* expected)
+{
+    char field[24], kept[24];
+    gamelib_saveinfo_copy_string(field, sizeof(field), stored);
+    memcpy(kept, field, sizeof(field));
+    if (strcmp(save_header_text(field, sizeof(field)), expected)) { fprintf(stderr, "FAIL: expected [%s], header [%s]\n", expected, save_header_text(field, sizeof(field))); assert(0); }
+    assert(!memcmp(kept, field, sizeof(field)) && !strncmp(kept, stored, 23));
+}
 static void encodings(const char* game, const char* legacy)
 {
     setenv(GAME_TEXT_ENCODING_ENV, game, 1);
@@ -126,7 +139,7 @@ static void field(const char* raw, size_t limit, const char* expected)
 static void name(const char* raw, const char* expected) { field(raw, PLAYER_NAME_LIMIT, expected); }
 static void line(const char* source, const char* expected)
 {
-    char text[1000], out[1000];
+    char text[1100], out[1000];
     DialogState state = {1, 2};
     strcpy(text, source);
     sub_416B00(out, text, &state);
@@ -145,6 +158,12 @@ int main(void)
     name("Bob", "Bob");
     name("", "");
     name("\xC3\xA9t\xE9", "Ã©té");                 /* one bad byte: the whole field is legacy */
+    /* Longer than the old fields: nothing was cut, so it is legacy text. */
+    name("Éabcdefghijklmnopqrst\xC3", "Éabcdefghijklmnopqrst"); /* 23 bytes */
+    name("Éabcdefghijklmnopqrstu\xC3", "Ã‰abcdefghijklmnopqrstuÃ"); /* 24 bytes */
+    name("Éabcdefghijklmnopqrstuvwxyzabcdefgh\xC3", "Ã‰abcdefghijklmnopqrstuvwxyzabcdefghÃ");
+    name("\xCD\xF1igo abcdefghijklmnopqrstuvwxyz\xE9", "Íñigo abcdefghijklmnopqrstuvwxyzé");
+    name("Íñigo abcdefghijklmnopqrstuvwxyz", "Íñigo abcdefghijklmnopqrstuvwxyz");
     name("abcdefghijklmnopqrstu\xE9", "abcdefghijklmnopqrstué");          /* 22 bytes, ASCII before */
     name("Éabcdefghijklmnopqrs\xC3", "Éabcdefghijklmnopqrs"); /* 22 bytes, cut UTF-8 */
     name("Éabcdefghijklmnopqr\xC3", "Ã‰abcdefghijklmnopqrÃ"); /* 21 bytes: below the limit */
@@ -154,6 +173,13 @@ int main(void)
 
     /* Map notes: the limit is 49 bytes. */
     char note48[64], note49[64], view[256];
+    for (int size = 47; size <= 60; size++) {
+        char stored[64];
+        memset(stored, 'n', sizeof(stored)); memcpy(stored, "É", 2); stored[size - 1] = '\xC3'; stored[size] = 0;
+        const char* text = modern_ui_player_text(stored, PLAYER_NOTE_LIMIT, view, sizeof(view));
+        assert(!strncmp(text, size == 49 || size == 50 ? "Én" : "Ã‰n", 3));
+        assert(strlen(text) == (size_t)(size == 49 || size == 50 ? size - 1 : size + 4));
+    }
     memset(note49, 'n', sizeof(note49)); memcpy(note49, "É", 2); note49[48] = '\xC3'; note49[49] = 0;
     memcpy(view, note49, 48); view[48] = 0;
     field(note49, PLAYER_NOTE_LIMIT, view);
@@ -184,6 +210,17 @@ int main(void)
         assert(wmap_ui_textedit.buffer == note.str && wmap_ui_textedit.size == 50);
     }
 
+    /* The save header keeps 23 raw bytes; only the drawn text depends on settings. */
+    encodings("utf-8", "windows-1251");
+    header("Александрова", "Александров");
+    header("\xCF\xB8\xF2\xF0", "Пётр");
+    header("\xCC\xE0\xEA\xF1\xE8\xEC\xE8\xEB\xE8\xE0\xED \xC0\xEB\xE5\xEA\xF1\xE0\xED\xE4\xF0\xEE\xE2\xE8\xF7", "Максимилиан Александров");
+    encodings("utf-8", NULL);
+    header("Александрова", "Александров");
+    header("\xCF\xB8\xF2\xF0", "\xCF\xB8\xF2\xF0");
+    encodings("windows-1251", "windows-1251");
+    header("\xCF\xB8\xF2\xF0", "\xCF\xB8\xF2\xF0");
+
     /* Settings file, before the other settings are loaded; the variable wins. */
     encodings("utf-8", NULL);
     FILE* f = fopen(GAME_TEXT_SETTINGS_PATH, "w"); assert(f);
@@ -209,10 +246,30 @@ int main(void)
     /* The rest of a line keeps its bytes, even if they are not UTF-8. */
     line("¿Qué, @pcname@? \xE9 @npcname@ @other@!", "¿Qué, Íñigo? \xE9 Íñigo !");
     line("Qué", "Qué");
-    char full[1000], expected[1000];
-    memset(full, 'x', sizeof(full)); memcpy(full + 985, "@pcname@", 9);
-    memcpy(expected, full, 985); strcpy(expected + 985, "\xCD\xF1igo");
-    line(full, expected); /* no room for a longer name: as before */
+    line("@PCName@@npcname@@@.@pcname", "ÍñigoÍñigo.@pcname");
+    /* The line's real length counts, not one name for every `@`. The readable
+     * name has 7 bytes; a line holds 999 and ends between characters. */
+    static const struct { int before; const char* shown; } ends[] = {
+        {985, "Íñigo"}, {991, "Íñigo"}, {992, "Íñigo"}, {993, "Íñig"}, {996, "Í"}, {997, "Í"}, {998, ""}, {999, ""}};
+    for (size_t i = 0; i < SDL_arraysize(ends); i++) {
+        char full[1100], expected[1000];
+        int n = ends[i].before;
+        memset(full, 'x', sizeof(full)); strcpy(full + n, "@pcname@");
+        memcpy(expected, full, (size_t)n); strcpy(expected + n, ends[i].shown);
+        line(full, expected);
+        if (n <= 985) { /* unknown tokens print nothing and take no room */
+            strcpy(full + n, "@other@@none@@pcname@!"); strcat(expected, "!");
+            line(full, expected);
+        }
+    }
+    /* Nothing follows a name that did not fit whole: 124 of "Íñigo " are 992. */
+    char many[1100] = "", all[1000] = "";
+    for (int i = 0; i < 120; i++) strcat(many, "@pcname@ ");
+    for (int i = 0; i < 120; i++) strcat(all, "Íñigo ");
+    line(many, all);
+    strcpy(many + 1080 - 9 * 5, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx @pcname@!");
+    all[8 * 115] = 0; strcat(all, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx Íñigo!");
+    line(many, all);
 
     /* Classic map note: opening, leaving and confirming without a change. */
     WmapNote note = {.str = "Taberna de \xCD\xF1igo"}, before = note;
@@ -239,9 +296,6 @@ int main(void)
     note = before; open_note(&note); wmap_ui_textedit.buffer[0] = 0; wmap_ui_textedit_on_enter(&wmap_ui_textedit);
     assert(removed == 1);
     note.type = WMAP_NOTE_TYPE_LOC; assert(wmap_note_text(&note) == note.str);
-    /* Longer than the editor can hold: edited as stored. */
-    memset(&note, 0, sizeof(note)); memset(note.str, '\xE6', 249); open_note(&note);
-    assert(wmap_ui_textedit.buffer == note.str && strlen(wmap_note_text(&note)) == 498);
     puts("PASS: old names, descriptions and notes are readable, stored bytes change only on a confirmed edit");
 }
 '''

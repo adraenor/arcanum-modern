@@ -2445,54 +2445,6 @@ static const char* dialog_player_name(DialogState* state, char* buffer, size_t c
     return readable == name ? NULL : readable;
 }
 
-// 0x416B00
-void sub_416B00(char* dst, char* src, DialogState* a3)
-{
-    char* remainder;
-    char* start;
-    char* end;
-    char readable[PLAYER_NAME_TEXT_CAPACITY];
-    const char* player_name = NULL;
-
-    if (strchr(src, '@') != NULL) {
-        player_name = dialog_player_name(a3, readable, sizeof(readable));
-        if (player_name != NULL) {
-            // A readable name can be longer, and `dst` has no size here.
-            size_t size = strlen(src);
-            for (start = src; (start = strchr(start, '@')) != NULL; start++) {
-                size += strlen(player_name);
-            }
-            if (size >= DIALOG_CLASSIC_TEXT_CAPACITY) player_name = NULL;
-        }
-    }
-
-    remainder = src;
-    *dst = '\0';
-
-    start = strchr(remainder, '@');
-    while (start != NULL) {
-        *start = '\0';
-        strcat(dst, remainder);
-        end = strchr(start + 1, '@');
-        *end = '\0';
-        if (player_name != NULL
-            && (SDL_strcasecmp(start + 1, "pcname") == 0 || SDL_strcasecmp(start + 1, "npcname") == 0)) {
-            strcat(dst, player_name);
-        } else if (SDL_strcasecmp(start + 1, "pcname") == 0) {
-            object_examine(a3->pc_obj, OBJ_HANDLE_NULL, dst + strlen(dst));
-        } else if (SDL_strcasecmp(start + 1, "npcname") == 0) {
-            object_examine(a3->pc_obj, a3->npc_obj, dst + strlen(dst));
-        }
-
-        *start = '@';
-        *end = '@';
-        remainder = end + 1;
-        start = strchr(remainder, '@');
-    }
-
-    strcat(dst, remainder);
-}
-
 /* Each view stops at its first capped span, rather than skipping a scalar. */
 typedef struct DialogProseView {
     char* out;
@@ -2509,6 +2461,68 @@ static void dialog_prose_append(DialogProseView* view, const char* src, size_t s
     view->length += take;
     view->out[view->length] = '\0';
     view->complete = take != size;
+}
+
+/* A readable name can take more bytes than the stored one, so the line ends at
+ * the last whole character that fits. */
+static void dialog_expand_player_name(char* dst, const char* src, const char* player_name)
+{
+    DialogProseView view = { dst, 0, DIALOG_CLASSIC_TEXT_CAPACITY - 1, false };
+    const char* start;
+    const char* end;
+
+    *dst = '\0';
+    while ((start = strchr(src, '@')) != NULL && (end = strchr(start + 1, '@')) != NULL) {
+        size_t size = (size_t)(end - start - 1);
+        dialog_prose_append(&view, src, (size_t)(start - src));
+        if ((size == 6 && SDL_strncasecmp(start + 1, "pcname", size) == 0)
+            || (size == 7 && SDL_strncasecmp(start + 1, "npcname", size) == 0)) {
+            dialog_prose_append(&view, player_name, strlen(player_name));
+        }
+        src = end + 1;
+    }
+    dialog_prose_append(&view, src, strlen(src));
+}
+
+// 0x416B00
+void sub_416B00(char* dst, char* src, DialogState* a3)
+{
+    char* remainder;
+    char* start;
+    char* end;
+    char readable[PLAYER_NAME_TEXT_CAPACITY];
+    const char* player_name = NULL;
+
+    if (strchr(src, '@') != NULL) {
+        player_name = dialog_player_name(a3, readable, sizeof(readable));
+        if (player_name != NULL) {
+            dialog_expand_player_name(dst, src, player_name);
+            return;
+        }
+    }
+
+    remainder = src;
+    *dst = '\0';
+
+    start = strchr(remainder, '@');
+    while (start != NULL) {
+        *start = '\0';
+        strcat(dst, remainder);
+        end = strchr(start + 1, '@');
+        *end = '\0';
+        if (SDL_strcasecmp(start + 1, "pcname") == 0) {
+            object_examine(a3->pc_obj, OBJ_HANDLE_NULL, dst + strlen(dst));
+        } else if (SDL_strcasecmp(start + 1, "npcname") == 0) {
+            object_examine(a3->pc_obj, a3->npc_obj, dst + strlen(dst));
+        }
+
+        *start = '@';
+        *end = '@';
+        remainder = end + 1;
+        start = strchr(remainder, '@');
+    }
+
+    strcat(dst, remainder);
 }
 
 static void dialog_expand_prose(DialogState* state, DialogProseView* modern, DialogProseView* classic,

@@ -370,7 +370,7 @@ static int dword_5C9B18 = -1;
 #define WMAP_NOTE_EDIT_SIZE 50
 
 // Readable copy of an old note while it is being edited.
-static char wmap_note_edit_buffer[204];
+static char wmap_note_edit_buffer[sizeof(((WmapNote*)0)->str)];
 
 // 0x5C9B20
 static TextEdit wmap_ui_textedit = {
@@ -3553,20 +3553,28 @@ char* wmap_note_text(WmapNote* note)
 }
 
 // An old note opens as a readable copy, so that looking at it or leaving the
-// editor keeps its stored bytes. The copy must fit the editor's own backup.
+// editor keeps its stored bytes. Returns NULL when the readable text is too long
+// to be stored in the note; such a note can still be read, but not edited.
 static char* wmap_note_edit_begin(WmapNote* note)
 {
     char* text = wmap_note_text(note);
+    int length = (int)strlen(text);
+
+    if (length >= (int)sizeof(note->str)) {
+        return NULL;
+    }
 
     wmap_ui_textedit.size = WMAP_NOTE_EDIT_SIZE;
-    if (text == note->str || strlen(text) >= sizeof(wmap_note_edit_buffer)) {
+    if (text == note->str) {
         return note->str;
     }
 
     strcpy(wmap_note_edit_buffer, text);
-    if ((int)strlen(text) >= wmap_ui_textedit.size) {
-        // The same letters can take more bytes now. Let them all be retyped.
-        wmap_ui_textedit.size = (int)strlen(text) + 1;
+    if (length >= wmap_ui_textedit.size) {
+        // The same letters can take more bytes now. Let them all be retyped, but
+        // keep to what the note can store: the editor can fill `size` bytes, or
+        // one less when typing at the end.
+        wmap_ui_textedit.size = SDL_min(length + 1, (int)sizeof(wmap_note_edit_buffer) - 1);
     }
 
     return wmap_note_edit_buffer;
@@ -3583,9 +3591,15 @@ static void wmap_note_edit_confirm(WmapNote* note, const char* text)
 // 0x564030
 void sub_564030(WmapNote* note)
 {
+    char* buffer = wmap_note_edit_begin(note);
+
+    if (buffer == NULL) {
+        return;
+    }
+
     iso_interface_window_set(ROTWIN_TYPE_MAP_NOTE);
     dword_66D9D4 = note;
-    wmap_ui_textedit.buffer = wmap_note_edit_begin(note);
+    wmap_ui_textedit.buffer = buffer;
     textedit_ui_focus(&wmap_ui_textedit);
     wmap_ui_textedit_focused = true;
     intgame_text_edit_refresh(wmap_ui_textedit.buffer, wmap_note_type_info[WMAP_NOTE_TYPE_NOTE].font);

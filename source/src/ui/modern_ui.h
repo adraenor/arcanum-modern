@@ -16,7 +16,8 @@ bool modern_combat_preview(ModernCombatPreview* preview);
 bool modern_combat_preview_at(ModernCombatPreview* preview,int x,int y,int64_t target);
 void modern_intgame_cursor_sync(void);
 bool modern_ui_game_text_is_utf8(void);
-/* Bytes at which old versions stopped input in the name and map note fields. */
+/* Bytes at which old versions stopped input at the end of the name and map note
+ * fields. Inserting a letter before the end could add one byte more. */
 enum { PLAYER_NAME_LIMIT = 22, PLAYER_NOTE_LIMIT = 49 };
 /* Room for the readable copy of a player's name or save description. */
 enum { PLAYER_NAME_TEXT_CAPACITY = 256 * 3 };

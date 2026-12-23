@@ -107,7 +107,7 @@ static void dialog_entry_free(DialogFileEntry*);
     game.index('static char* dialog_reply_write'):game.index('static int64_t dialog_speaker;')
  ] + game[game.index('typedef struct DialogProseView'):game.index('static void dialog_prose_append')] + chr(10).join(function(game,n) for n in [
     'dialog_load_internal','dialog_parse_entry','dialog_parse_field','dialog_entry_compare',
-    'dialog_entry_copy','dialog_entry_free','dialog_player_name','sub_416B00','dialog_prose_append','dialog_expand_prose','dialog_publish_prose'
+    'dialog_entry_copy','dialog_entry_free','dialog_prose_append','dialog_player_name','dialog_expand_player_name','sub_416B00','dialog_expand_prose','dialog_publish_prose'
 ]) + r'''
 
 #ifdef ARCHIVE_FIXTURE
@@ -183,10 +183,10 @@ int main(int argc,char** argv)
     char stock[1000];
     sub_416B00(stock,legacy,live);
     assert(strlen(stock)==992);
-    /* A longer readable name is used only while the whole line still fits. */
+    /* The readable name is longer, and the line still fits exactly. */
     old_name=true;
     char* readable=malloc(1000);assert(readable);
-    sub_416B00(readable,legacy,live);assert(!strcmp(readable,stock));
+    sub_416B00(readable,legacy,live);assert(strlen(readable)==999 && !strncmp(readable,"Юрій",8) && !strcmp(readable+8,stock+1));
     char greeting[]="Hi, @pcname@";
     sub_416B00(readable,greeting,live);assert(!strcmp(readable,"Hi, Юрій"));
     free(readable);

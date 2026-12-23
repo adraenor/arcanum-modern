@@ -387,13 +387,29 @@ player and is saved between sessions.
 
 ## Screenshots
 
-| Tactical combat | Inventory |
+| Tactical combat | Exploration | Local map |
+| --- | --- | --- |
+| [![Edwin and Virgil face wolves at the crash site, with a movement path and its action point cost](https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/thumb/combat.webp)][shot-combat] | [![Edwin and Virgil outside the shops in Tarant](https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/thumb/streets.webp)][shot-streets] | [![Map of Tarant showing the party on a bridge by the docks](https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/thumb/map.webp)][shot-map] |
+
+| Character sheet | Journal |
 | --- | --- |
-| [![Companion control and turn order](docs/screenshots/tactical-combat.jpg)](docs/screenshots/tactical-combat.jpg) | [![Inventory search and equipment details](docs/screenshots/inventory.jpg)](docs/screenshots/inventory.jpg) |
+| [![Attributes, resistances and combat skills on Edwin’s character sheet](https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/thumb/character.webp)][shot-character] | [![Rumors about Shrouded Hills in the searchable journal](https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/thumb/journal.webp)][shot-journal] |
+
+| Inventory | Trading |
+| --- | --- |
+| [![An enchanted sword compared with the equipped sword](https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/thumb/inventory.webp)][shot-inventory] | [![Ristezze’s prices beside the player’s inventory](https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/thumb/trade.webp)][shot-trade] |
 
 | Woodland House — exterior | Woodland House — interior |
 | --- | --- |
 | [![Woodland House on the main map](docs/screenshots/house-exterior.webp)](docs/screenshots/house-exterior.webp) | [![Furnished Woodland House with storage](docs/screenshots/house-interior.webp)](docs/screenshots/house-interior.webp) |
+
+[shot-combat]: https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/combat.webp
+[shot-streets]: https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/streets.webp
+[shot-map]: https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/map.webp
+[shot-character]: https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/character.webp
+[shot-journal]: https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/journal.webp
+[shot-inventory]: https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/inventory.webp
+[shot-trade]: https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/trade.webp
 
 ## Build and contribute
 

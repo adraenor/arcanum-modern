@@ -199,8 +199,47 @@ ScrollSpeed scroll_speed_get(void)
     return scroll_speed;
 }
 
+/**
+ * Checks that a step along one axis ends inside the limit, or at least does not
+ * move further out of it.
+ */
+static bool scroll_axis_allows(int offset, int step, int limit)
+{
+    int next = abs(offset - step);
+    return next < limit || next <= abs(offset);
+}
+
+/**
+ * Scroll by a native step enlarged to percent. Fall back to the native step
+ * at the perception limit or map edge so the camera reaches the same extent.
+ */
+static void scroll_by_scaled(int dx, int dy, int percent, int offset_x, int offset_y, int distance)
+{
+    int fast_dx = dx * percent / 100;
+    int fast_dy = dy * percent / 100;
+
+    if ((fast_dx != dx || fast_dy != dy)
+        && (distance == 0
+            || (scroll_axis_allows(offset_x, fast_dx, 80 * distance)
+                && scroll_axis_allows(offset_y, fast_dy, 40 * distance)))) {
+        int64_t old_x;
+        int64_t old_y;
+        int64_t new_x;
+        int64_t new_y;
+
+        location_origin_get(&old_x, &old_y);
+        scroll_by(fast_dx, fast_dy);
+        location_origin_get(&new_x, &new_y);
+        if (new_x != old_x || new_y != old_y) {
+            return;
+        }
+    }
+
+    scroll_by(dx, dy);
+}
+
 // 0x40E0A0
-void scroll_start(int direction)
+static void scroll_start_scaled(int direction, int percent)
 {
     // 0x5D117C
     static unsigned int scroll_ping_time;
@@ -287,7 +326,7 @@ void scroll_start(int direction)
         // No distance limit.
         tig_art_interface_id_create(direction + 679, 0, 0, 0, &art_id);
         scroll_cursor_art_set(art_id);
-        scroll_by(dx, dy);
+        scroll_by_scaled(dx, dy, percent, 0, 0, 0);
         return;
     }
 
@@ -311,7 +350,7 @@ void scroll_start(int direction)
     if (hor < 80 * distance && vert < 40 * distance) {
         tig_art_interface_id_create(direction + 679, 0, 0, 0, &art_id);
         scroll_cursor_art_set(art_id);
-        scroll_by(dx, dy);
+        scroll_by_scaled(dx, dy, percent, viewport_center_x - (int)center_x, viewport_center_y - (int)center_y, distance);
         return;
     }
 
@@ -323,7 +362,7 @@ void scroll_start(int direction)
         || rot == direction) {
         tig_art_interface_id_create(direction + 679, 0, 0, 0, &art_id);
         scroll_cursor_art_set(art_id);
-        scroll_by(dx, dy);
+        scroll_by_scaled(dx, dy, percent, viewport_center_x - (int)center_x, viewport_center_y - (int)center_y, distance);
         return;
     }
 
@@ -385,7 +424,7 @@ void scroll_start(int direction)
     if (!blocked) {
         tig_art_interface_id_create(direction + 679, 0, 0, 0, &art_id);
         scroll_cursor_art_set(art_id);
-        scroll_by(dx, dy);
+        scroll_by_scaled(dx, dy, percent, viewport_center_x - (int)center_x, viewport_center_y - (int)center_y, distance);
         return;
     }
 
@@ -421,6 +460,32 @@ void scroll_start(int direction)
             break;
         }
     }
+}
+
+void scroll_start(int direction)
+{
+    scroll_start_scaled(direction, SCROLL_EDGE_SPEED_DEFAULT);
+}
+
+/**
+ * Start scrolling because the pointer is at a screen edge.
+ */
+void scroll_start_edge(int direction)
+{
+    scroll_start_scaled(direction, scroll_edge_speed_get());
+}
+
+/**
+ * Retrieve the native-speed percentage, defaulting to 100 if unset.
+ * Registering the setting would write the default as a player choice.
+ */
+int scroll_edge_speed_get(void)
+{
+    int value = settings_get_value(&settings, SCROLL_EDGE_SPEED_KEY);
+    if (value == 0) {
+        return SCROLL_EDGE_SPEED_DEFAULT;
+    }
+    return SDL_clamp(value, SCROLL_EDGE_SPEED_MIN, SCROLL_EDGE_SPEED_MAX);
 }
 
 /**

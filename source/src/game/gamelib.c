@@ -74,7 +74,6 @@
 #include "game/tc.h"
 #include "game/tech.h"
 #include "game/teleport.h"
-#include "game/text_limit.h"
 #include "game/tf.h"
 #include "game/tile.h"
 #include "game/tile_block.h"
@@ -1629,9 +1628,12 @@ int game_save_entry_compare_by_name(const void* va, const void* vb)
     return -SDL_strncasecmp(a->path, b->path, 8);
 }
 
+// Keeps the bytes that fit, in whatever encoding they are. Screens decide how
+// to show text that was cut inside a character.
 static void gamelib_saveinfo_copy_string(char* dst, size_t capacity, const char* src)
 {
-    size_t length = game_text_cut_length(src, strlen(src), capacity - 1, game_text_selected_is_utf8());
+    size_t length = strlen(src);
+    if (length >= capacity) length = capacity - 1;
     memcpy(dst, src, length);
     dst[length] = '\0';
 }
@@ -1777,29 +1779,30 @@ bool gamelib_saveinfo_save(GameSaveInfo* save_info)
 
 // Reads text stored as a length and its bytes, without a terminator. Pregenerated
 // heroes can have names longer than `pc_name`; the rest of such text is skipped
-// so that the fields after it are still read correctly.
+// so that the fields after it are still read correctly. The bytes are kept as
+// stored: `module_name` selects a module, and the save may use another encoding.
 static bool gamelib_saveinfo_read_string(TigFile* stream, char* str, size_t capacity)
 {
     int size;
     int stored;
-    char skipped;
+    int position;
 
+    str[0] = '\0';
     if (tig_file_fread(&size, sizeof(size), 1, stream) != 1) return false;
-    if (size < 0) return false;
 
-    // One byte more than fits shows whether the limit splits a character.
-    stored = size < (int)capacity ? size : (int)capacity;
+    // A damaged length can be anything up to INT_MAX. Reject one that runs past
+    // the end of the file before reading or skipping.
+    position = tig_file_ftell(stream);
+    if (size < 0 || position < 0 || size > tig_file_filelength(stream) - position) return false;
+
+    stored = size < (int)capacity ? size : (int)capacity - 1;
     if (stored != 0 && tig_file_fread(str, stored, 1, stream) != 1) {
         str[0] = '\0';
         return false;
     }
-    str[game_text_cut_length(str, stored, capacity - 1, game_text_selected_is_utf8())] = '\0';
+    str[stored] = '\0';
 
-    for (; stored < size; stored++) {
-        if (tig_file_fread(&skipped, sizeof(skipped), 1, stream) != 1) return false;
-    }
-
-    return true;
+    return stored == size || tig_file_fseek(stream, size - stored, SEEK_CUR) == 0;
 }
 
 // 0x404270

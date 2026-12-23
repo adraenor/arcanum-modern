@@ -3,7 +3,8 @@
 
 The menu reads every selected save into one static GameSaveInfo. The strings in
 a .gsi file are stored with a length and no terminator. The test runs the real
-reader on synthetic headers, and the copy that fills the hero name on saving."""
+reader on synthetic headers, the copy that fills the hero name on saving, and
+the text the Modern save screen draws."""
 import os
 from pathlib import Path
 import shlex
@@ -15,9 +16,9 @@ source = (root / 'source/src/game/gamelib.c').read_text(encoding='utf-8')
 header = (root / 'source/src/game/gamelib.h').read_text(encoding='utf-8')
 
 
-def function(signature):
-    start = source.index(signature + '\n{')
-    return source[start:source.index('\n}\n', start) + 3]
+def function(signature, text=source):
+    start = text.index(signature + '\n{')
+    return text[start:text.index('\n}\n', start) + 3]
 
 
 info_start = header.index('typedef struct GameSaveInfo {')
@@ -30,6 +31,17 @@ reader += function(writer)
 assert 'gamelib_saveinfo_copy_string(save_info->pc_name, sizeof(save_info->pc_name), pc_name);' \
     in function(next(line for line in source.splitlines() if line.startswith('bool gamelib_saveinfo_init(')))
 
+ui = root / 'source/src/ui'
+classic = (ui / 'modern_classic_text.inc').read_text(encoding='utf-8')
+modern = (ui / 'modern_ui.c').read_text(encoding='utf-8')
+shown = function('static bool classic_utf8_tail(const char* p)', classic) \
+    + function('static const char* save_header_text(const char* field, size_t size)', modern)
+for field in ('pc_name', 'description'):
+    assert modern.count(f'save_header_text(save->{field},sizeof(save->{field}))') == 1
+    assert f'game_text(save->{field})' not in modern
+# The stored bytes choose the module, so reading them must not use the setting.
+assert 'encoding' not in reader.replace('another encoding', '').replace('whatever encoding', '')
+
 code = r'''
 #define _POSIX_C_SOURCE 200809L
 #include <assert.h>
@@ -39,10 +51,7 @@ code = r'''
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
-#define SDL_strcasecmp strcasecmp
-#define SDL_getenv getenv
-#include "game/text_limit.h"
+#include <unistd.h>
 typedef FILE TigFile;
 typedef struct { uint32_t days, milliseconds; } DateTime;
 typedef struct TigVideoBuffer TigVideoBuffer;
@@ -51,10 +60,20 @@ static char byte_5D0A50[260];
 static FILE* current;
 static TigFile* tig_file_fopen(const char* path, const char* mode) { (void)path; (void)mode; rewind(current); return current; }
 /* Like the engine, a zero-sized read reports no items. */
-static size_t tig_file_fread(void* p, size_t size, size_t count, TigFile* f) { return size && count ? fread(p, size, count, f) : 0; }
+static size_t reads, bytes_read;
+static size_t tig_file_fread(void* p, size_t size, size_t count, TigFile* f)
+{ reads++; bytes_read += size * count; return size && count ? fread(p, size, count, f) : 0; }
+static int tig_file_ftell(TigFile* f) { return (int)ftell(f); }
+static int tig_file_fseek(TigFile* f, int offset, int origin) { return fseek(f, offset, origin); }
+static int tig_file_filelength(TigFile* f)
+{ long at = ftell(f); assert(!fseek(f, 0, SEEK_END)); long end = ftell(f); assert(!fseek(f, at, SEEK_SET)); return (int)end; }
 static int tig_file_fclose(TigFile* f) { (void)f; return 0; }
 static int tig_video_buffer_load_from_bmp(const char* path, TigVideoBuffer** out, unsigned flags) { (void)path; (void)out; (void)flags; return TIG_OK; }
-''' + info + '\n' + reader + r'''
+enum { GAME_TEXT_CP1251, GAME_TEXT_UTF8 };
+static int game_encoding;
+static int floating_text_encoding(void) { return game_encoding; }
+static const char* game_text(const char* source) { static char shown[512]; snprintf(shown, sizeof(shown), "%s", source); return shown; }
+''' + info + '\n' + reader + shown + r'''
 typedef struct { int size; const char* bytes; } Text;
 static void put(const void* p, size_t size) { if (size) assert(fwrite(p, size, 1, current) == 1); }
 static void put_text(Text text) { put(&text.size, sizeof(text.size)); if (text.size > 0 && text.size != INT_MAX) put(text.bytes, (size_t)text.size); }
@@ -93,22 +112,66 @@ static void expect(GameSaveInfo* s, const char* module, const char* pc, const ch
     }
     expect_numbers(s);
 }
-/* `count` ASCII letters, one character and an ASCII tail, checked through the
- * reader and through the copy made on saving. */
-static void check_cut(GameSaveInfo* s, size_t count, const char* character, const char* tail, size_t kept)
+/* The first bytes that fit, with any setting and any encoding of the name. */
+static void check_raw(GameSaveInfo* s, const char* name)
 {
-    char name[64], copy[24];
-    memset(name, 'n', count);
-    snprintf(name + count, sizeof(name) - count, "%s%s", character, tail);
-    assert(read_header(s, text("Arcanum"), text(name), text("Inn")));
-    expect_numbers(s);
-    assert(!strcmp(s->module_name, "Arcanum") && !strcmp(s->description, "Inn"));
-    gamelib_saveinfo_copy_string(copy, sizeof(copy), name);
-    if (strlen(s->pc_name) != kept || strncmp(s->pc_name, name, kept) || strcmp(copy, s->pc_name)) {
-        fprintf(stderr, "FAIL: %zu letters + %zu-byte character: read %zu bytes, copied %zu, expected %zu\n",
-            count, strlen(character), strlen(s->pc_name), strlen(copy), kept);
-        assert(!"a character was split at the field limit");
+    static const char* const settings[] = {"utf-8", "windows-1250", "windows-1251", "windows-1252"};
+    char expected[24] = "", copy[24];
+    strncpy(expected, name, 23);
+    for (size_t i = 0; i < sizeof(settings) / sizeof(settings[0]); i++) {
+        setenv("ARCANUM_GAME_ENCODING", settings[i], 1);
+        assert(read_header(s, text(name), text(name), text(name)));
+        expect_numbers(s);
+        assert(!strcmp(s->module_name, name) && !strcmp(s->description, name));
+        assert(!memcmp(s->pc_name, expected, strlen(expected) + 1));
+        gamelib_saveinfo_copy_string(copy, sizeof(copy), name);
+        assert(!strcmp(copy, expected));
     }
+}
+/* `count` ASCII letters and one character, as the Modern save screen shows
+ * them: a character that fits is kept, one cut at the field's end goes. */
+static void check_shown(size_t count, const char* character)
+{
+    char name[64] = "", field[24], before[24];
+    size_t width = strlen(character);
+    memset(name, 'n', count);
+    strcpy(name + count, character);
+    gamelib_saveinfo_copy_string(field, sizeof(field), name);
+    memcpy(before, field, sizeof(field));
+    game_encoding = GAME_TEXT_UTF8;
+    assert(strlen(save_header_text(field, sizeof(field))) == (count + width <= 23 ? count + width : count));
+    game_encoding = GAME_TEXT_CP1251;
+    assert(!strcmp(save_header_text(field, sizeof(field)), field));
+    assert(!memcmp(field, before, sizeof(field)));
+}
+/* A real payload: `size` stored bytes, then the rest of the header. */
+static void check_huge(GameSaveInfo* s, long size, long missing)
+{
+    int stored = (int)size, version = 25;
+    GameSaveInfo v = {.map = 7, .pc_portrait = 3, .pc_level = 12, .pc_location = 99, .datetime = {5, 6}, .story_state = 4};
+    if (current) fclose(current);
+    current = tmpfile();
+    assert(current);
+    put(&version, sizeof(version));
+    put_text(text("Arcanum"));
+    put(&stored, sizeof(stored));
+    put("Maximilian the Extraordinary", 28);
+    assert(!fseek(current, size - 28 - missing, SEEK_CUR));
+    if (!missing) {
+        put(&v.map, sizeof(v.map)); put(&v.datetime, sizeof(v.datetime));
+        put(&v.pc_portrait, sizeof(v.pc_portrait)); put(&v.pc_level, sizeof(v.pc_level));
+        put(&v.pc_location, sizeof(v.pc_location)); put(&v.story_state, sizeof(v.story_state));
+        put_text(text("Inn"));
+    } else {
+        put("", 1);
+    }
+    reads = 0;
+    bytes_read = 0;
+    assert(gamelib_saveinfo_load("Slot0001", s) == !missing);
+    assert(reads <= 16 && bytes_read < 200);
+    if (missing) return;
+    expect_numbers(s);
+    assert(!strcmp(s->pc_name, "Maximilian the Extraord") && !strcmp(s->description, "Inn"));
 }
 int main(void)
 {
@@ -140,45 +203,40 @@ int main(void)
     assert(strlen(s.module_name) == 255 && !strcmp(s.pc_name, "Bob") && strlen(s.description) == 255);
     expect_numbers(&s);
 
-    /* UTF-8: a character that fits is kept, one that crosses the limit goes. */
-    setenv(GAME_TEXT_ENCODING_ENV, "utf-8", 1);
-    for (size_t i = 0; i < 3; i++) {
-        size_t width = strlen(characters[i]);
-        check_cut(&s, 23 - width, characters[i], "", 23);
-        check_cut(&s, 23 - width, characters[i], "tail", 23);
-        for (size_t inside = 1; inside < width; inside++) {
-            check_cut(&s, 23 - inside, characters[i], "", 23 - inside);
-            check_cut(&s, 23 - inside, characters[i], "tail", 23 - inside);
-        }
-        check_cut(&s, 23, characters[i], "", 23);
-    }
-    /* Twelve two-byte letters are 24 bytes; eleven fit. */
-    assert(read_header(&s, text("Arcanum"), text("\xD0\x90\xD0\xBB\xD0\xB5\xD0\xBA\xD1\x81\xD0\xB0\xD0\xBD\xD0\xB4\xD1\x80\xD0\xBE\xD0\xB2\xD0\xB0"), text("Inn")));
-    assert(strlen(s.pc_name) == 22);
-    expect_numbers(&s);
-    /* The same rule for the longer fields. */
-    memset(oversized, 'x', sizeof(oversized));
-    memcpy(oversized + 254, "\xD0\xB0", 2);
-    assert(read_header(&s, (Text){300, oversized}, text("Bob"), (Text){256, oversized}));
-    assert(strlen(s.module_name) == 254 && strlen(s.description) == 254);
-    expect_numbers(&s);
-    /* A single-byte letter from an old save is not half of a character. */
-    check_cut(&s, 22, "\xE9", "", 23);
-    check_cut(&s, 22, "\xE9", "tail", 23);
+    /* The setting never changes the stored bytes. */
+    static const char* names[] = {"Bob", "\xCD\xF1igo", "Александрова", "nnnnnnnnnnnnnnnnnnnnnn\xE9tail",
+        "nnnnnnnnnnnnnnnnnnnnnn\xD0\xB0tail", "\xCC\xE0\xEA\xF1\xE8\xEC\xE8\xEB\xE8\xE0\xED \xC0\xEB\xE5\xEA\xF1\xE0\xED\xE4\xF0\xEE\xE2\xE8\xF7"};
+    for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) check_raw(&s, names[i]);
 
-    /* Legacy text is cut at the exact byte, whatever the bytes look like. */
-    setenv(GAME_TEXT_ENCODING_ENV, "windows-1251", 1);
-    check_cut(&s, 22, "\xE9", "", 23);
-    check_cut(&s, 22, "\xE9", "tail", 23);
-    check_cut(&s, 22, "\xD0\xB0", "tail", 23);
-    check_cut(&s, 20, "\xF0\x9F\x98\x80", "", 23);
+    /* Only the Modern save screen leaves out a cut character. */
+    for (size_t i = 0; i < 3; i++)
+        for (size_t count = 23 - strlen(characters[i]); count <= 23; count++) check_shown(count, characters[i]);
+    game_encoding = GAME_TEXT_UTF8;
+    char full[24] = "";
+    strncpy(full, "Александрова", 23);
+    assert(!strcmp(save_header_text(full, sizeof(full)), "Александров"));
+    /* Shorter text was not cut here; what it ends with is left to the font. */
+    assert(!strcmp(save_header_text("Jos\xE9", 24), "Jos\xE9"));
+    assert(!strcmp(save_header_text("", 24), ""));
+
+    /* The rest of a very long field is skipped at once, and a length that runs
+     * past the end of the file fails, also by one byte. */
+    check_huge(&s, 64L << 20, 0);
+    check_huge(&s, 64L << 20, 1);
+    check_huge(&s, 64L << 20, 32L << 20);
 
     /* Damaged lengths fail without writing past the field. */
     assert(!read_header(&s, text("Arcanum"), (Text){-1, oversized}, text("Inn")));
     assert(!read_header(&s, text("Arcanum"), text("Bob"), (Text){INT_MAX, ""}));
+    /* The last field too: enough bytes to fill it, but fewer than declared. */
+    char last[600];
+    memset(last, 'x', sizeof(last));
+    assert(read_header(&s, text("Arcanum"), text("Bob"), (Text){600, last}) && strlen(s.description) == 255);
+    assert(!ftruncate(fileno(current), ftell(current) - 1));
+    assert(!gamelib_saveinfo_load("Slot0001", &s));
     expect(&s, "Arcanum", "Bob", "Inn");
     fclose(current);
-    puts("PASS: save header text is exact after longer saves, long names are cut between characters, damaged lengths fail");
+    puts("PASS: save header bytes are exact in every encoding, cut characters are not drawn, damaged and huge lengths are bounded");
 }
 '''
 

@@ -166,6 +166,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python3 tests/test_save_menu.py
+          python3 tests/test_save_header_strings.py
           python3 tests/test_party_grouping.py
           python3 tests/test_follower_references.py
           python3 tests/test_party_distance.py

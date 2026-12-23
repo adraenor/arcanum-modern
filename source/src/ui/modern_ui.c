@@ -1739,6 +1739,26 @@ static const char* player_name_text(const char* source)
     return game_text(modern_ui_player_text(source,PLAYER_NAME_LIMIT,readable,sizeof(readable)));
 }
 
+/* A save header field that fills its array may have been cut inside a UTF-8
+ * character. Leave that part out of the picture; the field keeps its bytes.
+ * Text from an older encoding is recognized first, from the whole field. */
+static const char* save_header_text(const char* field, size_t size)
+{
+    char readable[PLAYER_NAME_TEXT_CAPACITY], shown[256];
+    size_t length = strlen(field);
+    const char* text = modern_ui_player_text(field, PLAYER_NAME_LIMIT, readable, sizeof(readable));
+    if (text != field) return game_text(text);
+    if (floating_text_encoding() != GAME_TEXT_UTF8 || length != size - 1 || size > sizeof(shown)) return game_text(field);
+    for (size_t back = 1; back <= 3 && back <= length; back++) {
+        if (((unsigned char)field[length - back] & 0xC0) == 0x80) continue;
+        if (classic_utf8_tail(field + length - back)) length -= back;
+        break;
+    }
+    memcpy(shown, field, length);
+    shown[length] = '\0';
+    return game_text(shown);
+}
+
 /* Keep the original text alive for the body. The ordinary MES reader already
  * caps the whole record at MAX_STRING, not the Classic name buffer size. */
 static const char* modern_background_name(const char* record)
@@ -2238,7 +2258,7 @@ static void draw_load_menu(void)
         fitted_texture(save_texture,thumbnail_width,thumbnail_height,preview);outline(preview,MUTED);
     }
     if(save) {
-        text_draw(2,player_name_text(save->pc_name),right,y+422,GOLD);
+        text_draw(2,save_header_text(save->pc_name,sizeof(save->pc_name)),right,y+422,GOLD);
         char level[160],date[80],time[80];
         snprintf(level,sizeof(level),"%s : %d",game_text(stat_name(STAT_LEVEL)),save->pc_level);
         text_draw(1,level,right,y+462,GOLD);
@@ -2247,7 +2267,7 @@ static void draw_load_menu(void)
         datetime_format_date(&saved_time,date,sizeof(date));datetime_format_time(&saved_time,time,sizeof(time));
         char when[180];snprintf(when,sizeof(when),"%s  %s",date,time);
         text_draw(0,game_text(when),right,y+535,MUTED);
-        menu_paragraph(player_name_text(save->description),(SDL_FRect){right,y+574,rw,81},0,GOLD);
+        menu_paragraph(save_header_text(save->description,sizeof(save->description)),(SDL_FRect){right,y+574,rw,81},0,GOLD);
         if(!saving && save->version!=25)text_draw(1,menu_text(5004),right,y+666,(SDL_Color){230,120,95,255});
     }
     if(saving && info->selected_index==0) {

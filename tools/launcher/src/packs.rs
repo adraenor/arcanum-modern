@@ -630,7 +630,15 @@ fn legacy_encoding(locale: &str) -> Option<&'static str> {
 }
 
 pub fn pack_environment(root: &Path, cmd: &mut Command) {
-    if std::env::var_os(LANGUAGE).is_some() {
+    pack_environment_with(root, cmd, |name| std::env::var_os(name));
+}
+
+fn pack_environment_with(
+    root: &Path,
+    cmd: &mut Command,
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+) {
+    if var(LANGUAGE).is_some() {
         return;
     }
     let engine = read_manifest(root)
@@ -645,17 +653,25 @@ pub fn pack_environment(root: &Path, cmd: &mut Command) {
         return;
     }
     cmd.env(LANGUAGE, if locale.is_empty() { "off" } else { &locale });
-    if std::env::var_os(ENCODING).is_none() && valid_locale(&locale) {
+    // The two variables are independent: a player who sets UTF-8 explicitly
+    // still needs the code page of older saves.
+    let encoding = var(ENCODING);
+    let utf8 = encoding.as_ref().is_none_or(|value| {
+        value.eq_ignore_ascii_case("utf-8") || value.eq_ignore_ascii_case("utf8")
+    });
+    if utf8 && valid_locale(&locale) {
         if let Ok(pack) = s.local(&locale) {
             if pack
                 .files
                 .keys()
                 .any(|n| n.starts_with("global/") || n.starts_with("module/"))
             {
-                cmd.env(ENCODING, &pack.meta.encoding);
+                if encoding.is_none() {
+                    cmd.env(ENCODING, &pack.meta.encoding);
+                }
                 if let Some(legacy) = legacy_encoding(&locale) {
                     if pack.meta.encoding == "utf-8"
-                        && std::env::var_os(LEGACY_ENCODING).is_none()
+                        && var(LEGACY_ENCODING).is_none()
                     {
                         cmd.env(LEGACY_ENCODING, legacy);
                     }

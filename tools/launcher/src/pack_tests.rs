@@ -703,6 +703,49 @@ fn utf8_packs_name_the_encoding_of_older_saves() -> Result<()> {
 }
 
 #[test]
+fn explicit_encodings_are_independent() -> Result<()> {
+    let (root, mut s) = fixture("en", false);
+    let sample = custom(&s);
+    s.catalogue.packs.clear(); // Synthetic packs do not match published ones.
+    let hint = Some("windows-1252");
+    // Pack encoding, the player's two variables, then what the launcher adds.
+    for (pack, game, legacy, added_game, added_legacy) in [
+        ("utf-8", None, None, Some("utf-8"), hint),
+        ("utf-8", Some("utf-8"), None, None, hint),
+        ("utf-8", Some("UTF8"), None, None, hint),
+        ("utf-8", Some("utf-8"), Some("windows-1250"), None, None),
+        ("utf-8", None, Some("windows-1250"), Some("utf-8"), None),
+        ("utf-8", None, Some(""), Some("utf-8"), None),
+        ("utf-8", Some("windows-1252"), None, None, None),
+        ("windows-1252", Some("utf-8"), None, None, None),
+        ("windows-1252", None, None, Some("windows-1252"), None),
+    ] {
+        let mut meta = sample.clone();
+        meta.locale = "es".into();
+        meta.encoding = pack.into();
+        s.install(&archive(&meta, &[("global/mes/demo.mes", "{1}{Demo}")]), None)?;
+        s.select("es")?;
+        let mut command = Command::new("fixture-game");
+        pack_environment_with(root.path(), &mut command, |name| match name {
+            ENCODING => game.map(Into::into),
+            LEGACY_ENCODING => legacy.map(Into::into),
+            _ => None,
+        });
+        let added = |name: &str| {
+            command
+                .get_envs()
+                .find(|(key, _)| *key == name)
+                .and_then(|(_, value)| value?.to_str())
+        };
+        let case = format!("{pack} {game:?} {legacy:?}");
+        assert_eq!(added(LANGUAGE), Some("es"), "{case}");
+        assert_eq!(added(ENCODING), added_game, "{case}");
+        assert_eq!(added(LEGACY_ENCODING), added_legacy, "{case}");
+    }
+    Ok(())
+}
+
+#[test]
 fn french_offer_respects_system_edition_and_choice() -> Result<()> {
     let (_root, mut s) = fixture("en", false);
     s.engine = "2.6.1".into();

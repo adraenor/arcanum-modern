@@ -145,6 +145,9 @@ jobs:
       - name: Check bounded main menu text copies
         if: ${{ !cancelled() }}
         run: python3 tests/test_mainmenu_text_copy.py
+      - name: Check long names on the Classic character sheet
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_charedit_long_names.py
       - name: Check that sound follows application focus
         if: ${{ !cancelled() }}
         run: python3 tests/test_background_audio.py

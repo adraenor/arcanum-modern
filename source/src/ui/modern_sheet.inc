@@ -4,12 +4,13 @@ static int sheet_scheme_page;
 static int64_t sheet_scheme_object;
 
 /* The HD sheet includes the resting button faces. The other three panes
- * replace just the skill panel. Older installations use game ART throughout. */
+ * replace just the skill panel. Use game ART if the textures cannot load. */
 static SDL_Texture *sheet_texture,*sheet_panels,*sheet_lens;
 
-static SDL_Texture* sheet_texture_load(const char* path,int width,int height)
+static SDL_Texture* sheet_texture_load(const char* path,int width,int height,
+    const unsigned char* png,size_t size)
 {
-    SDL_Surface* image=SDL_LoadPNG(path);
+    SDL_Surface* image=modern_ui_image(path,width,height,png,size);
     if(!image)return NULL;
     SDL_Texture* texture=NULL;
     if(image->w==width && image->h==height)
@@ -28,8 +29,10 @@ static void sheet_art_release(void)
 
 static void sheet_art_load(void)
 {
-    sheet_texture=sheet_texture_load("modern-ui/character-sheet.png",1774,887);
-    sheet_panels=sheet_texture_load("modern-ui/character-panels.png",1847,851);
+    sheet_texture=sheet_texture_load("modern-ui/character-sheet.png",1774,887,
+        modern_character_sheet_png,modern_character_sheet_png_size);
+    sheet_panels=sheet_texture_load("modern-ui/character-panels.png",1847,851,
+        modern_character_panels_png,modern_character_panels_png_size);
     if(!sheet_texture || !sheet_panels)sheet_art_release();
 }
 

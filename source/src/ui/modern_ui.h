@@ -15,11 +15,12 @@ typedef struct ModernCombatPreview {
 bool modern_combat_preview(ModernCombatPreview* preview);
 bool modern_combat_preview_at(ModernCombatPreview* preview,int x,int y,int64_t target);
 void modern_intgame_cursor_sync(void);
+bool modern_ui_game_text_is_utf8(void);
+void modern_ui_normalize_game_text(const char* source, char* destination, size_t capacity);
 void modern_combat_sync(void);
 bool modern_combat_input_blocked(void);
 void modern_combat_log(int64_t object, const char* text);
 void modern_combat_event(int64_t attacker,int64_t target,const char* raw);
-void modern_combat_feedback(int64_t attacker,int64_t target,const char* raw);
 void modern_combat_rejected(int64_t actor,int64_t target,int reason,int required);
 int modern_spell_selected(void);
 bool modern_spell_resources(int64_t actor, int spell, int* fatigue_cost);
@@ -216,10 +217,20 @@ void modern_sleep_sync(bool native);
 int modern_sleep_count(void);
 const char* modern_sleep_text(int option);
 void modern_sleep_choose(int option);
+typedef struct ModernExpertise {
+    int discipline, minimum, current;
+} ModernExpertise;
+typedef struct ModernRequirements {
+    int count;
+    ModernExpertise entries[2];
+} ModernRequirements;
+ModernRequirements modern_written_requirements(int64_t actor, int64_t object);
+
 typedef struct ModernSchematic {
     int tech,page,count,id,art,view,readiness;
     const char *name,*description;
     int64_t component1,component2;
+    ModernRequirements requirements;
 } ModernSchematic;
 bool modern_schematic_state(ModernSchematic* state);
 void modern_schematic_action(int action);

@@ -81,12 +81,6 @@ void modern_combat_log(int64_t object,const char* raw)
     if(combat_turn_based_is_active())modern_combat_event(object,OBJ_HANDLE_NULL,raw);
 }
 
-void modern_combat_feedback(int64_t actor,int64_t target,const char* raw)
-{
-    modern_ui_message(raw);
-    modern_combat_event(actor,target,raw);
-}
-
 void modern_combat_rejected(int64_t actor,int64_t target,int reason,int required)
 {
     if(!enabled || !actor || !obj_handle_is_valid(actor)
@@ -616,7 +610,14 @@ static bool tactical_action(int action)
     }
     if(action>=1500 && action<1532){int i=action-1500;if(i<tactical_maintained_count)modern_spell_stop(actor,tactical_maintained_ids[i]);return true;}
     if(action==1100){if(actor==tactical_pressed_actor)combat_input_end_turn(actor);return true;}
-    if(action==1103){intgame_mode_set(INTGAME_MODE_MAIN);combat_critter_activate_combat_mode(actor);return true;}
+    if(action==1103){
+        if(actor!=tactical_pressed_actor || intgame_mode_get()==INTGAME_MODE_DIALOG)return true;
+        /* Use the combat shortcut's party-wide threat checks. It already logs companion exits. */
+        modern_intgame_action(7);
+        if(player_is_local_pc_obj(actor))combat_log_control(actor,combat_input_actor(),
+            combat_turn_based_is_active()?"icon_exit_rejected":"icon_exit");
+        return true;
+    }
     if(action==1104){inven_ui_open(actor,OBJ_HANDLE_NULL,INVEN_UI_MODE_INVENTORY);return true;}
     if(action==1105){charedit_open(actor,CHAREDIT_MODE_PASSIVE);return true;}
     return false;

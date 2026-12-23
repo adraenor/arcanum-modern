@@ -93,7 +93,7 @@ static bool hotfix_load(void)
     return tig_file_repository_add(path);
 }
 
-static bool language_pack_manifest_utf8(const char* mounted_directory)
+static TigTextEncoding language_pack_manifest_encoding(const char* mounted_directory)
 {
     /* TIG provides the path it actually stored after resolving the original
      * mount. Derive the manifest from that same directory's parent. */
@@ -104,35 +104,35 @@ static bool language_pack_manifest_utf8(const char* mounted_directory)
 #endif
     if (slash == NULL || slash == mounted_directory
         || (SDL_strcasecmp(slash + 1, "global") != 0 && SDL_strcasecmp(slash + 1, "module") != 0)) {
-        return false;
+        return TIG_TEXT_UNKNOWN;
     }
 
     char manifest[TIG_MAX_PATH];
     size_t parent_length = (size_t)(slash - mounted_directory) + 1;
     const char filename[] = "pack.json";
     if (parent_length > sizeof(manifest) - sizeof(filename)) {
-        return false;
+        return TIG_TEXT_UNKNOWN;
     }
     memcpy(manifest, mounted_directory, parent_length);
     memcpy(manifest + parent_length, filename, sizeof(filename));
     SDL_PathInfo info;
     if (!SDL_GetPathInfo(manifest, &info) || info.type != SDL_PATHTYPE_FILE || info.size > DIALOG_PACK_MANIFEST_LIMIT) {
-        return false;
+        return TIG_TEXT_UNKNOWN;
     }
     FILE* file = fopen(manifest, "rb");
     if (file == NULL) {
-        return false;
+        return TIG_TEXT_UNKNOWN;
     }
 
     uint8_t* bytes = malloc(DIALOG_PACK_MANIFEST_LIMIT + 1);
-    bool utf8 = false;
+    TigTextEncoding encoding = TIG_TEXT_UNKNOWN;
     if (bytes != NULL) {
         size_t count = fread(bytes, 1, DIALOG_PACK_MANIFEST_LIMIT + 1, file);
-        utf8 = !ferror(file) && feof(file) && dialog_pack_declares_utf8(bytes, count);
+        if (!ferror(file) && feof(file)) encoding = dialog_pack_declared_encoding(bytes, count);
         free(bytes);
     }
     fclose(file);
-    return utf8;
+    return encoding;
 }
 
 static bool language_pack_directory(char path[TIG_MAX_PATH], const char* directory)
@@ -153,7 +153,7 @@ static bool load_language_pack(void)
 {
     char path[TIG_MAX_PATH];
     return !language_pack_directory(path, "global")
-        || tig_file_repository_add_pack(path, language_pack_manifest_utf8);
+        || tig_file_repository_add_pack(path, language_pack_manifest_encoding);
 }
 
 bool modern_uap_load(void)
@@ -202,7 +202,7 @@ static bool module_path_mount_pack(const char* path, size_t* mounted, bool is_pa
         tig_debug_printf("Cannot track another module overlay: %s\n", path);
         return false;
     }
-    if (!(is_pack ? tig_file_repository_add_pack(path, language_pack_manifest_utf8) : tig_file_repository_add(path))) return false;
+    if (!(is_pack ? tig_file_repository_add_pack(path, language_pack_manifest_encoding) : tig_file_repository_add(path))) return false;
     SDL_strlcpy(module_paths[(*mounted)++], path, TIG_MAX_PATH);
     return true;
 }

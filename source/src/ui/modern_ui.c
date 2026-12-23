@@ -3406,6 +3406,19 @@ void modern_ui_normalize_game_text(const char* source, char* destination, size_t
     from_game(source, destination, capacity);
 }
 
+bool modern_ui_decode_legacy_resource_text(TigTextEncoding encoding, const char* source, char* destination, size_t capacity)
+{
+    GameTextEncoding legacy;
+    switch (encoding) {
+    case TIG_TEXT_WINDOWS_1250: legacy = GAME_TEXT_CP1250; break;
+    case TIG_TEXT_WINDOWS_1251: legacy = GAME_TEXT_CP1251; break;
+    case TIG_TEXT_WINDOWS_1252: legacy = GAME_TEXT_CP1252; break;
+    default: return false;
+    }
+    from_encoding(legacy, source, destination, capacity);
+    return true;
+}
+
 bool modern_ui_game_text_is_utf8(void)
 {
     return settings_loaded && game_encoding == GAME_TEXT_UTF8;

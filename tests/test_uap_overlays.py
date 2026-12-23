@@ -81,10 +81,10 @@ static const char* mount_choice(const char* path)
         ? effective_case_variant : path;
 }
 static bool tig_file_repository_add(const char* p){return tracked_add(mount_choice(p),false);}
-static bool tig_file_repository_add_pack(const char* p,bool (*probe)(const char*))
+static bool tig_file_repository_add_pack(const char* p,TigTextEncoding (*probe)(const char*))
 {
     const char* effective=mount_choice(p);
-    bool utf8=probe(effective);
+    bool utf8=probe(effective)==TIG_TEXT_UTF8;
     return tracked_add(effective,utf8);
 }
 static void tig_file_repository_remove(const char* p){assert(removed<16);snprintf(removed_paths[removed++],260,"%s",p);}
@@ -244,5 +244,5 @@ int main(void){
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-uap-mount-') as d:
  p=Path(d);(p/'test.c').write_text(code)
- subprocess.run([os.environ.get('CC','cc'),'-std=c17','-Wall','-Wextra','-Werror','-I',str(root/'source/src'),str(p/'test.c'),'-o',str(p/'test')],check=True)
+ subprocess.run([os.environ.get('CC','cc'),'-std=c17','-Wall','-Wextra','-Werror','-I',str(root/'source/src'),'-I',str(root/'source/first_party/tig/include'),str(p/'test.c'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],cwd=p,check=True)

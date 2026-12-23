@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <SDL3/SDL_render.h>
+#include "tig/text_encoding.h"
 
 typedef struct ModernCombatPreview {
     int64_t actor, target, location;
@@ -26,6 +27,8 @@ enum { PLAYER_NAME_TEXT_CAPACITY = 256 * 3 };
 bool modern_ui_player_text_active(void);
 const char* modern_ui_player_text(const char* raw, size_t limit, char* buffer, size_t capacity);
 void modern_ui_normalize_game_text(const char* source, char* destination, size_t capacity);
+/* Explicit source encoding only; never use an old-save hint or inspect bytes. */
+bool modern_ui_decode_legacy_resource_text(TigTextEncoding encoding, const char* source, char* destination, size_t capacity);
 void modern_combat_sync(void);
 bool modern_combat_input_blocked(void);
 void modern_combat_log(int64_t object, const char* text);

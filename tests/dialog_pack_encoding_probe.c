@@ -6,6 +6,12 @@
 
 int main(void)
 {
+    static const char cp1250[] = "{\"encoding\":\"windows-1250\"}";
+    static const char cp1251[] = "{\"encoding\":\"windows-1251\"}";
+    static const char cp1252[] = "{\"encoding\":\"windows-1252\"}";
+    assert(dialog_pack_declared_encoding((const uint8_t*)cp1250, sizeof(cp1250)-1) == TIG_TEXT_WINDOWS_1250);
+    assert(dialog_pack_declared_encoding((const uint8_t*)cp1251, sizeof(cp1251)-1) == TIG_TEXT_WINDOWS_1251);
+    assert(dialog_pack_declared_encoding((const uint8_t*)cp1252, sizeof(cp1252)-1) == TIG_TEXT_WINDOWS_1252);
     CHECK_JSON("{\"encoding\":\"utf-8\"}", true);
     CHECK_JSON(" \n{\"encod\\u0069ng\":\"utf\\u002d8\",\"z\":[null,true,false,-1.25e+12,{\"encoding\":4,\"t\":\"\\uD83D\\uDE00\\t\\/\\\\\""
                "}]}",

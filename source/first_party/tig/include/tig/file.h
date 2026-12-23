@@ -6,6 +6,7 @@
 
 #include "tig/guid.h"
 #include "tig/types.h"
+#include "tig/text_encoding.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,7 +34,7 @@ typedef enum TigFileSourceKind {
 typedef struct TigFileSource {
     TigFileSourceKind kind;
     uint64_t repository_id;
-    bool utf8_text;
+    TigTextEncoding encoding;
 } TigFileSource;
 
 /* By-value provenance of the current open. Zero id means no known mount. */
@@ -73,7 +74,10 @@ void tig_file_exit(void);
 bool tig_file_repository_add(const char* path);
 /* Pack declaration is queried with the effective directory path (not the
  * requested spelling), once, only on the ordinary directory mount. */
-bool tig_file_repository_add_pack(const char* path, bool (*declares_utf8)(const char*));
+bool tig_file_repository_add_pack(const char* path, TigTextEncoding (*declares_encoding)(const char*));
+/* Explicit, known legacy archive declaration. Direct or writable opens and
+ * unmarked directory overrides never inherit it. */
+bool tig_file_repository_add_encoded_archive(const char* path, TigTextEncoding encoding);
 bool tig_file_repository_remove(const char* path);
 bool tig_file_repository_remove_all(void);
 bool tig_file_repository_guid(const char* path, TigGuid* guid);

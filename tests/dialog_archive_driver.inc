@@ -1,15 +1,15 @@
 /* Included only by the synthetic DLG integration fixture. */
-static bool declares_utf8(const char *root) {
+static TigTextEncoding declared_encoding(const char *root) {
   char path[260];
   snprintf(path, sizeof(path), "%s/pack.json", root);
   FILE *f = fopen(path, "rb");
   if (f == NULL)
-    return false;
+    return TIG_TEXT_UNKNOWN;
   uint8_t bytes[128];
   size_t n = fread(bytes, 1, sizeof(bytes), f);
-  bool ok = feof(f) && !ferror(f) && dialog_pack_declares_utf8(bytes, n);
+  TigTextEncoding encoding = feof(f) && !ferror(f) ? dialog_pack_declared_encoding(bytes,n) : TIG_TEXT_UNKNOWN;
   assert(!fclose(f));
-  return ok;
+  return encoding;
 }
 
 static uint64_t check_line(const char *path, TigFileSourceKind kind,
@@ -28,11 +28,11 @@ static uint64_t check_line(const char *path, TigFileSourceKind kind,
     fprintf(
         stderr,
         "%s: source kind %d, utf8 mark %d; stock %zu bytes, full buffer %s\n",
-        path, (int)source.kind, (int)source.utf8_text,
+        path, (int)source.kind, (int)(source.encoding == TIG_TEXT_UTF8),
         strlen(file.entries[0].str),
         file.entries[0].full_text == NULL ? "absent" : "present");
   }
-  assert(file.confirmed_utf8 == full && source.utf8_text == marked);
+  assert(file.confirmed_utf8 == full && (source.encoding == TIG_TEXT_UTF8) == marked);
   DialogFileEntry *e = &file.entries[0];
   DialogState *live = &stru_66DAB8[0].state;
   dialog_ui_clear_text();
@@ -59,10 +59,92 @@ static uint64_t check_line(const char *path, TigFileSourceKind kind,
   return source.repository_id;
 }
 
+static void check_mes_view(const char* path, MesTextView view, const char* expected, bool decoded)
+{
+    MesFile mes = {0};
+    current_mes_file_path = path;
+    mes_load_internal(&mes,NULL,path,view);
+    if (mes.decoded_display != decoded || mes.num_entries != 2) fprintf(stderr,"view=%d decoded=%d expected=%d entries=%d path=%s\n",view,mes.decoded_display,decoded,mes.num_entries,path);
+    assert(mes.decoded_display == decoded && mes.num_entries == 2);
+    assert(mes.entries[0].num == 1 && !strcmp(mes.entries[0].str,expected));
+    assert(mes.entries[1].num == 2 && !strcmp(mes.entries[1].str,"mes/path.dat"));
+    free(mes.entries);
+    free(mes.data);
+}
+
+static void check_declared_legacy_fallback(void)
+{
+    assert(tig_file_repository_add_encoded_archive("legacy.dat",TIG_TEXT_WINDOWS_1251));
+    assert(tig_file_repository_add_pack("pack", declared_encoding));
+
+    const char* dlg = "dlg/fallback.dlg";
+    TigFile* opened = tig_file_fopen(dlg,"rt");
+    assert(opened != NULL && tig_file_source(opened).kind == TIG_FILE_SOURCE_DATABASE
+           && tig_file_source(opened).encoding == TIG_TEXT_WINDOWS_1251);
+    assert(!tig_file_fclose(opened));
+    memset(&file,0,sizeof(file));SDL_strlcpy(file.path,dlg,sizeof(file.path));
+    dialog_load_internal(&file);
+    assert(file.source_encoding == TIG_TEXT_WINDOWS_1251 && !file.confirmed_utf8 && file.entries_length == 1);
+    DialogFileEntry* e=&file.entries[0];
+    assert(e->full_text == NULL && !strcmp(e->str,"\xC2\xB3\xEA\xF2\xEE\xF0 @broken"));
+    assert(e->num == 100 && e->response_val == 101 && !strcmp(e->actions,"command") && !strcmp(e->conditions,"17"));
+    DialogState* live=&stru_66DAB8[0].state;
+    dialog_ui_clear_text();
+    assert(dialog_publish_prose(live,0,e->full_text,e->str,""));
+    /* C2 B3 is valid UTF-8 by coincidence; the declaration wins. */
+    assert(!strcmp(live->reply,"Віктор @broken") && !strcmp(dialog_ui_full_text(live,0),"Віктор @broken"));
+    assert(dialog_publish_prose(live,0,e->full_female,e->data.female_str,""));
+    assert(!strcmp(live->reply,"Пётр"));
+    assert(!strcmp(e->str,"\xC2\xB3\xEA\xF2\xEE\xF0 @broken"));
+    global_utf8=false;
+    assert(!dialog_publish_prose(live,0,e->full_text,e->str,""));
+    global_utf8=true;
+    dialog_entry_free(e);free(file.entries);
+
+    const char* mes="mes\\gamebook.mes";
+    check_mes_view(mes,MES_TEXT_DEFAULT,"\xC2\xB3\xEA\xF2\xEE\xF0",false);
+    check_mes_view(mes,MES_TEXT_DISPLAY,"Віктор",true);
+    opened=tig_file_fopen_repository("legacy.dat",mes);
+    assert(opened && tig_file_source(opened).encoding==TIG_TEXT_WINDOWS_1251 && !tig_file_fclose(opened));
+
+    /* A higher loose, verified UTF-8 pack winner retains its original bytes. */
+    FILE* out=fopen("pack/mes/gamebook.mes","wb");
+    assert(out && fputs("{1}{Žluťoučký}{2}{mes/path.dat}\n",out)>=0 && !fclose(out));
+    /* Repository lookup caches a prior absence; remount just as the real
+     * module transition does rather than changing resource search behavior. */
+    assert(tig_file_repository_remove_all());
+    assert(tig_file_repository_add_encoded_archive("legacy.dat",TIG_TEXT_WINDOWS_1251));
+    assert(tig_file_repository_add_pack("pack", declared_encoding));
+    check_mes_view(mes,MES_TEXT_DISPLAY,"Žluťoučký",false);
+    opened=tig_file_fopen(mes,"r+b");
+    assert(opened && tig_file_source(opened).encoding==TIG_TEXT_UNKNOWN && !tig_file_fclose(opened));
+    assert(tig_file_repository_add("shadow"));
+    check_mes_view(mes,MES_TEXT_DISPLAY,"shadow \xE9",false);
+    opened=tig_file_fopen("./pack/mes/gamebook.mes","rt");
+    assert(opened && tig_file_source(opened).encoding==TIG_TEXT_UNKNOWN && !tig_file_fclose(opened));
+    assert(tig_file_repository_remove_all());
+    /* A different source code page under the same game UTF-8 setting. */
+    assert(tig_file_repository_add_encoded_archive("legacy1252.dat",TIG_TEXT_WINDOWS_1252));
+    memset(&file,0,sizeof(file));SDL_strlcpy(file.path,dlg,sizeof(file.path));
+    dialog_load_internal(&file);
+    assert(file.source_encoding == TIG_TEXT_WINDOWS_1252 && !file.confirmed_utf8 && file.entries_length == 1);
+    e=&file.entries[0];
+    assert(dialog_publish_prose(live,0,e->full_text,e->str,""));
+    assert(!strcmp(live->reply,"Français… @broken") && !strcmp(dialog_ui_full_text(live,0),"Français… @broken"));
+    assert(dialog_publish_prose(live,0,e->full_female,e->data.female_str,""));
+    assert(!strcmp(live->reply,"José"));
+    dialog_entry_free(e);free(file.entries);
+    check_mes_view(mes,MES_TEXT_DISPLAY,"Français…",true);
+    check_mes_view(mes,MES_TEXT_DEFAULT,"Fran\xE7" "ais\x85",false);
+    assert(tig_file_repository_remove_all());
+    puts("PASS: actual missing-pack DAT CP1251 and CP1252 DLG/MES fallback; raw controls retained, UTF8/unknown/writable precedence");
+}
+
 int main(void) {
+  use_codec();
   const char *path = "dlg/override.dlg";
   assert(tig_file_repository_add("stock.dat"));
-  assert(tig_file_repository_add_pack("pack", declares_utf8));
+  assert(tig_file_repository_add_pack("pack", declared_encoding));
   uint64_t pack =
       check_line("dlg/new.dlg", TIG_FILE_SOURCE_DIRECTORY, true, true);
   assert(pack &&
@@ -74,14 +156,14 @@ int main(void) {
 
   /* A different marked path must not confer its mark on a higher loose winner.
    */
-  assert(tig_file_repository_add_pack("shadow", declares_utf8));
+  assert(tig_file_repository_add_pack("shadow", declared_encoding));
   uint64_t shadow =
       check_line(path, TIG_FILE_SOURCE_CHANGED_ENTRY, false, false);
   assert(shadow && shadow != pack);
-  assert(tig_file_repository_add_pack("pack", declares_utf8));
+  assert(tig_file_repository_add_pack("pack", declared_encoding));
 
   TigFile *writable = tig_file_fopen(path, "r+b");
-  assert(writable && !tig_file_source(writable).utf8_text);
+  assert(writable && tig_file_source(writable).encoding == TIG_TEXT_UNKNOWN);
   assert(
       !tig_file_check_raw_utf8_pack(writable, dialog_utf8_validate_plain_file));
   assert(!tig_file_fclose(writable));
@@ -91,7 +173,7 @@ int main(void) {
   FILE *f = fopen("pack/dlg/override.dlg", "wb");
   assert(f != NULL && fputc(0xff, f) != EOF && !fclose(f));
   TigFile *opened = tig_file_fopen(path, "rt");
-  assert(opened != NULL && tig_file_source(opened).utf8_text);
+  assert(opened != NULL && tig_file_source(opened).encoding == TIG_TEXT_UTF8);
   assert(rename("pack/dlg/good", "pack/dlg/override.dlg") == 0);
   assert(
       !tig_file_check_raw_utf8_pack(opened, dialog_utf8_validate_plain_file));
@@ -107,4 +189,5 @@ int main(void) {
   assert(tig_file_repository_remove_all());
   puts("PASS: real DAT lookup + loose pack -> Classic 998 / Modern 1204 "
        "including TAIL; legacy and raw-stream controls");
+  check_declared_legacy_fallback();
 }

@@ -475,9 +475,19 @@ macOS Intel ZIP from a clean checkout. It
 never uses `--include-game`, and none of these artifacts contain commercial
 game files, saves, personal settings or generated maps.
 
-Run it manually in **Actions → Release packages** to download build artifacts.
-Pushing a version tag such as `v0.1.0` runs the same builds and creates a **draft
-GitHub Release** with these files and `SHA256SUMS.txt`. The Windows setup must
+Run **Actions → Release packages** manually on `main` to validate a candidate.
+Record the successful run and its full commit SHA. Tag that exact commit to
+create a **draft GitHub Release**. The tag workflow downloads the six release
+artifacts from one successful manual run, checks their digests, regenerates the
+update index and verifies the version, revision and checksums. Missing or expired
+artifacts trigger a full build. A download or integrity failure stops the draft.
+
+CMake and FFmpeg use ccache in CI. Cargo dependencies and Windows toolchain
+archives have separate caches. The cache keys distinguish targets, and the
+toolchain installer checks SHA-256 on every restore. Manual runs always build
+and run the platform tests, even when the cache is warm.
+
+The Windows setup must
 pass an installation, upgrade and uninstall test on a disposable Windows runner
 before the release draft is created. Review the draft before publishing it.
 Rerunning the workflow can replace draft assets but will not alter a published

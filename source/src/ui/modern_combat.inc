@@ -81,12 +81,6 @@ void modern_combat_log(int64_t object,const char* raw)
     if(combat_turn_based_is_active())modern_combat_event(object,OBJ_HANDLE_NULL,raw);
 }
 
-void modern_combat_feedback(int64_t actor,int64_t target,const char* raw)
-{
-    modern_ui_message(raw);
-    modern_combat_event(actor,target,raw);
-}
-
 void modern_combat_rejected(int64_t actor,int64_t target,int reason,int required)
 {
     if(!enabled || !actor || !obj_handle_is_valid(actor)

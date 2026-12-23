@@ -1383,7 +1383,13 @@ static void draw_schematic(void)
     if(scheme.id>=0) {
         button_label(2,game_text(scheme.name),(SDL_FRect){x+35,y+332,w-70,51},false,GOLD);
         draw_art(scheme.art,(SDL_FRect){x+35,y+389,340,200},true);
-        description_panel(game_text(scheme.description),(SDL_FRect){x+405,y+389,w-440,200});
+        char description[8192];
+        if (*scheme.firearms) {
+            from_game(scheme.firearms,description,sizeof(description));
+            SDL_strlcat(description,"\n",sizeof(description));
+            SDL_strlcat(description,game_text(scheme.description),sizeof(description));
+        }
+        description_panel(*scheme.firearms?description:game_text(scheme.description),(SDL_FRect){x+405,y+389,w-440,200});
         draw_requirements(&scheme.requirements,(SDL_FRect){x+35,y+601,340,36});
         int64_t components[]={scheme.component1,scheme.component2};
         for(int i=0;i<2;i++)if(components[i]) {

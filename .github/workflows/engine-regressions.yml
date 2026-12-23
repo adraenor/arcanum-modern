@@ -75,6 +75,10 @@ jobs:
       - name: Check combat clicks, movement and diagnostics
         if: ${{ !cancelled() }}
         run: |
+          python3 tests/test_native_weapons.py
+          python3 tests/test_equipped_throw.py
+          python3 tests/test_critical_ui.py
+          python3 tests/test_ce_spell_cost.py
           python3 tests/test_combat_click.py
           python3 tests/test_backstab.py
           python3 tests/test_dodge.py

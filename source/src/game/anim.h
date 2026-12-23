@@ -123,6 +123,7 @@ bool anim_goal_attack_aimed(int64_t attacker_obj, int64_t target_obj, int sound_
 bool anim_goal_attack_ex(int64_t attacker_obj, int64_t target_obj, int sound_id);
 bool anim_goal_get_up(int64_t obj);
 bool anim_goal_knockback(int64_t target_obj, int rot, int range, int64_t source_obj);
+bool anim_goal_throw_dagger(int64_t actor, int64_t target, int hit_loc);
 bool anim_goal_throw_item(int64_t obj, int64_t item_obj, int64_t target_loc);
 bool anim_goal_throw_item_ex(int64_t obj, int64_t item_obj, int64_t target_loc, bool check_area);
 bool anim_goal_dying(int64_t obj, int anim);

@@ -354,7 +354,11 @@ static void draw_tactical_preview(void)
     /* Without a route there is no cost to quote: show the reason alone. */
     if(!p->reachable)SDL_strlcpy(line,action,sizeof(line));
     char detail[512]="";
-    if(!p->in_range)SDL_strlcat(detail,tactical_text(TC_RANGE),sizeof(detail));
+    if(p->skill_blocked) {
+        char raw[256];
+        if(intgame_firearms_requirement(p->actor,item_wield_get(p->actor,ITEM_INV_LOC_WEAPON),raw,sizeof(raw)))
+            from_game(raw,detail,sizeof(detail));
+    } else if(!p->in_range)SDL_strlcat(detail,tactical_text(TC_RANGE),sizeof(detail));
     else if(!p->reachable)SDL_strlcat(detail,tactical_text(TC_BLOCKED),sizeof(detail));
     if(p->blocked)SDL_strlcat(detail,tr("  ·  Ligne de vue bloquée","  ·  Line of sight blocked"),sizeof(detail));
     if(!p->resources)SDL_strlcat(detail,tr("  ·  Fatigue insuffisante","  ·  Insufficient fatigue"),sizeof(detail));

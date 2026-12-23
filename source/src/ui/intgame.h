@@ -91,6 +91,7 @@ bool intgame_hotkey_is_dragging(void);
 void intgame_hotkey_activate(Hotkey* hotkey);
 void intgame_hotkey_highlight(Hotkey* hotkey);
 void iso_interface_window_set(RotatingWindowType window_type);
+bool intgame_firearms_requirement(int64_t actor, int64_t weapon, char* text, size_t capacity);
 void intgame_message_window_clear(void);
 void intgame_message_window_display_msg(UiMessage* ui_message);
 void intgame_message_window_display_str(int a1, char* str);

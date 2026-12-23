@@ -1,4 +1,5 @@
 #include "game/modern_compat.h"
+#include "game/modern_weapons.h"
 #include "ui/intgame.h"
 #include "ui/modern_ui.h"
 #include "game/path.h"
@@ -3275,6 +3276,18 @@ void sub_54ECD0(void)
     sub_57CCF0(player_get_local_pc_obj(), qword_64C690);
 }
 
+// Use the game's localized skill label and the actual quarter-rank value.
+bool intgame_firearms_requirement(int64_t actor, int64_t weapon, char* text, size_t capacity)
+{
+    int minimum = modern_firearms_minimum(weapon);
+    if (!minimum || !actor) return false;
+    int level = tech_skill_level_for_weapon(actor, TECH_SKILL_FIREARMS, weapon);
+    static const char* fractions[] = { "", ".25", ".5", ".75" };
+    snprintf(text, capacity, "%s %d%s/5 %s %d/5", tech_skill_name(TECH_SKILL_FIREARMS),
+        level / 4, fractions[level % 4], level < minimum ? "<" : ">=", minimum / 4);
+    return true;
+}
+
 static bool intgame_attack_mode(int64_t actor)
 {
     return combat_critter_is_combat_mode_active(actor)
@@ -3542,6 +3555,19 @@ void sub_54ED30(TargetDescriptor* td)
         goal_data.params[AGDATA_SCRATCH_VAL3].data = intgame_called_shot();
 
         int64_t weapon_obj = item_wield_get(pc_obj, ITEM_INV_LOC_WEAPON);
+        if (!modern_weapon_usable(pc_obj, weapon_obj)) {
+            char text[256];
+            if (intgame_firearms_requirement(pc_obj, weapon_obj, text, sizeof(text))) {
+                UiMessage message = { .type = UI_MSG_TYPE_FEEDBACK, .str = text };
+                intgame_message_window_display_msg(&message);
+                modern_combat_event(pc_obj, td->obj, text);
+            }
+            return;
+        }
+        if (modern_equipped_throw(weapon_obj)) {
+            anim_goal_throw_dagger(pc_obj, td->obj, goal_data.params[AGDATA_SCRATCH_VAL3].data);
+            return;
+        }
         if (weapon_obj != OBJ_HANDLE_NULL
             && obj_field_int32_get(weapon_obj, OBJ_F_TYPE) == OBJ_TYPE_WEAPON
             && (obj_field_int32_get(weapon_obj, OBJ_F_WEAPON_FLAGS) & OWF_DEFAULT_THROWS) != 0
@@ -6814,6 +6840,14 @@ void sub_554830(int64_t a1, int64_t a2)
     sub_554B00(window_handle, 582, 207, 57);
 
     weapon_obj = item_wield_get(a1, ITEM_INV_LOC_WEAPON);
+    if (!modern_weapon_usable(a1, weapon_obj)) {
+        char text[256];
+        if (intgame_firearms_requirement(a1, weapon_obj, text, sizeof(text))) {
+            rect = (TigRect){ 215, 85, 260, 60 };
+            intgame_message_window_write_text(window_handle, text, &rect, intgame_flare12_red_font, MSG_TEXT_HALIGN_CENTER);
+        }
+        return;
+    }
     skill = item_weapon_skill(weapon_obj);
     if (IS_TECH_SKILL(skill)) {
         effectiveness = tech_skill_effectiveness(a1, GET_TECH_SKILL(skill), a2);
@@ -7253,6 +7287,17 @@ void intgame_examine_item(int64_t pc_obj, int64_t item_obj, char* str)
             size_t used = strlen(buffer);
             snprintf(buffer + used, sizeof(buffer) - used, "  %s", aid);
         }
+    } else if (obj_type == OBJ_TYPE_WEAPON && is_identified && modern_weapon_known(item_obj)) {
+        char stats[MAX_STRING];
+        if (!modern_ui_item_description(item_obj, stats, sizeof(stats))) {
+            format_weapon_stats(item_obj, stats, sizeof(stats));
+        }
+        char requirement[256];
+        if (intgame_firearms_requirement(pc_obj, item_obj, requirement, sizeof(requirement))) {
+            snprintf(buffer, sizeof(buffer), "%s  %s", requirement, stats);
+        } else {
+            SDL_strlcpy(buffer, stats, sizeof(buffer));
+        }
     } else {
         modern_ui_item_description(item_obj, buffer, sizeof(buffer));
     }
@@ -7440,6 +7485,7 @@ void format_weapon_stats(int64_t weapon_obj, char* buffer, size_t maxlen)
     // D
     min = obj_arrayfield_int32_get(weapon_obj, OBJ_F_WEAPON_DAMAGE_LOWER_IDX, 0);
     max = obj_arrayfield_int32_get(weapon_obj, OBJ_F_WEAPON_DAMAGE_UPPER_IDX, 0);
+    modern_weapon_damage(weapon_obj, &min, &max);
     if (identified) {
         adj = obj_arrayfield_int32_get(weapon_obj, OBJ_F_WEAPON_MAGIC_DAMAGE_ADJ_IDX, 0);
     } else {
@@ -9181,6 +9227,10 @@ bool modern_combat_preview_at(ModernCombatPreview* p,int x,int y,int64_t target)
             || target_type == OBJ_TYPE_CONTAINER || target_type == OBJ_TYPE_SCENERY)))) {
         p->kind = 1; p->cost = combat_attack_cost(p->actor);
         int64_t weapon = item_wield_get(p->actor, ITEM_INV_LOC_WEAPON);
+        if (!modern_weapon_usable(p->actor, weapon)) {
+            p->skill_blocked = true;
+            return true;
+        }
         int range = weapon ? item_weapon_range(weapon, p->actor) : 1;
         p->range = range;
         needs_path = range <= 1 && location_dist(from, p->location) > 1;

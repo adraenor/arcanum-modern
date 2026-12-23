@@ -64,6 +64,8 @@ static int64_t obj_field_int64_get(int64_t obj,int f){assert(f==OBJ_F_LOCATION);
 #define critter_is_dead(o) dead
 #define attack_still_valid(a,t) false
 #define combat_critter_weapon(a) 10
+static bool weapon_blocked;
+#define modern_weapon_usable(a,w) (!weapon_blocked)
 #define item_weapon_range(w,a) weapon_range
 #define combat_attack_cost(a) 4
 typedef struct {int flags,dam[1];} CombatContext;
@@ -104,7 +106,8 @@ for name in ['sub_4294F0', 'attack_in_range', 'manual_attack_rejected', 'attack_
 # Shift-click goes directly to the attack animation. Stop after the debit.
 begin = function(anim, 'AGbeginAnimAttack')
 code += 'static bool strike(int64_t source_obj,int64_t target_obj){int action_points;\n'
-code += begin[begin.index('    action_points = combat_attack_cost('):begin.index('    if (!combat_consume_action_points(')]
+code += '#define anim_interrupt(id,priority) ((void)0)\n'
+code += begin[begin.index('    if (!modern_weapon_usable('):begin.index('    if (!combat_consume_action_points(')]
 code += 'return combat_consume_action_points(source_obj, action_points); }\n'
 
 # Exercise the exact end of the preview, including its movement/action split.
@@ -170,6 +173,9 @@ int main(int argc,char** argv){
         return 0;
     }
     for(int actor=1;actor<=2;actor++){
+        setup(actor,12,5);weapon_blocked=true;assert(!strike(actor,9));
+        assert(!sub_4294A0(&run) && combat_action_points==12 && !advanced);
+        weapon_blocked=false;
         setup(actor,12,5);wall=true;refused(sub_4294A0(&run),12,2);
         setup(actor,12,5);wall=true;refused(sub_4280D0(&run),12,2);
         setup(actor,12,5);wall=true;run.flags|=0x4000;refused(sub_4280D0(&run),12,2);

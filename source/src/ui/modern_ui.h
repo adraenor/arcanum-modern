@@ -9,7 +9,7 @@
 typedef struct ModernCombatPreview {
     int64_t actor, target, location;
     int kind, cost, step_cost, chance, radius, count, range, fatigue_cost;
-    bool reachable, affordable, fatigue, blocked, in_range, resources;
+    bool reachable, affordable, fatigue, blocked, in_range, resources, skill_blocked;
     int64_t path[201];
 } ModernCombatPreview;
 bool modern_combat_preview(ModernCombatPreview* preview);
@@ -230,6 +230,7 @@ typedef struct ModernSchematic {
     int tech,page,count,id,art,view,readiness;
     const char *name,*description;
     int64_t component1,component2;
+    char firearms[256];
     ModernRequirements requirements;
 } ModernSchematic;
 bool modern_schematic_state(ModernSchematic* state);

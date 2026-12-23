@@ -1,4 +1,5 @@
 #include "game/anim.h"
+#include "game/modern_weapons.h"
 #include "ui/follower_ui.h"
 #include "ui/modern_ui.h"
 
@@ -166,6 +167,15 @@ static bool sub_42AFB0(AnimRunInfo* run_info);
 static bool sub_42B090(AnimRunInfo* run_info);
 static bool sub_42B250(AnimRunInfo* run_info);
 static bool sub_42B440(AnimRunInfo* run_info);
+
+// Existing throws use 0 (ordinary) and 1 (grenade area check). Only the
+// equipped dagger stays in inventory until the actual release frame.
+enum { THROW_EQUIPPED = 2 };
+static bool equipped_throw_goal(const AnimRunInfo* run)
+{
+    return run->cur_stack_data && run->cur_stack_data->type == AG_THROW_ITEM
+        && run->cur_stack_data->params[AGDATA_SCRATCH_VAL6].data == THROW_EQUIPPED;
+}
 static bool sub_42B640(AnimRunInfo* run_info);
 static bool sub_42B6F0(AnimRunInfo* run_info);
 static bool sub_42B790(AnimRunInfo* run_info);
@@ -3744,7 +3754,11 @@ bool anim_timeevent_process(TimeEvent* timeevent)
 
             if ((state_change & 0x90000000) == 0x90000000) {
                 run_info->flags |= 0x02;
-                if (combat_turn_based_is_active() && !combat_player_controls(run_info->anim_obj)) {
+                if (combat_turn_based_is_active() && !combat_player_controls(run_info->anim_obj)
+                    && !equipped_throw_goal(run_info)
+                    && (run_info->cur_stack_data == NULL
+                        || (run_info->cur_stack_data->type != AG_ATTACK && run_info->cur_stack_data->type != AG_KILL)
+                        || modern_weapon_usable(run_info->anim_obj, combat_critter_weapon(run_info->anim_obj)))) {
                     combat_consume_action_points(run_info->anim_obj, combat_required_action_points_get());
                 }
 
@@ -7095,6 +7109,7 @@ bool sub_4294A0(AnimRunInfo* run_info)
     if (run_info->cur_stack_data->params[AGDATA_SCRATCH_VAL6].data
         && !attack_still_valid(actor, target)) return false;
 
+    if (!modern_weapon_usable(actor, combat_critter_weapon(actor))) return false;
     bool valid = sub_4294F0(actor, target);
     if (!combat_turn_based_is_active()) return valid;
     if (actor && actor == combat_input_actor()) {
@@ -7210,7 +7225,7 @@ bool sub_429760(AnimRunInfo* run_info)
         return false;
     }
 
-    if (!combat_auto_attack_get(source_obj)) {
+    if (!combat_auto_attack_get(source_obj) || !modern_weapon_usable(source_obj, combat_critter_weapon(source_obj))) {
         return false;
     }
 
@@ -8064,6 +8079,23 @@ bool sub_42AA70(int64_t source_obj, int64_t target_obj)
     return true;
 }
 
+static bool dagger_ready(int64_t actor, int64_t dagger, int64_t target)
+{
+    int64_t owner;
+    if (!actor || !dagger || !target || actor == target
+        || !obj_handle_is_valid(actor) || !obj_handle_is_valid(dagger) || !obj_handle_is_valid(target)
+        || !critter_is_active(actor) || !modern_equipped_throw(dagger)
+        || ((obj_field_int32_get(actor, OBJ_F_SPELL_FLAGS) & OSF_BODY_OF_AIR)
+            && !(obj_field_int32_get(actor, OBJ_F_CRITTER_FLAGS2) & OCF2_ELEMENTAL))
+        || !modern_equipped_throw(item_wield_get(actor, ITEM_INV_LOC_WEAPON))
+        || !item_parent(dagger, &owner) || owner != actor || item_check_remove(dagger) != ITEM_CANNOT_OK
+        || (obj_field_int32_get(target, OBJ_F_FLAGS) & (OF_DESTROYED | OF_OFF))
+        || (obj_type_is_critter(obj_field_int32_get(target, OBJ_F_TYPE)) && critter_is_dead(target))) return false;
+    if (combat_turn_based_is_active() && (combat_turn_based_whos_turn_get() != actor
+        || !combat_plan_affordable(actor, 0, 0, combat_weapon_cost(actor, dagger), NULL))) return false;
+    return object_dist(actor, target) <= item_throwing_distance(dagger, actor);
+}
+
 // 0x42AB90
 bool sub_42AB90(AnimRunInfo* run_info)
 {
@@ -8077,6 +8109,7 @@ bool sub_42AB90(AnimRunInfo* run_info)
     target_obj = run_info->cur_stack_data->params[AGDATA_TARGET_OBJ].obj;
     target_loc = run_info->cur_stack_data->params[AGDATA_TARGET_TILE].loc;
 
+    if (equipped_throw_goal(run_info) && !obj_handle_is_valid(item_obj)) return false;
     ASSERT(source_obj != OBJ_HANDLE_NULL); // 7861, "sourceObj != OBJ_HANDLE_NULL"
     ASSERT(item_obj != OBJ_HANDLE_NULL); // 7861, "itemObj != OBJ_HANDLE_NULL"
 
@@ -8096,6 +8129,18 @@ bool sub_42AB90(AnimRunInfo* run_info)
 
     if ((obj_field_int32_get(item_obj, OBJ_F_FLAGS) & (OF_DESTROYED | OF_OFF)) != 0) {
         return false;
+    }
+
+    if (equipped_throw_goal(run_info)) {
+        if (!dagger_ready(source_obj, item_obj, target_obj)
+            || !object_script_execute(source_obj, item_obj, target_obj, SAP_THROW, 0)
+            || !dagger_ready(source_obj, item_obj, target_obj)) return false;
+
+        int hit_loc = run_info->cur_stack_data->params[AGDATA_SCRATCH_VAL3].data;
+        if (!combat_consume_action_points(source_obj, combat_weapon_cost(source_obj, item_obj))) return false;
+        run_info->cur_stack_data->params[AGDATA_SCRATCH_OBJ].obj = OBJ_HANDLE_NULL;
+        combat_release_dagger(source_obj, item_obj, target_obj, hit_loc);
+        return true;
     }
 
     if (run_info->cur_stack_data->params[AGDATA_SCRATCH_VAL6].data
@@ -8448,7 +8493,7 @@ bool sub_42B440(AnimRunInfo* run_info)
 
         sub_430490(obj, 0, 0);
 
-        if (obj_type == OBJ_TYPE_PC) {
+        if (obj_type == OBJ_TYPE_PC && !equipped_throw_goal(run_info)) {
             item_obj = run_info->cur_stack_data->params[AGDATA_SCRATCH_OBJ].obj;
             if (item_obj != OBJ_HANDLE_NULL) {
                 if (!tig_net_is_active()
@@ -12912,6 +12957,11 @@ bool AGbeginAnimAttack(AnimRunInfo* run_info)
         return false;
     }
 
+    // Recheck before any debit or animation, including shift and repeat attacks.
+    if (!modern_weapon_usable(source_obj, combat_critter_weapon(source_obj))) {
+        anim_interrupt(&run_info->id, PRIORITY_HIGHEST);
+        return false;
+    }
     action_points = combat_attack_cost(source_obj);
     // Shift-attacks can enter this goal directly, without an approach.
     if (combat_turn_based_is_active() && source_obj == combat_input_actor()
@@ -13356,6 +13406,7 @@ bool sub_433270(AnimRunInfo* run_info)
         return true;
     }
 
+    if (equipped_throw_goal(run_info)) return true;
     return combat_consume_action_points(obj, 2);
 }
 
@@ -14142,6 +14193,8 @@ bool anim_goal_attack_aimed(int64_t attacker_obj, int64_t target_obj, int sound_
     }
 
     weapon_obj = item_wield_get(attacker_obj, ITEM_INV_LOC_WEAPON);
+    if (!modern_weapon_usable(attacker_obj, weapon_obj)) return false;
+    if (modern_equipped_throw(weapon_obj)) return anim_goal_throw_dagger(attacker_obj, target_obj, hit_loc);
     if (weapon_obj != OBJ_HANDLE_NULL
         && obj_field_int32_get(weapon_obj, OBJ_F_TYPE) == OBJ_TYPE_WEAPON
         && (obj_field_int32_get(weapon_obj, OBJ_F_WEAPON_FLAGS) & OWF_DEFAULT_THROWS) != 0
@@ -14283,7 +14336,7 @@ bool anim_goal_throw_item(int64_t obj, int64_t item_obj, int64_t target_loc)
     return anim_goal_throw_item_ex(obj, item_obj, target_loc, false);
 }
 
-bool anim_goal_throw_item_ex(int64_t obj, int64_t item_obj, int64_t target_loc, bool check_area)
+static bool queue_throw(int64_t obj, int64_t item_obj, int64_t target_loc, bool check_area, int64_t target, int hit_loc)
 {
     AnimGoalData goal_data;
 
@@ -14304,6 +14357,11 @@ bool anim_goal_throw_item_ex(int64_t obj, int64_t item_obj, int64_t target_loc, 
     goal_data.params[AGDATA_TARGET_TILE].loc = target_loc;
     goal_data.params[AGDATA_SCRATCH_OBJ].obj = item_obj;
     goal_data.params[AGDATA_SCRATCH_VAL6].data = check_area;
+    if (target) {
+        goal_data.params[AGDATA_TARGET_OBJ].obj = target;
+        goal_data.params[AGDATA_SCRATCH_VAL3].data = hit_loc;
+        goal_data.params[AGDATA_SCRATCH_VAL6].data = THROW_EQUIPPED;
+    }
 
     if (sub_44E6F0(obj, &goal_data)) {
         return false;
@@ -14318,6 +14376,21 @@ bool anim_goal_throw_item_ex(int64_t obj, int64_t item_obj, int64_t target_loc, 
     }
 
     return true;
+}
+
+bool anim_goal_throw_item_ex(int64_t obj, int64_t item_obj, int64_t target_loc, bool check_area)
+{
+    return queue_throw(obj, item_obj, target_loc, check_area, OBJ_HANDLE_NULL, HIT_LOC_TORSO);
+}
+
+bool anim_goal_throw_dagger(int64_t actor, int64_t target, int hit_loc)
+{
+    int64_t equipped = item_wield_get(actor, ITEM_INV_LOC_WEAPON);
+    if (!modern_equipped_throw(equipped)) return false;
+    int64_t dagger = item_find_first_matching_prototype(actor, equipped);
+    if (!dagger || !modern_equipped_throw(dagger) || item_check_remove(dagger) != ITEM_CANNOT_OK) dagger = equipped;
+    if (!dagger_ready(actor, dagger, target)) return false;
+    return queue_throw(actor, dagger, obj_field_int64_get(target, OBJ_F_LOCATION), false, target, hit_loc);
 }
 
 // 0x435080

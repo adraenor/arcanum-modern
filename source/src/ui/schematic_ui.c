@@ -1156,7 +1156,15 @@ void schematic_ui_redraw(void)
     src_rect.width = 466;
     src_rect.height = 75;
 
-    tig_window_text_write(schematic_ui_window, mes_file_entry.str, &src_rect);
+    char requirement[256];
+    if (schematic >= 0 && intgame_firearms_requirement(schematic_ui_primary_obj,
+            sub_4685A0(schematic_info.prod[0]), requirement, sizeof(requirement))) {
+        char description[2048];
+        snprintf(description, sizeof(description), "%s\n%s", requirement, mes_file_entry.str);
+        tig_window_text_write(schematic_ui_window, description, &src_rect);
+    } else {
+        tig_window_text_write(schematic_ui_window, mes_file_entry.str, &src_rect);
+    }
     tig_font_pop();
 
     // Draw tech discipline icon.
@@ -1614,6 +1622,8 @@ bool modern_schematic_state(ModernSchematic* state)
         if (schematic_ui_view == SCHEMATIC_UI_VIEW_FOUND) {
             state->requirements = schematic_requirements(schematic_ui_primary_obj, state->component1, state->component2);
         }
+        intgame_firearms_requirement(schematic_ui_primary_obj,sub_4685A0(info.prod[0]),
+            state->firearms,sizeof(state->firearms));
         state->name=modern_schematic_text(info.name);state->description=modern_schematic_text(info.description);state->art=info.art_num;
     }
     return true;

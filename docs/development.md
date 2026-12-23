@@ -580,6 +580,57 @@ It checks delayed damage/kill rewards, equal companion XP, real-time and
 turn-based combat, difficulty modifiers, saving during combat, travel grace,
 legacy saves, fractional XP, level caps and progression beyond levels 50 and 100.
 
+### Arcanum combat balance
+
+The single-player Arcanum campaign applies the native rules in
+[`modern_weapons.c`](../source/src/game/modern_weapons.c). These are deliberate
+balance changes from [#118](https://github.com/adraenor/arcanum-modern/issues/118).
+The engine matches prototype identity and known base fields at use time.
+It keeps the installed ammunition cost. Unknown records retain their own values.
+Each full Firearms rank is four effective skill units. The gate applies to firing,
+so a character can keep an unusable weapon equipped across saves. Autonomous
+fighters can switch to a usable weapon or stow the gun for unarmed combat.
+
+Six campaign NPCs would otherwise fight bare-handed. Two nobles, a poacher,
+a Willenbecker gunman, a Tarant officer and William Thorndop get the minimum
+effective Firearms skill for their own original gun. Both persistent object
+IDs must match. This also applies when the AI considers a gun in the bag.
+Thorndop's Perception cap is relaxed only for his hidden rifle, which uses
+the existing non-party ammunition rule. The adjustment leaves base stats,
+replacement weapons and save data unchanged. Skill penalties still apply.
+
+Build `check-text-size` and run the following in a disposable game copy marked
+with `.map-export-sandbox`. Repeat on separate stock and UAP installations.
+Use the absolute paths of the helper and the copy for `CHECK` and `SANDBOX`.
+The save checks overwrite `SlotCheck118` in the copy.
+
+```sh
+for mode in weapons roster novice novice-flintlock mechanized transition roundtrip \
+    save ally-save mastery classic manual ally cancel ally-cancel rt-manual \
+    dagger ally-dagger-pair dagger-cancel ally-dagger-cancel ai ally-ai \
+    ai-expert ally-ai-expert rt-ai rt-ally-ai rt-ai-expert rt-ally-ai-expert \
+    ai-unarmed ally-ai-unarmed-expert rt-ally-ai-unarmed rt-ai-unarmed-expert
+do
+    ARCANUM_CHECK_BALANCE="$mode" "$CHECK" "$SANDBOX" . --party-fixture || exit 1
+done
+# Replace Slot0002 with an existing slot in this copy.
+ARCANUM_CHECK_BALANCE=roundtrip "$CHECK" "$SANDBOX" . Slot0002
+ARCANUM_CHECK_BALANCE=roster "$CHECK" "$SANDBOX" . Slot0002
+```
+
+The round trip compares party order, equipped weapon prototypes, effective
+Firearms, inventory counts and bullets. It then tests equipment selection on
+living non-party NPCs with insufficient skill. A zero in the last column of
+`fallback` means the NPC stowed its weapon and kept it in inventory.
+
+The roster check scans the loaded party first, then the other campaign maps
+with their saved changes. The stock and UAP fixtures cover 34 recruit and
+escort records including variants, identified by 33 dialogue scripts. The
+check asks the equipment AI to select the six original guns and checks the
+owners' base stats. Counts can vary in a save if characters or items are gone.
+
+### Map preparation
+
 `tools/check-map-first-launch.py ENGINE GAME` checks each installed campaign
 separately and all campaigns together, including interrupted preparation and
 resume. For a complete generation check, run `ENGINE --modern-generate-maps GAME`

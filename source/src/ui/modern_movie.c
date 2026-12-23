@@ -1,4 +1,5 @@
 #include "ui/modern_movie.h"
+#include "ui/modern_movie_file.h"
 #include "ui/modern_ui.h"
 #include "ui/modern_gamepad.h"
 #include <string.h>
@@ -8,6 +9,7 @@
 #include <libavutil/samplefmt.h>
 
 typedef struct Movie {
+    MovieFile* file; // Set for a replacement movie, and owns its format.
     AVFormatContext* format;
     AVCodecContext* video;
     AVCodecContext* audio;
@@ -36,6 +38,11 @@ int modern_movie_check(void)
         && avcodec_find_decoder(AV_CODEC_ID_BINKAUDIO_RDFT)
         && avcodec_find_decoder(AV_CODEC_ID_BINKAUDIO_DCT) ? 0 : 1;
 }
+
+// Input state sampled before a replacement was opened. The movie that follows,
+// replacement or original, continues with it.
+static ModernPadState prepared_pad;
+static Uint64 prepared_start;
 
 static void movie_input(void* context, const SDL_Event* event)
 {
@@ -253,21 +260,65 @@ static bool movie_decode(Movie* movie, AVCodecContext* decoder, const AVPacket* 
     return result == AVERROR(EAGAIN) || result == AVERROR_EOF;
 }
 
+static int movie_read(Movie* movie)
+{
+    return movie->file ? movie_file_read(movie->file, movie->packet)
+        : av_read_frame(movie->format, movie->packet);
+}
+
+// Sample held buttons before opening the file so a press during startup still counts.
+static Uint64 movie_input_begin(ModernPadState* pad, SDL_Renderer* renderer)
+{
+    modern_pad_init(pad);
+    modern_pad_movie_skip(pad, SDL_GetKeyboardFocus() == SDL_GetRenderWindow(renderer));
+    return SDL_GetTicksNS();
+}
+
+void modern_movie_cancel(void)
+{
+    movie_file_close(movie_file_take());
+    if (prepared_start) modern_pad_exit(&prepared_pad);
+    prepared_start = 0;
+}
+
+bool modern_movie_prepare(const char* path, int sound_track)
+{
+    SDL_Renderer* renderer;
+    modern_movie_cancel();
+    if (tig_video_renderer_get(&renderer) != TIG_OK) return false;
+    prepared_start = movie_input_begin(&prepared_pad, renderer);
+    return movie_file_prepare(path, sound_track);
+}
+
 static int movie_play(const char* path, TigMovieFlags flags, int sound_track)
 {
-    if (modern_tutorial_skip_movie(path)) return TIG_OK;
+    if (modern_tutorial_skip_movie(path)) {
+        modern_movie_cancel();
+        return TIG_OK;
+    }
     movie_quit = false;
     Movie movie = {0};
     movie.video_index = movie.audio_index = -1;
     movie.ignore_keys = (flags & TIG_MOVIE_IGNORE_KEYBOARD) != 0;
-    if (!path || tig_video_renderer_get(&movie.renderer) != TIG_OK) return TIG_ERR_INVALID_PARAM;
-    // Sample held buttons before opening the file so a press during startup still counts.
-    modern_pad_init(&movie.pad);
-    modern_pad_movie_skip(&movie.pad, SDL_GetKeyboardFocus() == SDL_GetRenderWindow(movie.renderer));
-    movie.input_start = SDL_GetTicksNS();
+    if (!path || tig_video_renderer_get(&movie.renderer) != TIG_OK) {
+        modern_movie_cancel();
+        return TIG_ERR_INVALID_PARAM;
+    }
+    if (prepared_start) {
+        movie.pad = prepared_pad;
+        movie.input_start = prepared_start;
+        prepared_start = 0;
+    } else {
+        movie.input_start = movie_input_begin(&movie.pad, movie.renderer);
+    }
     int result = TIG_ERR_IO;
-    if (avformat_open_input(&movie.format, path, NULL, NULL) < 0) goto cleanup;
-    if (avformat_find_stream_info(movie.format, NULL) < 0) goto cleanup;
+    movie.file = movie_file_take();
+    if (movie.file) {
+        movie.format = movie_file_format(movie.file);
+    } else {
+        if (avformat_open_input(&movie.format, path, NULL, NULL) < 0) goto cleanup;
+        if (avformat_find_stream_info(movie.format, NULL) < 0) goto cleanup;
+    }
     for (unsigned i = 0; i < movie.format->nb_streams; i++) {
         AVStream* stream = movie.format->streams[i];
         if (stream->codecpar->codec_type == AVMEDIA_TYPE_VIDEO && movie.video_index < 0) movie.video_index = i;
@@ -297,7 +348,7 @@ static int movie_play(const char* path, TigMovieFlags flags, int sound_track)
         if (message.type == TIG_MESSAGE_QUIT) movie_quit = movie.stopped = true;
     int read_result = 0;
     bool ok = true;
-    while (!movie.stopped && (read_result = av_read_frame(movie.format, movie.packet)) >= 0) {
+    while (!movie.stopped && (read_result = movie_read(&movie)) >= 0) {
         movie_events(&movie);
         if (!movie.stopped && movie.packet->stream_index == movie.video_index)
             ok = movie_decode(&movie, movie.video, movie.packet, true);
@@ -342,7 +393,8 @@ cleanup:
     SDL_DestroyTexture(movie.texture);
     av_packet_free(&movie.packet); av_frame_free(&movie.frame);
     avcodec_free_context(&movie.video); avcodec_free_context(&movie.audio);
-    avformat_close_input(&movie.format);
+    if (movie.file) movie_file_close(movie.file);
+    else avformat_close_input(&movie.format);
     return result;
 }
 

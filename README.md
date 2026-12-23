@@ -301,6 +301,10 @@ Set **Replacement media** to **Originals only** to use the game's original
 portraits, inventory icons and cinematics. **When available** uses installed
 replacements by default.
 
+Replacement cinematics keep their original `.bik` filename in
+`modern-ui/hd-movies/`. If one cannot start within two seconds, the original
+plays instead.
+
 **Text size** adjusts the HUD, dialogues, descriptions and journal.
 **Button text** scales labels separately. Both range from 75% to 150%
 (default 100%). The journal’s **A− / A+** controls adjust reading size only.

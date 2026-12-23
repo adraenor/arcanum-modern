@@ -579,11 +579,13 @@ if(APPLE)
 endif()
 
 if((UNIX OR WIN32) AND NOT ANDROID)
-    set(discord_icon "${CMAKE_CURRENT_SOURCE_DIR}/../tools/launcher/assets/discord.png")
+    set(launcher_icons
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tools/launcher/assets/website.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tools/launcher/assets/discord.png")
     set(launcher_data "${CMAKE_CURRENT_BINARY_DIR}/launcher_images.c")
     add_custom_command(OUTPUT "${launcher_data}"
-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" "${launcher_data}" "${discord_icon}"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" "${discord_icon}"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" "${launcher_data}" ${launcher_icons}
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" ${launcher_icons}
         VERBATIM)
     add_executable(renaissance-launcher-ui "../tools/launcher-ui/main.c" "${launcher_data}")
     target_include_directories(renaissance-launcher-ui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")

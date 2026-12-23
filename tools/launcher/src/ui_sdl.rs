@@ -14,6 +14,7 @@ use std::{
 };
 
 const RENDERER: &str = "ArcanumModern/launcher/renaissance-launcher-ui";
+const WEBSITE_URL: &str = "https://arcanum-renaissance.org/";
 
 // Only the captions still drawn from C defaults, in tools/launcher-ui/main.c order.
 const CHROME_LABELS: [&str; 8] = [
@@ -192,13 +193,8 @@ impl Controls {
             }
             return;
         }
-        let source = self.app.source.get();
-        let home = "https://arcanum-renaissance.org/";
-        let url = match action {
-            "github" => source.map_or(home, |s| s.repository.as_str()),
-            "releases" => source.map_or(home, |s| s.releases.as_str()),
-            "discord" => DISCORD_URL,
-            _ => return self.action(action),
+        let Some(url) = self.link_url(action) else {
+            return self.action(action);
         };
         #[cfg(windows)]
         crate::platform::open_url(url);
@@ -214,6 +210,17 @@ impl Controls {
         thread::spawn(move || {
             let _ = Command::new(opener).arg(url).status();
         });
+    }
+
+    fn link_url(&self, action: &str) -> Option<&str> {
+        let source = self.app.source.get();
+        match action {
+            "website" => Some(WEBSITE_URL),
+            "discord" => Some(DISCORD_URL),
+            "github" => Some(source.map_or(WEBSITE_URL, |s| s.repository.as_str())),
+            "releases" => Some(source.map_or(WEBSITE_URL, |s| s.releases.as_str())),
+            _ => None,
+        }
     }
 }
 
@@ -377,6 +384,28 @@ fn attempt(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn website_link_is_independent_of_update_source() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let app = App::new(tmp.path().to_owned(), vec![], true);
+        let ui = Controls::new(&app, Preferences::default());
+        assert_eq!(
+            ui.link_url("website"),
+            Some("https://arcanum-renaissance.org/")
+        );
+        assert_eq!(ui.link_url("github"), Some(WEBSITE_URL));
+        let source = crate::source::Source::parse(crate::source::GITHUB_FIXTURE)?;
+        app.source.set(source).unwrap();
+        assert_eq!(ui.link_url("website"), Some(WEBSITE_URL));
+        assert_eq!(ui.link_url("discord"), Some(DISCORD_URL));
+        assert_eq!(
+            ui.link_url("github"),
+            Some("https://github.com/adraenor/arcanum-modern")
+        );
+        assert_eq!(ui.link_url("play"), None);
+        Ok(())
+    }
 
     #[test]
     fn feedback_fields_are_separate_and_optional() {

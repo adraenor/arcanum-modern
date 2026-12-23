@@ -82,12 +82,14 @@ with tempfile.TemporaryDirectory(prefix='renaissance-ui-test-') as directory:
                          encoding='utf-8', newline='\n')
         output = subprocess.check_output(
             [str(args.renderer.resolve()), str(state), str(args.background.resolve()),
-             str(args.font.resolve()), '--check-discord'],
+             str(args.font.resolve()), '--check-links'],
             env=dict(os.environ, SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'),
             text=True,
         )
-        assert output.splitlines()[:-1] == ['discord', 'discord', 'game-language', 'discord'], output
-    print('PASS: Discord click, keyboard activation, held keys and tab order on all tabs')
+        assert output.splitlines()[:-1] == [
+            'website', 'website', 'discord', 'discord', 'game-language', 'website', 'discord',
+        ], output
+    print('PASS: website and Discord clicks, keyboard activation, held keys and tab order on all tabs')
 
     def language_caption_frame(label):
         state.write_text('100 false true true 0 0 0 0 0\nReady\nVersion 2.6.2\nNews\nPlay\nAutomatic\nNotes',

@@ -9,14 +9,16 @@
 #include <stdlib.h>
 #include <string.h>
 typedef uint8_t Uint8;
+typedef uint32_t Uint32;
 typedef uint64_t Uint64;
+typedef struct { struct { Uint64 timestamp; } common; } SDL_Event;
 typedef int SDL_PropertiesID;
 typedef int SDL_RendererLogicalPresentation;
 typedef int SDL_Scancode;
 typedef int TigMovieFlags;
 typedef struct {int n;} SDL_Renderer, SDL_Texture, SDL_AudioStream;
 typedef struct {int format, channels, freq;} SDL_AudioSpec;
-typedef struct {int held; bool focused; int device;} ModernPadState;
+typedef struct {int held; bool focused; void* device;} ModernPadState;
 enum {TIG_OK=0,TIG_ERR_IO=-1,TIG_ERR_INVALID_PARAM=-2,TIG_MESSAGE_QUIT=1,TIG_MESSAGE_KEYBOARD=2,TIG_MOVIE_IGNORE_KEYBOARD=1,TIG_MOVIE_FADE_IN=2,TIG_MOVIE_FADE_OUT=4,TIG_MOVIE_NO_FINAL_FLIP=8};
 typedef struct {int type; struct {struct {bool pressed; int scancode;} keyboard;} data;} TigMessage;
 typedef struct {int num,den;} AVRational;
@@ -113,7 +115,9 @@ static bool SDL_RenderPresent(SDL_Renderer* r)
 static void* SDL_GetKeyboardFocus(void){return &renderer;}
 static void* SDL_GetRenderWindow(SDL_Renderer* r){return r;}
 static void tig_ping(void){}
-static bool modern_pad_movie_skip(ModernPadState* p,bool f){return false;}
+static bool modern_pad_event(ModernPadState* p,const SDL_Event* event){return false;}
+static void tig_message_set_movie_input(void (*observe)(void*, const SDL_Event*),void* context){}
+static Uint32 modern_pad_movie_skip(ModernPadState* p,bool f){return 0;}
 static void modern_pad_log(const char* x,int a,int b){}
 static int tig_message_dequeue(TigMessage* m){
   if(flushes && tick-flush_at>=10*SDL_NS_PER_MS && !strcmp(mode,"quit_drain") && !got_quit){

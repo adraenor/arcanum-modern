@@ -1,4 +1,5 @@
 #include "game/modern_compat.h"
+#include "game/modern_weapons.h"
 #include "game/combat.h"
 #include "ui/modern_ui.h"
 #include "ui/follower_ui.h"
@@ -1340,11 +1341,36 @@ void sub_4B3BB0(int64_t attacker_obj, int64_t target_obj, int hit_loc)
     sub_4B3170(&combat);
 }
 
+static void launch_throw(int64_t attacker_obj, int64_t attacker_loc, int64_t weapon_obj, int64_t target_obj, int64_t target_loc, int hit_loc)
+{
+    CombatContext combat;
+    sub_4B2210(attacker_obj, target_obj, &combat);
+    combat.hit_loc = hit_loc;
+    combat.weapon_obj = weapon_obj;
+    combat.skill = BASIC_SKILL_THROWING;
+    if (target_obj == OBJ_HANDLE_NULL) {
+        combat.target_loc = target_loc;
+    }
+    combat.flags &= ~0xC000;
+    combat.flags |= 0x40000;
+    combat.flags |= CF_RANGED;
+    combat.flags |= 0x40;
+    object_flags_set(weapon_obj, OF_OFF);
+    object_drop(weapon_obj, attacker_loc);
+    sub_4B3170(&combat);
+}
+
+// Called only after the equipped throw has passed script and AP checks.
+void combat_release_dagger(int64_t actor, int64_t dagger, int64_t target, int hit_loc)
+{
+    item_remove(dagger);
+    launch_throw(actor, obj_field_int64_get(actor, OBJ_F_LOCATION), dagger, target, 0, hit_loc);
+}
+
 // 0x4B3C00
 void combat_throw(int64_t attacker_obj, int64_t weapon_obj, int64_t target_obj, int64_t target_loc, int hit_loc)
 {
     int64_t attacker_loc;
-    CombatContext combat;
 
     attacker_loc = obj_field_int64_get(attacker_obj, OBJ_F_LOCATION);
     if (obj_field_int32_get(attacker_obj, OBJ_F_TYPE) != OBJ_TYPE_PC) {
@@ -1352,20 +1378,7 @@ void combat_throw(int64_t attacker_obj, int64_t weapon_obj, int64_t target_obj, 
     }
 
     if (object_script_execute(attacker_obj, weapon_obj, target_obj, SAP_THROW, 0)) {
-        sub_4B2210(attacker_obj, target_obj, &combat);
-        combat.hit_loc = hit_loc;
-        combat.weapon_obj = weapon_obj;
-        combat.skill = BASIC_SKILL_THROWING;
-        if (target_obj == OBJ_HANDLE_NULL) {
-            combat.target_loc = target_loc;
-        }
-        combat.flags &= ~0xC000;
-        combat.flags |= 0x40000;
-        combat.flags |= CF_RANGED;
-        combat.flags |= 0x40;
-        object_flags_set(weapon_obj, OF_OFF);
-        object_drop(weapon_obj, attacker_loc);
-        sub_4B3170(&combat);
+        launch_throw(attacker_obj, attacker_loc, weapon_obj, target_obj, target_loc, hit_loc);
     } else {
         object_drop(weapon_obj, attacker_loc);
         item_transfer(weapon_obj, attacker_obj);
@@ -1796,12 +1809,13 @@ static void combat_dmg_impl(CombatContext* combat)
         if ((combat->flags & CF_CRITICAL) != 0) {
             int inventory_location;
             int64_t item_obj;
+            int event = (combat->flags & CF_HIT) != 0 ? SAP_CRITICAL_HIT : SAP_CRITICAL_MISS;
 
             for (inventory_location = FIRST_WEAR_INV_LOC; inventory_location <= LAST_WEAR_INV_LOC; inventory_location++) {
                 item_obj = item_wield_get(combat->target_obj, inventory_location);
                 if (item_obj != OBJ_HANDLE_NULL
                     && obj_field_int32_get(item_obj, OBJ_F_TYPE) == OBJ_TYPE_ARMOR) {
-                    object_script_execute(combat->attacker_obj, item_obj, combat->target_obj, SAP_TAKING_DAMAGE, 0);
+                    object_script_execute(combat->attacker_obj, item_obj, combat->target_obj, event, 0);
                 }
             }
         }
@@ -1938,7 +1952,7 @@ static void combat_dmg_impl(CombatContext* combat)
             int64_t shield_obj = item_wield_get(combat->target_obj, ITEM_INV_LOC_SHIELD);
             if (shield_obj != OBJ_HANDLE_NULL
                 && sub_464D20(shield_obj, ITEM_INV_LOC_SHIELD, combat->target_obj)) {
-                item_drop_nearby(weapon_obj);
+                item_drop_nearby(shield_obj);
 
                 mes_file_entry.num = 20; // "Item dropped"
                 mes_get_msg(combat_mes_file, &mes_file_entry);
@@ -2102,6 +2116,7 @@ static void combat_dmg_impl(CombatContext* combat)
                     combat->dam[DAMAGE_TYPE_FATIGUE],
                     mes_file_entry.str);
 
+                combat->dam_flags |= CDF_HAVE_DAMAGE;
                 critter_fatigue_damage_set(combat->target_obj,
                     critter_fatigue_damage_get(combat->target_obj) + combat->dam[DAMAGE_TYPE_FATIGUE]);
             }
@@ -2518,7 +2533,7 @@ void combat_heal(CombatContext* combat)
         }
         if ((combat->dam_flags & CDF_CRIPPLE_LEG) != 0
             && (critter_flags & OCF_CRIPPLED_LEGS_BOTH) != 0) {
-            critter_flags &= ~OCF_BLINDED;
+            critter_flags &= ~OCF_CRIPPLED_LEGS_BOTH;
             obj_field_int32_set(combat->target_obj, OBJ_F_CRITTER_FLAGS, critter_flags);
         }
     }
@@ -2624,7 +2639,7 @@ void combat_process_crit_hit(CombatContext* combat)
     int attacker_obj_type;
     bool npc_attacks_pc;
     CritHitType crit_hit_type;
-    int chance;
+    int chance = 0;
     CritBodyType crit_body_type;
     unsigned int critter_flags;
     int64_t helmet_obj;
@@ -2662,7 +2677,6 @@ void combat_process_crit_hit(CombatContext* combat)
         }
     } else {
         crit_hit_type = CRIT_HIT_TYPE_CRUSHING;
-        chance = 0;
     }
 
     chance = effect_adjust_crit_hit_effect(combat->attacker_obj, chance);
@@ -2703,7 +2717,7 @@ void combat_process_crit_hit(CombatContext* combat)
 
                 if (target_obj_type != OBJ_TYPE_PC
                     && (critter_flags & OCF_FATIGUE_IMMUNE) == 0
-                    && random_between(1, 100) < difficulty
+                    && random_between(1, 100) <= difficulty
                     && !critter_check_stat(combat->target_obj, STAT_CONSTITUTION, -5)) {
                     combat->dam_flags |= CDF_KNOCKOUT;
                 }
@@ -2734,8 +2748,8 @@ void combat_process_crit_hit(CombatContext* combat)
                         if (helmet_obj != OBJ_HANDLE_NULL
                             && random_between(1, 100) <= chance + 5) {
                             combat->dam_flags |= CDF_DROP_HELMET;
-                            break;
                         }
+                        break;
                     }
 
                     if (!npc_attacks_pc
@@ -3715,6 +3729,34 @@ int combat_action_points_get(void)
     return combat_action_points;
 }
 
+int combat_run_fatigue_interval(int64_t obj)
+{
+    int interval = 5;
+    if (obj_field_int32_get(obj, OBJ_F_CRITTER_FLAGS) & OCF_FATIGUE_LIMITING) interval *= 4;
+    if (obj_field_int32_get(obj, OBJ_F_CRITTER_FLAGS2) & OCF2_FATIGUE_DRAINING) interval /= 4;
+    return interval;
+}
+
+/* Movement is charged one tile at a time. Overdrawing AP consumes the rest
+ * of the turn, so only the last step or the action after it can use fatigue. */
+bool combat_plan_affordable(int64_t obj, int steps, int step_cost, int action_cost, bool* use_fatigue)
+{
+    int ap = combat_action_points_get();
+    int total = steps * step_cost + action_cost;
+    int last = action_cost > 0 ? action_cost : step_cost;
+    if (use_fatigue) *use_fatigue = false;
+    if (total <= ap) return true;
+    if (ap <= total - last || !player_is_local_pc_obj(obj)) return false;
+
+    int fatigue = critter_fatigue_current(obj);
+    if (steps > 0 && step_cost == 1 && combat_critter_is_combat_mode_active(obj)) {
+        fatigue -= steps / combat_run_fatigue_interval(obj);
+    }
+    if (fatigue <= 1) return false;
+    if (use_fatigue) *use_fatigue = true;
+    return true;
+}
+
 // 0x4B7790
 bool combat_check_action_points(int64_t obj, int required_action_points)
 {
@@ -3775,13 +3817,13 @@ bool combat_check_attack(int64_t source_obj, int64_t target_obj)
     int64_t source_loc;
     int64_t target_loc;
 
+    weapon_obj = item_wield_get(source_obj, ITEM_INV_LOC_WEAPON);
+    if (!modern_weapon_usable(source_obj, weapon_obj)) return false;
     if (!combat_turn_based_active) {
         return combat_check_action_points(source_obj, 0);
     }
 
     action_points = combat_attack_cost(source_obj);
-
-    weapon_obj = item_wield_get(source_obj, ITEM_INV_LOC_WEAPON);
     if (weapon_obj == OBJ_HANDLE_NULL
         || item_weapon_range(weapon_obj, source_obj) <= 1) {
         source_loc = obj_field_int64_get(source_obj, OBJ_F_LOCATION);
@@ -4050,7 +4092,7 @@ void sort_combat_list(void)
             if (obj_field_int32_get(node->obj, OBJ_F_TYPE) != OBJ_TYPE_PC) {
                 leader_obj = critter_pc_leader_get(node->obj);
                 if (leader_obj == OBJ_HANDLE_NULL
-                    || (obj_field_int32_get(node->obj, OBJ_F_TYPE) != OBJ_TYPE_PC)) {
+                    || (obj_field_int32_get(leader_obj, OBJ_F_TYPE) != OBJ_TYPE_PC)) {
                     process = false;
                 }
             }

@@ -251,7 +251,7 @@ void sub_57CC70(int64_t a1, int64_t a2)
 {
     int64_t danger_source_obj;
     bool delegated = a1 != OBJ_HANDLE_NULL && a1 == modern_party_selected();
-    dialog_speaker_set(delegated ? a1 : OBJ_HANDLE_NULL);
+    dialog_speaker_set(delegated ? a1 : OBJ_HANDLE_NULL, a2);
     if (delegated) {
         a1 = player_get_local_pc_obj();
     }
@@ -263,7 +263,7 @@ void sub_57CC70(int64_t a1, int64_t a2)
             sub_5681C0(a1, a2);
         }
     }
-    if (delegated && !dialog_ui_is_local_pc_in_dialog()) dialog_speaker_set(OBJ_HANDLE_NULL);
+    if (delegated && !dialog_ui_is_local_pc_in_dialog()) dialog_speaker_set(OBJ_HANDLE_NULL, OBJ_HANDLE_NULL);
 
 }
 
@@ -291,7 +291,8 @@ bool sub_57CD60(int64_t source_obj, int64_t target_obj, char* buffer)
         return false;
     }
 
-    object_examine(target_obj, source_obj, buffer);
+    // Every caller passes a buffer of MAX_STRING bytes.
+    object_examine_display(target_obj, source_obj, buffer, MAX_STRING);
 
     return true;
 }

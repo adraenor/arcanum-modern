@@ -1,4 +1,5 @@
 #include "game/modern_compat.h"
+#include "game/modern_weapons.h"
 #include "game/item.h"
 
 #include "game/anim.h"
@@ -29,6 +30,7 @@
 #include "game/timeevent.h"
 #include "game/trap.h"
 #include "game/ui.h"
+#include "ui/follower_ui.h"
 
 #define FIRST_AMMUNITION_TYPE_ID 0
 #define FIRST_ARMOR_COVERAGE_TYPE_ID (FIRST_AMMUNITION_TYPE_ID + TIG_ART_AMMO_TYPE_COUNT)
@@ -382,7 +384,7 @@ int item_weight(int64_t item_obj, int64_t owner_obj)
     }
 
     if (sub_462410(item_obj, &quantity_fld) != -1) {
-        weight *= obj_field_int32_get(item_obj, quantity_fld) / 4;
+        weight = (int64_t)weight * obj_field_int32_get(item_obj, quantity_fld) / 4;
     }
 
     return weight;
@@ -789,6 +791,17 @@ bool sub_461CA0(int64_t item_obj, int64_t critter_obj, int inventory_location)
         return false;
     }
 
+    rc = item_check_remove(item_obj);
+    if (rc != ITEM_CANNOT_OK) {
+        if (obj_field_int32_get(parent_obj, OBJ_F_TYPE) == OBJ_TYPE_PC) {
+            item_error_msg(parent_obj, rc);
+        }
+        if (obj_field_int32_get(critter_obj, OBJ_F_TYPE) == OBJ_TYPE_PC) {
+            item_error_msg(critter_obj, rc);
+        }
+        return false;
+    }
+
     existing_item_obj = OBJ_HANDLE_NULL;
     v1 = false;
 
@@ -883,7 +896,7 @@ int item_cost(int64_t item_obj, int64_t seller_obj, int64_t buyer_obj, bool a4)
     }
 
     worth = item_worth(item_obj);
-    if (player_is_pc_obj(seller_obj)) {
+    if (player_is_pc_obj(seller_obj) || (seller_obj && seller_obj == modern_party_selected())) {
         if (!a4) {
             if (!item_check_sell(item_obj, seller_obj, buyer_obj)) {
                 return 0;
@@ -1514,11 +1527,10 @@ void item_use_on_obj(int64_t source_obj, int64_t item_obj, int64_t target_obj)
             ui_message.type = UI_MSG_TYPE_EXCLAMATION;
             ui_message.str = mes_file_entry.str;
             ui_display_msg(&ui_message);
-
-            sub_4574D0(item_obj);
-            object_destroy(item_obj);
         }
 
+        sub_4574D0(item_obj);
+        object_destroy(item_obj);
         return;
     }
 
@@ -2736,7 +2748,7 @@ int sub_464D20(int64_t item_obj, int inventory_location, int64_t critter_obj)
             }
         }
 
-        if ((obj_field_int32_get(critter_obj, OBJ_F_CRITTER_FLAGS) & OCF_CRIPPLED_ARMS_BOTH) != 0) {
+        if ((obj_field_int32_get(critter_obj, OBJ_F_CRITTER_FLAGS) & (OCF_CRIPPLED_ARMS_ONE | OCF_CRIPPLED_ARMS_BOTH)) != 0) {
             return ITEM_CANNOT_CRIPPLED;
         }
 
@@ -2897,8 +2909,9 @@ void item_wield_best(int64_t critter_obj, int inventory_location, int64_t target
         item_obj = obj_arrayfield_handle_get(critter_obj, OBJ_F_CRITTER_INVENTORY_LIST_IDX, idx);
         if (sub_464D20(item_obj, inventory_location, critter_obj) == ITEM_CANNOT_OK) {
             if (inventory_location == ITEM_INV_LOC_WEAPON) {
+                if (!modern_weapon_usable(critter_obj, item_obj)) continue;
                 int ammo_type = item_weapon_ammo_type(item_obj);
-                if (ammo_type == 10000
+                if (ammo_type == 10000 || modern_npc_intrinsic_ammo(critter_obj, item_obj)
                     || obj_field_int32_get(item_obj, OBJ_F_WEAPON_AMMO_CONSUMPTION) <= item_ammo_quantity_get(critter_obj, ammo_type)) {
                     int total_dam = 0;
                     int skill = item_weapon_skill(item_obj);
@@ -2907,14 +2920,14 @@ void item_wield_best(int64_t critter_obj, int inventory_location, int64_t target
                         int max_dam;
 
                         item_weapon_damage(item_obj, critter_obj, damage_type, skill, false, &min_dam, &max_dam);
-                        total_dam = (min_dam + max_dam) / 2;
+                        total_dam += (min_dam + max_dam) / 2;
                     }
 
                     int effectiveness;
                     if (IS_TECH_SKILL(skill)) {
                         int tech_skill = GET_TECH_SKILL(skill);
-                        if (tech_skill_level(critter_obj, tech_skill) != 0) {
-                            effectiveness = tech_skill_effectiveness(critter_obj, tech_skill, target_obj);
+                        if (tech_skill_level_for_weapon(critter_obj, tech_skill, item_obj) != 0) {
+                            effectiveness = tech_skill_effectiveness_for_weapon(critter_obj, tech_skill, target_obj, item_obj);
                         } else {
                             effectiveness = -1;
                         }
@@ -2949,6 +2962,7 @@ void item_wield_best(int64_t critter_obj, int inventory_location, int64_t target
                                 && item_obj > best_ranged_weapon_obj))
                         && item_weapon_range(item_obj, critter_obj) >= dist) {
                         best_ranged_weapon_obj = item_obj;
+                        best_ranged_weapon_worth = effective_total_dam;
                     }
                 }
             } else if (!IS_WEAR_INV_LOC(item_inventory_location_get(item_obj))) {
@@ -3313,7 +3327,7 @@ int item_weapon_magic_speed(int64_t item_obj, int64_t owner_obj)
         }
     }
 
-    return speed_adj + obj_field_int32_get(item_obj, OBJ_F_WEAPON_SPEED_FACTOR);
+    return speed_adj + modern_weapon_speed(item_obj);
 }
 
 // 0x465D80
@@ -3333,6 +3347,8 @@ int item_weapon_skill(int64_t obj)
     if ((obj_field_int32_get(obj, OBJ_F_WEAPON_FLAGS) & OWF_BOOMERANGS) != 0) {
         return SKILL_THROWING;
     }
+
+    if (modern_equipped_throw(obj)) return SKILL_THROWING;
 
     tech_complexity = -obj_field_int32_get(obj, OBJ_F_ITEM_MAGIC_TECH_COMPLEXITY);
     ammo_type = item_weapon_ammo_type(obj);
@@ -3360,6 +3376,8 @@ int item_weapon_range(int64_t item_id, int64_t critter_id)
         || obj_field_int32_get(item_id, OBJ_F_TYPE) != OBJ_TYPE_WEAPON) {
         return 1;
     }
+
+    if (critter_id && modern_equipped_throw(item_id)) return item_throwing_distance(item_id, critter_id);
 
     magic_range_adj = obj_field_int32_get(item_id, OBJ_F_WEAPON_MAGIC_RANGE_ADJ);
     return obj_field_int32_get(item_id, OBJ_F_WEAPON_RANGE) + item_adjust_magic(item_id, critter_id, magic_range_adj);
@@ -3429,6 +3447,7 @@ void item_weapon_damage(int64_t weapon_obj, int64_t critter_obj, int damage_type
         } else {
             min_dam = obj_arrayfield_int32_get(weapon_obj, OBJ_F_WEAPON_DAMAGE_LOWER_IDX, damage_type);
             max_dam = obj_arrayfield_int32_get(weapon_obj, OBJ_F_WEAPON_DAMAGE_UPPER_IDX, damage_type);
+            if (damage_type == DAMAGE_TYPE_NORMAL) modern_weapon_damage(weapon_obj, &min_dam, &max_dam);
         }
     } else {
         unarmed_dam = 0;

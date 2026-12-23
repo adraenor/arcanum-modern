@@ -81,7 +81,7 @@ Download the package for your platform from
 | --- | --- |
 | Windows x64 | Run [the setup](https://github.com/adraenor/arcanum-modern/releases/latest/download/ArcanumModern-windows-x64-setup.exe) and select your Arcanum folder. Launch from the desktop or Start menu shortcut. For the ZIP, extract into the game folder and run **Play Arcanum Renaissance.bat**. |
 | macOS Apple Silicon | Requires macOS 11 or later. Extract the arm64 ZIP into the game folder and open **Arcanum Modern.app**. |
-| macOS Intel (experimental) | The build targets macOS 13 or later. Extract `ArcanumModern-macos-x86_64-experimental.zip` into a separate copy of the game folder and open **Arcanum Modern.app**. |
+| macOS Intel | The build targets macOS 13 or later. Extract the x86_64 ZIP into the game folder and open **Arcanum Modern.app**. |
 | Linux x64 | Extract the ZIP into the game folder and run **Play Arcanum Renaissance.sh**, or enter `./"Play Arcanum Renaissance.sh"` in a terminal there. |
 
 Installation preserves the original executable, saved games and personal settings.
@@ -90,17 +90,20 @@ Back up your saves before changing engines or installing game patches.
 ### Optional language packs
 
 With the English edition, install **UAP 2.0.2** and **Hotfixes 1.2.0** from the launcher.
-In **Game language**, choose [Français](docs/README.fr.md), [Español](docs/README.es.md),
-[Русский](docs/README.ru.md) or [Українська](docs/README.uk.md) and **Download & select**.
-If a language is missing, choose **Manage languages… → Refresh**. The launcher
-sets the encoding automatically. Only the French pack includes campaign voices.
+In **Game language**, choose a language such as [Français](docs/README.fr.md),
+[Español](docs/README.es.md), [Русский](docs/README.ru.md) or [Українська](docs/README.uk.md).
+An **Installed** entry switches immediately; **Download** installs and selects
+the pack. If a language is missing, choose **Manage languages… → Refresh**.
+The launcher sets the encoding automatically. Only the French pack includes campaign voices.
 
-To import a ZIP offline, place it in `modern-ui/language-packs/`, use the arrows
-to find the ZIP and choose **Import**, then select its language. Installed packs
-work offline. **Automatic** follows the installed edition, including a previous
-Spanish installation. **Disabled** returns to the underlying game. To uninstall
-a pack, select it and press **Remove** twice. The original game and saves stay
-in place. See the [translator guide](https://github.com/adraenor/arcanum-modern/blob/main/docs/language-packs.md).
+To import a ZIP offline, place it in `modern-ui/language-packs/`, open
+**Manage languages…**, find the ZIP with the arrows and choose **Import**, then
+select its language. Installed packs work offline. Select **English** or
+**Français** marked **Original edition** to play without an overlay. If the
+older Spanish overlay is on disk and no managed Spanish pack is installed,
+**Spanish (existing installation)** switches back to it without a download.
+To uninstall a pack, select it in **Manage languages…** and press **Remove**
+twice. The original game and saves stay in place. See the [translator guide](https://github.com/adraenor/arcanum-modern/blob/main/docs/language-packs.md).
 
 ### Manually installed translations
 
@@ -123,6 +126,21 @@ English, French and Spanish installations use Windows-1252 by default. The envir
 variable `ARCANUM_GAME_ENCODING` overrides the file for the current launch.
 Use the same encoding when reopening saves with non-ASCII names.
 
+If you moved from such a translation to a UTF-8 one, add the old encoding on a
+second line. Accepted values are `windows-1250`, `windows-1251` and `windows-1252`.
+
+```ini
+GameEncoding=utf-8
+LegacyGameEncoding=windows-1251
+```
+
+Hero names, save descriptions and map notes typed earlier are then shown correctly.
+Your saves are not rewritten; a map note is stored as UTF-8 only after you change it.
+The setting is for the whole installation, so names from saves made in a third
+encoding can still look wrong. The variable `ARCANUM_LEGACY_GAME_ENCODING`
+overrides it for the current launch. The launcher sets this variable itself for
+its own UTF-8 language packs.
+
 ### Updates
 
 If a launcher from version 2.3.2 or earlier stays offline, close the game and
@@ -132,7 +150,9 @@ You can keep your existing game installation, saves and settings.
 The Windows setup and all platform ZIPs include the Renaissance launcher.
 Desktop shortcuts, the macOS application and the Play scripts open it. It downloads
 and installs newer stable releases before starting the game. Release notes are
-displayed in a scrollable panel in their published language.
+displayed in a scrollable panel in their published language. The **News** tab
+preserves Markdown formatting. Drag a window edge or corner to enlarge the
+launcher. The panel shows more lines at the same text size.
 
 By default, the launcher waits for you to press **Play**. Check **Launch the game
 automatically** to start after the countdown. The launcher remembers your choice.
@@ -269,7 +289,7 @@ In combat, a red outline marks your selected target.
 | Right stick click (R3) | Cycle visible targets |
 | LT / RT (L2 / R2) | Zoom the world or map. In inventory, cycle item categories. |
 | LB / RB (L1 / R1) in inventory | Switch party members outside combat. Scroll when looting or trading. |
-| LT / L2 on the character sheet | Hold and press up to add a point or down to remove one. Release the direction between adjustments. |
+| LT / L2 on the character sheet | Hold and press left to remove a point or right to add one. Release the direction between adjustments. |
 | LB / RB (L1 / R1) in other panels | Cycle menu choices, tabs, journal chapters, character sheet sections or schematic disciplines. Turn pages in key bindings. |
 | Start / Options | Pause menu |
 | Back / View | Open the journal or skip an optional gamepad tutorial lesson |
@@ -282,6 +302,11 @@ On Steam Deck, choose a **Gamepad** layout in Steam Input and press **Steam + X*
 to open the on-screen keyboard.
 
 ## Preferences and saves
+
+The game remembers **Compare equipment** in the inventory, **Show notes** on
+the map and the journal’s **Favorites** filter across characters and restarts.
+Your notes and favorite entries stay separate for each character. Opening a
+tracked quest temporarily shows all quests until you reopen the journal.
 
 In **Options → Graphics**, set **Camera mode** to **Follow Camera** to keep
 your character centered or **Free** to pan manually. In turn-based combat,
@@ -394,6 +419,8 @@ no original game data in its standard packages.
   based on Grand Fix by Double G (Gentle_Giant) and eml78, with Thorn’s Mini Fix.
 - [Ukrainian pack](https://github.com/ginkokun/arcanum-renaissance-ukrainian-pack) by ginkokun,
   based on [Arcanum UA](https://github.com/lu4nik/arcanum-ua) by Artem Sylchuk (lu4nik), CC BY-NC-SA 4.0.
+- [Italian pack](https://github.com/MicheleLopsDev/arcanum-renaissance-italian-pack) by Tommaso (Sololuminoso),
+  based on his [arcanum-traduzione](https://github.com/Sololuminoso/arcanum-traduzione) project.
 - **Noto fonts**: [SIL Open Font License](game/modern-ui/FONT-LICENSE.txt).
 - **FFmpeg**: LGPL 2.1 or later. Runtime packages include license notices;
   matching dependency sources and build scripts are distributed as separate

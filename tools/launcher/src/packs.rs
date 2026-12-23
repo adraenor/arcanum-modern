@@ -2,7 +2,7 @@
 //! repository, version and digest. A ZIP can never choose its own update server.
 use crate::text::{localized, set_labels};
 use crate::{
-    game_running, newer, read_manifest, read_remote, version, App, Phase, BUILD_VERSION, REPOSITORY,
+    game_running, newer, read_manifest, read_remote, version, App, Phase, BUILD_VERSION,
 };
 use anyhow::{ensure, Context, Result};
 use sha2::{Digest, Sha256};
@@ -24,16 +24,16 @@ use validation::*;
 #[path = "pack_menu.rs"]
 mod menu;
 pub use menu::PackPage;
-#[cfg(windows)]
-pub use menu::LanguageChoice;
 #[cfg(test)]
 #[path = "pack_tests.rs"]
 mod tests;
 
-const BUNDLED: &[u8] = include_bytes!("../language-packs.json");
+const BUNDLED: &[u8] = include_bytes!("../language-packs-2.json");
+const CATALOGUE_CACHE: &str = "catalogue-2.json";
 const LEGACY: &str = "modern-ui/uap-en/active/hotfix/spanish";
 const LANGUAGE: &str = "ARCANUM_UI_LANGUAGE";
 const ENCODING: &str = "ARCANUM_GAME_ENCODING";
+const LEGACY_ENCODING: &str = "ARCANUM_LEGACY_GAME_ENCODING";
 type Fetch = dyn Fn(&str, u64, Duration, &dyn Fn() -> bool) -> Result<Vec<u8>>;
 
 struct Store {
@@ -43,11 +43,13 @@ struct Store {
     edition: String,
     uap: String,
     hotfix: String,
+    reported_hotfix: Option<String>,
     legacy_marker: bool,
     legacy: bool,
     language_override: Option<String>,
     catalogue: Catalogue,
     fetch: Box<Fetch>,
+    catalogue_url: Option<String>,
     // Reuse checks within one rendering pass. Mutations check disk afresh.
     checked: Option<RefCell<HashMap<String, Rc<Pack>>>>,
 }
@@ -79,17 +81,16 @@ fn directory(root: &Path, relative: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
+#[cfg(test)]
 fn catalogue_url() -> String {
-    format!(
-        "https://raw.githubusercontent.com/{REPOSITORY}/main/tools/launcher/language-packs.json"
-    )
+    crate::source::Source::parse(crate::source::GITHUB_FIXTURE).unwrap().catalogue
 }
 
 impl Store {
     fn open(root: &Path, engine: &str) -> Result<Self> {
         let dir = directory(root, "modern-ui/language-packs")?;
         let bundled = catalogue(BUNDLED)?;
-        let catalogue = regular(&dir.join("catalogue.json"), 1 << 20)
+        let catalogue = regular(&dir.join(CATALOGUE_CACHE), 1 << 20)
             .and_then(|b| catalogue(&b))
             .ok()
             .filter(|c| c.revision > bundled.revision)
@@ -101,11 +102,16 @@ impl Store {
             edition: String::new(),
             uap: String::new(),
             hotfix: String::new(),
+            reported_hotfix: None,
             legacy_marker: false,
             legacy: false,
             catalogue,
             checked: None,
             language_override: std::env::var_os(LANGUAGE).map(|s| s.to_string_lossy().into_owned()),
+            #[cfg(test)]
+            catalogue_url: Some(catalogue_url()),
+            #[cfg(not(test))]
+            catalogue_url: None,
             fetch: Box::new(|url, limit, timeout, cancelled| {
                 read_remote(url, limit, timeout, cancelled)
             }),
@@ -120,10 +126,17 @@ impl Store {
             }
             s.edition = lang.into();
             s.uap = "2.0.2".into();
-            if marker("hotfix/ready", &format!("1.2.0-{lang}-1\n"))
-                && base.join("hotfix/Arcanum8.dat").exists()
+            if base.join("hotfix/Arcanum8.dat").exists()
                 && base.join("hotfix/Arcanum.PATCH8").exists()
             {
+                let suffix = format!("-{lang}-1\n");
+                s.reported_hotfix = regular(&base.join("hotfix/ready"), 64)
+                    .ok()
+                    .and_then(|bytes| String::from_utf8(bytes).ok())
+                    .and_then(|marker| marker.strip_suffix(&suffix).filter(|v| valid_version(v)).map(str::to_owned));
+                // Reporting an older version does not make it compatible.
+            }
+            if s.reported_hotfix.as_deref() == Some("1.2.0") {
                 s.hotfix = "1.2.0".into();
                 s.legacy_marker = lang == "en" && marker("hotfix/spanish/ready", "v3-1.2.0-es-1\n");
                 let old = root.join(LEGACY);
@@ -137,6 +150,7 @@ impl Store {
             if file.eq_ignore_ascii_case("arcanum5.dat") {
                 s.uap.clear();
                 s.hotfix.clear();
+                s.reported_hotfix = None;
                 s.legacy_marker = false;
                 s.legacy = false;
             }
@@ -156,6 +170,13 @@ impl Store {
         self.checked = Some(RefCell::default());
     }
 
+    fn matches_installation(&self, m: &Meta) -> bool {
+        let has = |lang: &str| m.editions.iter().any(|e| e == lang);
+        (has(&self.edition) || (self.edition.is_empty() && has("fr") && has("en")))
+            && (m.uap.is_empty() || m.uap == self.uap)
+            && (m.hotfix.is_empty() || m.hotfix == self.hotfix)
+    }
+
     fn compatible(&self, m: &Meta) -> Result<()> {
         ensure!(
             valid_version(&self.engine)
@@ -165,15 +186,18 @@ impl Store {
             m.minimum,
             m.maximum
         );
-        let has = |lang: &str| m.editions.iter().any(|e| e == lang);
+        let hotfix_mismatch = if !m.hotfix.is_empty() && m.hotfix != self.hotfix {
+            format!(" (installed: {})", self.reported_hotfix.as_deref().unwrap_or("unknown"))
+        } else {
+            String::new()
+        };
         ensure!(
-            (has(&self.edition) || (self.edition.is_empty() && has("fr") && has("en")))
-                && (m.uap.is_empty() || m.uap == self.uap)
-                && (m.hotfix.is_empty() || m.hotfix == self.hotfix),
-            "requires {} · UAP {} · Hotfixes {}",
+            self.matches_installation(m),
+            "requires {} · UAP {} · Hotfixes {}{}",
             m.editions.join("/"),
             m.uap,
-            m.hotfix
+            m.hotfix,
+            hotfix_mismatch
         );
         Ok(())
     }
@@ -196,7 +220,7 @@ impl Store {
 
     fn refresh(&mut self, timeout: u64, cancelled: &dyn Fn() -> bool) -> Result<()> {
         let data = (self.fetch)(
-            &catalogue_url(),
+            self.catalogue_url.as_deref().context("catalogue offline")?,
             1 << 20,
             Duration::from_secs(timeout),
             cancelled,
@@ -206,7 +230,7 @@ impl Store {
             return Ok(());
         }
         ensure!(next.revision > self.catalogue.revision, "stale catalogue");
-        self.write("catalogue.json", &data)?;
+        self.write(CATALOGUE_CACHE, &data)?;
         self.catalogue = next;
         Ok(())
     }
@@ -259,6 +283,10 @@ impl Store {
         self.write("selected", format!("{locale}\n").as_bytes())
     }
 
+    fn legacy_spanish_available(&self) -> bool {
+        self.legacy && self.local("es").is_err()
+    }
+
     // A row advertised as installed does not authorize a download if it
     // disappears before the click arrives.
     fn choose_game_language(
@@ -273,7 +301,14 @@ impl Store {
         ensure!(!cancelled(), "cancelled");
         self.checked = None;
         let mut staged = None;
-        if !matches!(locale, "auto" | "off") {
+        if locale == "auto" {
+            // In the picker, auto is only the existing Spanish installation.
+            // Revalidate the advertised local action against the newly opened store.
+            ensure!(
+                !download && self.legacy_spanish_available(),
+                "existing Spanish installation is unavailable"
+            );
+        } else if locale != "off" {
             ensure!(valid_locale(locale), "invalid locale");
             match self.local(locale) {
                 Ok(pack) => self.compatible(&pack.meta)?,
@@ -320,11 +355,41 @@ impl Store {
         Ok(())
     }
 
+    fn releases<'a>(&'a self, locale: &'a str) -> impl Iterator<Item = &'a Release> {
+        self.catalogue.packs.iter().filter(move |p| p.meta.locale == locale)
+    }
+
+    // The highest compatible release can be downloaded. Otherwise show the
+    // highest release and a reason, without authorizing any download.
+    fn release_choice(&self, locale: &str) -> Option<(&Release, Result<()>)> {
+        let releases = || self.catalogue.packs.iter().filter(|p| p.meta.locale == locale);
+        let release_version = |p: &&Release| version(&p.meta.version);
+        if let Some(release) = releases()
+            .filter(|p| self.compatible(&p.meta).is_ok())
+            .max_by_key(release_version)
+        {
+            return Some((release, Ok(())));
+        }
+        let highest = releases().max_by_key(release_version)?;
+        // When the engine is older than every minimum, show the range with
+        // the lowest minimum that makes sense for the installed edition and
+        // patches. Otherwise retain the highest release's normal reason.
+        let reason = if releases().all(|p| newer(&self.engine, &p.meta.minimum)) {
+            releases()
+                .filter(|p| self.matches_installation(&p.meta))
+                .min_by_key(|p| {
+                    (version(&p.meta.minimum), std::cmp::Reverse(version(&p.meta.version)))
+                })
+                .unwrap_or(highest)
+        } else {
+            highest
+        };
+        Some((highest, self.compatible(&reason.meta)))
+    }
+
+    #[cfg(test)]
     fn release(&self, locale: &str) -> Option<&Release> {
-        self.catalogue
-            .packs
-            .iter()
-            .find(|p| p.meta.locale == locale)
+        self.release_choice(locale).map(|(release, _)| release)
     }
 
     fn stage_download(
@@ -332,8 +397,8 @@ impl Store {
         locale: &str,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<(tempfile::TempDir, Meta)> {
-        let p = self.release(locale).context("not in catalogue")?;
-        self.compatible(&p.meta)?;
+        let (p, requirements) = self.release_choice(locale).context("not in catalogue")?;
+        requirements?;
         let url = format!(
             "https://github.com/{}/releases/download/v{}/{}",
             p.repo, p.meta.version, p.asset
@@ -373,8 +438,13 @@ impl Store {
         let pack = validate(stage.path())?;
         let m = pack.meta;
         self.compatible(&m)?;
-        if let Some(p) = expected.or_else(|| self.release(&m.locale)) {
+        if let Some(p) = expected {
             ensure!(hash == p.sha256 && m == p.meta, "catalogue mismatch");
+        } else if self.releases(&m.locale).next().is_some() {
+            ensure!(
+                self.releases(&m.locale).any(|p| m == p.meta && hash == p.sha256),
+                "catalogue mismatch"
+            );
         }
         Ok((stage, m))
     }
@@ -440,7 +510,7 @@ impl Store {
         fresh.cache();
         let pack = fresh.local("es")?;
         fresh.compatible(&pack.meta)?;
-        let recognised = fresh.release("es").is_some_and(|p| {
+        let recognised = fresh.releases("es").any(|p| {
             let mut expected = p.meta.clone();
             expected.version = pack.meta.version.clone();
             expected == pack.meta
@@ -518,8 +588,8 @@ impl Store {
             && !self.dir.join("fr").exists()
             && !self.dir.join("fr.previous").exists()
             && self
-                .release("fr")
-                .is_some_and(|p| self.compatible(&p.meta).is_ok())
+                .release_choice("fr")
+                .is_some_and(|(_, requirements)| requirements.is_ok())
     }
 
     fn language(&self) -> String {
@@ -549,8 +619,26 @@ impl Store {
     }
 }
 
+/// Code page of the game in this language before its UTF-8 pack. The engine uses
+/// it to show names and notes from older saves.
+fn legacy_encoding(locale: &str) -> Option<&'static str> {
+    match locale {
+        "es" | "fr" | "it" => Some("windows-1252"),
+        "ru" | "uk" => Some("windows-1251"),
+        _ => None,
+    }
+}
+
 pub fn pack_environment(root: &Path, cmd: &mut Command) {
-    if std::env::var_os(LANGUAGE).is_some() {
+    pack_environment_with(root, cmd, |name| std::env::var_os(name));
+}
+
+fn pack_environment_with(
+    root: &Path,
+    cmd: &mut Command,
+    var: impl Fn(&str) -> Option<std::ffi::OsString>,
+) {
+    if var(LANGUAGE).is_some() {
         return;
     }
     let engine = read_manifest(root)
@@ -565,14 +653,29 @@ pub fn pack_environment(root: &Path, cmd: &mut Command) {
         return;
     }
     cmd.env(LANGUAGE, if locale.is_empty() { "off" } else { &locale });
-    if std::env::var_os(ENCODING).is_none() && valid_locale(&locale) {
+    // The two variables are independent: a player who sets UTF-8 explicitly
+    // still needs the code page of older saves.
+    let encoding = var(ENCODING);
+    let utf8 = encoding.as_ref().is_none_or(|value| {
+        value.eq_ignore_ascii_case("utf-8") || value.eq_ignore_ascii_case("utf8")
+    });
+    if utf8 && valid_locale(&locale) {
         if let Ok(pack) = s.local(&locale) {
             if pack
                 .files
                 .keys()
                 .any(|n| n.starts_with("global/") || n.starts_with("module/"))
             {
-                cmd.env(ENCODING, &pack.meta.encoding);
+                if encoding.is_none() {
+                    cmd.env(ENCODING, &pack.meta.encoding);
+                }
+                if let Some(legacy) = legacy_encoding(&locale) {
+                    if pack.meta.encoding == "utf-8"
+                        && var(LEGACY_ENCODING).is_none()
+                    {
+                        cmd.env(LEGACY_ENCODING, legacy);
+                    }
+                }
             }
         }
     }
@@ -587,6 +690,7 @@ impl App {
             }
         }
         if let Ok(mut s) = Store::open(&self.root, &engine) {
+            s.catalogue_url = self.source.get().map(|source| source.catalogue.clone());
             s.cache();
             if !self.stopped()
                 && !self.phase().preparation_failed()
@@ -654,7 +758,7 @@ impl App {
         } else {
             &choice
         };
-        if s.release(locale).is_none() || game_running(&self.root) {
+        if s.releases(locale).next().is_none() || game_running(&self.root) {
             return;
         }
         let Ok(current) = s.local(locale) else {
@@ -670,9 +774,9 @@ impl App {
                     s.catalogue.revision
                 ));
             }
-            if let Some(next) = s.release(locale).filter(|p| {
-                newer(&current.meta.version, &p.meta.version)
-                    && s.compatible(&p.meta).is_ok()
+            if let Some((next, _)) = s.release_choice(locale).filter(|(p, requirements)| {
+                requirements.is_ok()
+                    && newer(&current.meta.version, &p.meta.version)
                     && s.choice() == choice
                     && !game_running(&self.root)
             }) {

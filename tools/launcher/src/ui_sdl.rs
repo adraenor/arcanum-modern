@@ -1,10 +1,13 @@
 use super::*;
-use crate::{platform::software, process_log::ProcessLog, text::pack_labels};
+use crate::{process_log::ProcessLog, text::pack_labels};
+#[cfg(unix)]
+use std::os::unix::fs::OpenOptionsExt;
+#[cfg(target_os = "linux")]
+use std::os::unix::process::ExitStatusExt;
 use anyhow::ensure;
 use std::{
     env, fs,
     io::{self, BufRead, BufReader, Read, Write},
-    os::unix::{fs::OpenOptionsExt, process::ExitStatusExt},
     path::Path,
     process::{Child, Command, ExitStatus, Stdio},
     time::Duration,
@@ -31,7 +34,11 @@ fn renderer_labels(language: &str) -> String {
     if matches!(language, "en" | "fr" | "es") {
         return String::new();
     }
-    let labels = pack_labels(language, CHROME_LABELS).map(|label| {
+    encode_labels(pack_labels(language, CHROME_LABELS))
+}
+
+fn encode_labels(labels: [Option<String>; 8]) -> String {
+    let labels = labels.map(|label| {
         label
             .filter(|value| {
                 value.len() <= LABEL_LIMIT
@@ -61,8 +68,11 @@ fn show(app: &Arc<App>, prefs: Preferences, driver: &str, forced: bool) -> Resul
         "start",
         &format!("ui=true video={video:?} renderer={driver:?}"),
     );
-    let mut result = attempt(app, prefs.clone(), driver, forced, &log);
-    if cfg!(target_os = "linux") && !forced && driver.is_empty() {
+    let result = attempt(app, prefs.clone(), driver, forced, &log);
+    #[cfg(target_os = "linux")]
+    let mut result = result;
+    #[cfg(target_os = "linux")]
+    if !forced && driver.is_empty() {
         if let Ok(Some(status)) = &result {
             if matches!(status.signal(), Some(libc::SIGSEGV | libc::SIGABRT)) {
                 log.event(
@@ -108,7 +118,9 @@ impl Controls {
         } else if v.pack.picker_open {
             let options = v.pack.picker_choices.iter().map(|e| {
                 let active = !e.id.is_empty() && e.id == v.pack.picker_selected;
-                format!("{}\t{}{}", e.command(), if active { "* " } else { "" }, e.title)
+                let title = e.title.replace(['\r', '\n', '\t'], " ");
+                let state = e.state.replace(['\r', '\n', '\t'], " ");
+                format!("{}\t{}{}\t{}", e.command(), if active { "* " } else { "" }, title, state)
             }).collect::<Vec<_>>().join("\n");
             (3, v.pack.picker_status.clone(), options)
         } else if self.feedback {
@@ -123,9 +135,26 @@ impl Controls {
             _ => 0,
         };
         // Old renderers ignore the optional header suffix. All original fields stay put.
-        let labels = renderer_labels(lang);
+        let labels = if self.app.source.get().is_some_and(|s| s.repository.starts_with("https://github.com/")) {
+            renderer_labels(lang)
+        } else {
+            let (releases, project) = match lang.as_str() {
+                "fr" => ("Versions précédentes", "Voir le projet"),
+                "es" => ("Versiones anteriores", "Ver el proyecto"),
+                _ => ("Older releases", "Visit project"),
+            };
+            let mut labels = pack_labels(lang, CHROME_LABELS);
+            labels[4] = Some(releases.into());
+            labels[7] = Some(project.into());
+            encode_labels(labels)
+        };
+        let styles = if tab == 0 && notes == v.notes.text {
+            v.notes.styles.as_str()
+        } else {
+            ""
+        };
         format!(
-            "{} {} {} {} {} {tab} {} {} {language}{labels}\n{status}\n{}{}\n{heading}\n{}\n{}\n{}",
+            "{} {} {} {} {} {tab} {} {} {language}{styles}{labels}\n{status}\n{}{}\n{heading}\n{}\n{}\n{}",
             v.percent,
             self.prefs.auto_play,
             !v.busy() && !v.phase.fatal(),
@@ -163,22 +192,28 @@ impl Controls {
             }
             return;
         }
-        if matches!(action, "github" | "releases") {
-            let url = if action == "github" {
-                REPOSITORY_URL
-            } else {
-                RELEASES_URL
-            };
-            let opener = if cfg!(target_os = "macos") {
-                "open"
-            } else {
-                "xdg-open"
-            };
-            thread::spawn(move || {
-                let _ = Command::new(opener).arg(url).status();
-            });
-        }
-        self.action(action);
+        let source = self.app.source.get();
+        let home = "https://arcanum-renaissance.org/";
+        let url = match action {
+            "github" => source.map_or(home, |s| s.repository.as_str()),
+            "releases" => source.map_or(home, |s| s.releases.as_str()),
+            "discord" => DISCORD_URL,
+            _ => return self.action(action),
+        };
+        #[cfg(windows)]
+        crate::platform::open_url(url);
+        #[cfg(unix)]
+        let url = url.to_owned();
+        #[cfg(unix)]
+        let opener = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        #[cfg(unix)]
+        thread::spawn(move || {
+            let _ = Command::new(opener).arg(url).status();
+        });
     }
 }
 
@@ -188,23 +223,45 @@ fn decode_feedback(fields: &str) -> Option<(String, String)> {
     Some((decode(body)?, decode(email)?))
 }
 
+fn publish_state(dir: &Path, name: &str) -> io::Result<()> {
+    let source = dir.join(format!("{name}.new"));
+    let destination = dir.join(name);
+    // SDL opens files without FILE_SHARE_DELETE. Allow a concurrent Windows
+    // read to finish before publishing the next complete state.
+    #[cfg(windows)]
+    for _ in 0..10 {
+        match fs::rename(&source, &destination) {
+            Err(e) if matches!(e.raw_os_error(), Some(5 | 32)) => {
+                thread::sleep(Duration::from_millis(5));
+            }
+            result => return result,
+        }
+    }
+    fs::rename(source, destination)
+}
+
 fn write_state(dir: &Path, text: &str, language: &str, picker: &str) -> io::Result<()> {
     let write = |name: &str, data: &str| {
-        fs::OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .mode(0o600)
-            .open(dir.join(name))?
+        let mut options = fs::OpenOptions::new();
+        #[cfg(unix)]
+        options.mode(0o600);
+        options.create(true).truncate(true).write(true).open(dir.join(name))?
             .write_all(data.as_bytes())
     };
     write("state.txt.privacy", &community_notice(language))?;
     write("state.txt.language.new", picker)?;
-    fs::rename(dir.join("state.txt.language.new"), dir.join("state.txt.language"))?;
+    publish_state(dir, "state.txt.language")?;
     write("state.txt.new", text)?;
-    fs::rename(dir.join("state.txt.new"), dir.join("state.txt"))
+    publish_state(dir, "state.txt")
 }
 
+#[cfg(windows)]
+fn stop(child: &mut Child) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[cfg(unix)]
 fn stop(child: &mut Child) {
     unsafe {
         libc::kill(child.id() as i32, libc::SIGINT);
@@ -237,7 +294,16 @@ fn attempt(
     let mut last = ui.renderer_state();
     let mut last_language = ui.renderer_language();
     write_state(dir, &last, &ui.prefs.language, &last_language)?;
-    let mut command = Command::new(app.root.join(RENDERER));
+    let renderer = app.root.join(RENDERER);
+    // Windows locks running executables. Keep the installed renderer replaceable
+    // while the update worker commits a new package.
+    #[cfg(windows)]
+    let renderer = {
+        let local = dir.join("renaissance-launcher-ui.exe");
+        fs::copy(renderer, &local)?;
+        local
+    };
+    let mut command = Command::new(renderer);
     command
         .current_dir(&app.root)
         .arg(dir.join("state.txt"))
@@ -246,7 +312,9 @@ fn attempt(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     if force {
-        software(&mut command);
+        command.env("SDL_RENDER_DRIVER", "software");
+        #[cfg(target_os = "linux")]
+        crate::platform::software(&mut command);
     } else if !driver.is_empty() {
         command.env("SDL_RENDER_DRIVER", driver);
     } else {
@@ -324,11 +392,30 @@ mod tests {
         assert!(decode_feedback(&format!("{hex}:00:00")).is_none());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn renderer_read_does_not_interrupt_state_updates() -> Result<()> {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("state.txt");
+        write_state(dir.path(), "old", "en", "")?;
+        let reader = fs::OpenOptions::new().read(true).share_mode(1).open(&path)?;
+        let release = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(10));
+            drop(reader);
+        });
+        write_state(dir.path(), "ready", "en", "")?;
+        release.join().unwrap();
+        assert_eq!(fs::read_to_string(path)?, "ready");
+        Ok(())
+    }
+
     #[test]
     fn legacy_renderer_protocol() -> Result<()> {
         let _labels = crate::TEST_LABELS.lock().unwrap();
         let tmp = tempfile::tempdir()?;
         let app = App::new(tmp.path().to_owned(), vec![], true);
+        app.source.set(crate::source::Source::parse(crate::source::GITHUB_FIXTURE)?).unwrap();
         // The SDL reader expects nine fields, then one line per control.
         // These values come from the original launcher preview.
         for (locale, language, status, title, feedback) in [
@@ -369,7 +456,8 @@ mod tests {
                 assert!(ui.tick() == Next::Wait);
                 let state = ui.renderer_state();
                 let lines: Vec<_> = state.splitn(7, '\n').collect();
-                assert_eq!(lines[0], format!("64 false true true 0 {tab} 0 0 {locale}"));
+                assert_eq!(lines[0].contains("|md1:"), tab == 0);
+                assert_eq!(lines[0].split('|').next().unwrap(), format!("64 false true true 0 {tab} 0 0 {locale}"));
                 assert_eq!(lines[1], status);
                 assert!(lines[2].ends_with(crate::BUILD_VERSION));
                 assert_eq!(lines[3], heading);
@@ -411,6 +499,7 @@ mod tests {
             }))?)?;
         }
         let app = App::new(root.to_owned(), vec![], false);
+        app.source.set(crate::source::Source::parse(crate::source::GITHUB_FIXTURE)?).unwrap();
         app.set(|v| v.ready = true);
         let mut ui = Controls::new(&app, Preferences {
             language: "en".into(),
@@ -442,7 +531,7 @@ mod tests {
                 assert_eq!(legacy.split_ascii_whitespace().count(), 9);
                 assert_eq!(legacy.split_ascii_whitespace().nth(5), Some(tab.to_string().as_str()));
                 assert_eq!(labels, expected, "{locale}, page {tab}");
-                assert!(legacy.ends_with(" 0")); // RU/UK do not extend the numeric locale.
+                assert!(legacy.split('|').next().unwrap().ends_with(" 0")); // RU/UK do not extend the numeric locale.
                 assert_eq!(rows[4], ui.view.play_label(locale));
                 if tab == 0 {
                     assert_ne!(prev, state); // Changes to the labels alone reach the normal writer.

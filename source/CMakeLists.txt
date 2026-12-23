@@ -24,8 +24,12 @@ include("../tools/cmake/ffmpeg.cmake")
 # ------------------------------------------------------------------------------
 
 set(ui_images
+    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/character-sheet.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/character-panels.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/confirmation.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/gamepad-wheel.png")
+    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/gamepad-wheel.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/inventory-actions.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/inventory-rack.png")
 set(ui_data "${CMAKE_CURRENT_BINARY_DIR}/modern_ui_images.c")
 add_custom_command(OUTPUT "${ui_data}"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" "${ui_data}" ${ui_images}
@@ -71,6 +75,7 @@ set(SRCS
     "src/game/a_name.h"
     "src/game/ai.c"
     "src/game/modern_combat_ai.c"
+    "src/game/modern_weapons.c"
     "src/game/modern_combat_ai.h"
     "src/game/ai.h"
     "src/game/anim_private.c"
@@ -536,8 +541,19 @@ if(APPLE)
     include(CPack)
 endif()
 
-if(UNIX AND NOT ANDROID)
-    add_executable(renaissance-launcher-ui "../tools/launcher-ui/main.c")
+if((UNIX OR WIN32) AND NOT ANDROID)
+    set(discord_icon "${CMAKE_CURRENT_SOURCE_DIR}/../tools/launcher/assets/discord.png")
+    set(launcher_data "${CMAKE_CURRENT_BINARY_DIR}/launcher_images.c")
+    add_custom_command(OUTPUT "${launcher_data}"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" "${launcher_data}" "${discord_icon}"
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" "${discord_icon}"
+        VERBATIM)
+    add_executable(renaissance-launcher-ui "../tools/launcher-ui/main.c" "${launcher_data}")
     target_include_directories(renaissance-launcher-ui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")
-    target_link_libraries(renaissance-launcher-ui PRIVATE SDL3::SDL3 m)
+    target_link_libraries(renaissance-launcher-ui PRIVATE SDL3::SDL3)
+    if(WIN32)
+        set_target_properties(renaissance-launcher-ui PROPERTIES WIN32_EXECUTABLE TRUE)
+    else()
+        target_link_libraries(renaissance-launcher-ui PRIVATE m)
+    endif()
 endif()

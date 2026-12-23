@@ -54,7 +54,7 @@ Allow up to 4,096 resources at 8 MiB each, 64 MiB total for text and metadata, 2
 
 Write translated text in Unicode NFC (precomposed where possible). The builder checks interface values and the text fields of UTF-8 MES/DLG resources. If it reports a location, normalize only that field to NFC and rebuild. The builder does not rewrite files, normalize English keys or DLG controls, or apply this check to legacy-encoded campaign resources.
 
-Keep resource paths lowercase. Preserve dialogue conditions, result scripts, coordinates, numeric IDs and field counts. The engine reads the original stat and spell identifiers from the installed game. Test your resource encoding independently of the UTF-8 catalogue. An explicit `ARCANUM_GAME_ENCODING` overrides the pack's resource encoding.
+Keep resource paths lowercase. Preserve dialogue conditions, result scripts, coordinates, numeric IDs and field counts. The engine reads the original stat and spell identifiers from the installed game. Test your resource encoding independently of the UTF-8 catalogue. An explicit `ARCANUM_GAME_ENCODING` overrides the pack's resource encoding. For UTF-8 packs in Spanish, French, Italian, Russian and Ukrainian the launcher also sets `ARCANUM_LEGACY_GAME_ENCODING` to the code page used before (`windows-1252` or `windows-1251`), so that names and notes in older saves stay readable. This needs no field in the pack or the catalogue, and a value already set in the environment is kept. The variable takes priority over `LegacyGameEncoding` in `settings.ini`.
 
 ## 4. Build and test
 

@@ -33,6 +33,7 @@ const CATALOGUE_CACHE: &str = "catalogue-2.json";
 const LEGACY: &str = "modern-ui/uap-en/active/hotfix/spanish";
 const LANGUAGE: &str = "ARCANUM_UI_LANGUAGE";
 const ENCODING: &str = "ARCANUM_GAME_ENCODING";
+const LEGACY_ENCODING: &str = "ARCANUM_LEGACY_GAME_ENCODING";
 type Fetch = dyn Fn(&str, u64, Duration, &dyn Fn() -> bool) -> Result<Vec<u8>>;
 
 struct Store {
@@ -618,6 +619,16 @@ impl Store {
     }
 }
 
+/// Code page of the game in this language before its UTF-8 pack. The engine uses
+/// it to show names and notes from older saves.
+fn legacy_encoding(locale: &str) -> Option<&'static str> {
+    match locale {
+        "es" | "fr" | "it" => Some("windows-1252"),
+        "ru" | "uk" => Some("windows-1251"),
+        _ => None,
+    }
+}
+
 pub fn pack_environment(root: &Path, cmd: &mut Command) {
     if std::env::var_os(LANGUAGE).is_some() {
         return;
@@ -642,6 +653,13 @@ pub fn pack_environment(root: &Path, cmd: &mut Command) {
                 .any(|n| n.starts_with("global/") || n.starts_with("module/"))
             {
                 cmd.env(ENCODING, &pack.meta.encoding);
+                if let Some(legacy) = legacy_encoding(&locale) {
+                    if pack.meta.encoding == "utf-8"
+                        && std::env::var_os(LEGACY_ENCODING).is_none()
+                    {
+                        cmd.env(LEGACY_ENCODING, legacy);
+                    }
+                }
             }
         }
     }

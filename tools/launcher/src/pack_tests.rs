@@ -667,6 +667,42 @@ fn environment(root: &Path) -> HashMap<String, String> {
 }
 
 #[test]
+fn utf8_packs_name_the_encoding_of_older_saves() -> Result<()> {
+    let (root, mut s) = fixture("en", false);
+    let sample = custom(&s);
+    s.catalogue.packs.clear(); // Synthetic packs do not match published ones.
+    let files = [("global/mes/demo.mes", "{1}{Demo}")];
+    for (locale, encoding, expected) in [
+        ("es", "utf-8", Some("windows-1252")),
+        ("fr", "utf-8", Some("windows-1252")),
+        ("it", "utf-8", Some("windows-1252")),
+        ("ru", "utf-8", Some("windows-1251")),
+        ("uk", "utf-8", Some("windows-1251")),
+        ("zz", "utf-8", None),
+        ("es", "windows-1252", None),
+        ("ru", "windows-1251", None),
+    ] {
+        let mut meta = sample.clone();
+        meta.locale = locale.into();
+        meta.encoding = encoding.into();
+        s.install(&archive(&meta, &files), None)?;
+        s.select(locale)?;
+        let env = environment(root.path());
+        assert_eq!(env[LANGUAGE], locale);
+        assert_eq!(env[ENCODING], encoding);
+        assert_eq!(env.get(LEGACY_ENCODING).map(String::as_str), expected, "{locale} {encoding}");
+    }
+    // A pack without game text does not decide any encoding.
+    let mut meta = sample.clone();
+    meta.locale = "ru".into();
+    meta.encoding = "utf-8".into();
+    s.install(&archive(&meta, &[("interface.tsv", "Play\tStart")]), None)?;
+    s.select("ru")?;
+    assert!(!environment(root.path()).contains_key(LEGACY_ENCODING));
+    Ok(())
+}
+
+#[test]
 fn french_offer_respects_system_edition_and_choice() -> Result<()> {
     let (_root, mut s) = fixture("en", false);
     s.engine = "2.6.1".into();

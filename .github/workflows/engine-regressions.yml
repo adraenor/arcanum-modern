@@ -114,6 +114,9 @@ jobs:
       - name: Check compact tactical log caption
         if: ${{ !cancelled() }}
         run: python3 tests/test_tactical_log_label.py
+      - name: Check that the tactical move preview quotes the whole route
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_tactical_move_preview.py
       - name: Check UTF-8 gamebook text
         if: ${{ !cancelled() }}
         run: |

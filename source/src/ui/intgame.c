@@ -9214,7 +9214,7 @@ bool modern_combat_preview_at(ModernCombatPreview* p,int x,int y,int64_t target)
     }
     if (needs_path) {
         AnimPath path;
-        p->reachable = anim_preview_path(p->actor, p->location, adjacent, &path);
+        p->reachable = anim_preview_full_path(p->actor, p->location, adjacent, &path);
         if (p->reachable) {
             p->path[p->count++] = from;
             int64_t loc = from;

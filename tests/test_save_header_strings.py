@@ -121,7 +121,7 @@ static void check_raw(GameSaveInfo* s, const char* name)
 {
     static const char* const settings[] = {"utf-8", "windows-1250", "windows-1251", "windows-1252"};
     char expected[24] = "", copy[24];
-    strncpy(expected, name, 23);
+    memcpy(expected, name, strnlen(name, 23));
     for (size_t i = 0; i < sizeof(settings) / sizeof(settings[0]); i++) {
         setenv("ARCANUM_GAME_ENCODING", settings[i], 1);
         assert(read_header(s, text(name), text(name), text(name)));
@@ -217,7 +217,7 @@ int main(void)
         for (size_t count = 23 - strlen(characters[i]); count <= 23; count++) check_shown(count, characters[i]);
     game_encoding = GAME_TEXT_UTF8;
     char full[24] = "";
-    strncpy(full, "Александрова", 23);
+    memcpy(full, "Александрова", 23);
     assert(!strcmp(save_header_text(full, sizeof(full)), "Александров"));
     /* Shorter text was not cut here; what it ends with is left to the font. */
     assert(!strcmp(save_header_text("Jos\xE9", 24), "Jos\xE9"));

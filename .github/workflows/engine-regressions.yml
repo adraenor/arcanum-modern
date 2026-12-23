@@ -23,6 +23,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /source/src/
+            /shared/world_updates_format.h
             /source/first_party/tig/src/database.c
             /source/first_party/tig/include/tig/database.h
             /source/first_party/tig/src/compat.c
@@ -52,6 +53,9 @@ jobs:
           python3 tests/test_follower_limit.py
           python3 tests/test_ce_combat_parity.py
           python3 tests/test_combat_resources.py
+      - name: Check that unbuilt houses are repaired and installed houses keep their state
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_house_install_repair.py
       - name: Check Expert turn-based and real-time planning
         run: python3 tests/test_expert_ai.py
       - name: Check controller steering, keyboard handoff and HUD visibility

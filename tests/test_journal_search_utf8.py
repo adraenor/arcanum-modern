@@ -145,7 +145,7 @@ static int obj_field_int32_get(int64_t obj,int field) {(void)obj;(void)field;ret
 static void object_examine(int64_t obj,int pc,char* text) {(void)obj;(void)pc;SDL_strlcpy(text,inventory_name,2048);}
 static const char* game_text(const char* raw)
 {
-    static char utf8[4096];from_game(raw,utf8,sizeof(utf8));return utf8;
+    static char utf8[GAME_TEXT_PRESENTATION_CAPACITY];from_game(raw,utf8,sizeof(utf8));return utf8;
 }
 '''
 for name in ('inventory_match', 'inventory_query_edit'):
@@ -195,6 +195,14 @@ static void legacy(GameTextEncoding source_encoding,const char* text,const char*
     expect(found(0,raw,query),"legacy encoding",text,query);
     expect(inventory_found(raw,query),"inventory legacy encoding",text,query);
 }
+/* One legacy byte can need three in UTF-8: the end of a full name stays searchable. */
+static void legacy_long_name(GameTextEncoding source_encoding,char wide)
+{
+    char raw[2048];
+    memset(raw,wide,sizeof(raw));memcpy(raw+sizeof(raw)-4,"KEY",4);
+    game_encoding=source_encoding;
+    expect(inventory_found(raw,"key"),"inventory long legacy name","2044 wide characters + KEY","key");
+}
 int main(void)
 {
     game_encoding=GAME_TEXT_UTF8;
@@ -243,6 +251,9 @@ int main(void)
     legacy(GAME_TEXT_CP1252,"El niño soñó",''' + quoted(nfd('NIÑO SOÑÓ')) + r''');
     legacy(GAME_TEXT_CP1251,"Ёлка, їжак",''' + quoted(nfd('ЇЖАК')) + r''');
     legacy(GAME_TEXT_CP1250,"Łódź",''' + quoted(nfd('ŁÓDŹ')) + r''');
+    legacy_long_name(GAME_TEXT_CP1252,'\x80');
+    legacy_long_name(GAME_TEXT_CP1251,'\xB9');
+    legacy_long_name(GAME_TEXT_CP1250,'\x80');
     free(lines);
     if(failures) {fprintf(stderr,"%d failure(s)\n",failures);return 1;}
     printf("PASS: Modern text search, %zu cases in journal entries, companions and inventory, %zu canonical pairs, legacy encodings\n",

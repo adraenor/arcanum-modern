@@ -5,6 +5,8 @@ import subprocess,os,tempfile,shlex
 from ui_utf8_fixture import SDL_UTF8_STUBS, append_utf8_source
 root=Path(__file__).resolve().parents[1]/'source/src/ui'
 s=(root/'modern_panels.inc').read_text();ui=(root/'modern_ui.c').read_text()
+capacity=next(line for line in (root.parent/'game/text_encoding_selection.h').read_text().splitlines()
+              if line.startswith('#define GAME_TEXT_PRESENTATION_CAPACITY '))+'\n'
 def fn(text,name):
  a=text.rfind('\n',0,text.index(name+'('))+1;b=text.index('\n}',a)+2;return text[a:b]
 code=r'''
@@ -45,7 +47,7 @@ static const char* names[]={"","Épée forgée","Armure","Potion","Parchemin","C
 static void object_examine(int64_t o,int64_t pc,char* b){(void)pc;strcpy(b,names[o]);}
 static const char* game_text(const char* s){return s;}
 static void SDL_strlcat(char* d,const char* s,size_t n){strncat(d,s,n-strlen(d)-1);}
-''' + SDL_UTF8_STUBS + append_utf8_source(root) + fn(ui,'fold_search') + fn(s,'inventory_match') \
+''' + capacity + SDL_UTF8_STUBS + append_utf8_source(root) + fn(ui,'fold_search') + fn(s,'inventory_match') \
     + fn(s,'inventory_query_edit') + r'''
 int main(void){
  char folded[80];

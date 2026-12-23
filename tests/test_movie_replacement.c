@@ -18,15 +18,18 @@ static bool test_sound(SDL_AudioStream* stream, const void* data, int length);
 static bool test_extract(const char* path, char* physical);
 static SDL_Window* test_focus(void);
 static void test_detach(SDL_Thread* thread);
+static void test_poll(void);
 
 #define avformat_open_input test_open
 #define avformat_close_input test_close
 #define SDL_GetPathInfo test_path_info
 #define SDL_DetachThread test_detach
+#define SDL_UpdateJoysticks test_poll
 #define SDL_GetNumberProperty test_texture_limit
 #include "../source/src/ui/modern_movie_file.c"
 #undef SDL_GetPathInfo
 #undef SDL_DetachThread
+#undef SDL_UpdateJoysticks
 #undef SDL_GetNumberProperty
 #define SDL_SetRenderLogicalPresentation test_picture
 #define SDL_PutAudioStreamData test_sound
@@ -69,13 +72,30 @@ static int track;
 static void (*observe_input)(void*, const SDL_Event*);
 static void* observe_context;
 static SDL_Joystick* pad;
-static SDL_AtomicInt press_while_opening;
+static SDL_AtomicInt press_while_opening, polls;
 static bool hold_button;
 static int shown_width, shown_height, pictures, sounds, extractions, gsound_locks, silences;
+
+static void test_poll(void)
+{
+    SDL_UpdateJoysticks();
+    SDL_AddAtomicInt(&polls, 1);
+}
 
 static void press(bool down)
 {
     assert(SDL_SetJoystickVirtualButton(pad, SDL_GAMEPAD_BUTTON_SOUTH, down));
+}
+
+/* Lasts until the waiting game has looked at the controller, however slow the
+ * machine is. The second look surely began after the change. */
+static void press_until_polled(bool down)
+{
+    press(down);
+    int seen = SDL_GetAtomicInt(&polls);
+    for (int i = 0; i < 100 && SDL_GetAtomicInt(&polls) < seen + 2; i++) {
+        SDL_Delay(5);
+    }
 }
 
 static int test_open(AVFormatContext** format, const char* path, const AVInputFormat* input, AVDictionary** options)
@@ -84,11 +104,9 @@ static int test_open(AVFormatContext** format, const char* path, const AVInputFo
         assert(SDL_GetCurrentThreadID() != main_thread);
         SDL_AddAtomicInt(&replacement_opens, 1);
         if (SDL_GetAtomicInt(&press_while_opening)) {
-            press(true);
-            SDL_Delay(50);
+            press_until_polled(true);
             if (!hold_button) {
-                press(false);
-                SDL_Delay(50);
+                press_until_polled(false);
             }
         }
         if (SDL_GetAtomicInt(&hang_open)) {

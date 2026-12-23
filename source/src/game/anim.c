@@ -5322,6 +5322,33 @@ bool anim_preview_path(int64_t obj, int64_t to, bool adjacent, AnimPath* path)
         path, adjacent ? PATH_FLAG_0x0001 : 0, ANIM_PATH_PREVIEW);
 }
 
+/* The whole route a move will take. Movement re-plans every eight steps, so
+ * the preview chains eight-step segments the same way instead of stopping at
+ * the first one, which made far tiles look cheap. */
+bool anim_preview_full_path(int64_t obj, int64_t to, bool adjacent, AnimPath* path)
+{
+    if (!anim_preview_path(obj, to, adjacent, path)) return false;
+    int capacity = (int)sizeof(path->rotations);
+    int64_t loc = obj_field_int64_get(obj, OBJ_F_LOCATION);
+    for (int i = 0; i < path->max; i++) {
+        if (!location_in_dir(loc, path->rotations[i], &loc)) return false;
+    }
+    while (adjacent ? location_dist(loc, to) > 1 : loc != to) {
+        AnimPath segment;
+        memset(&segment, 0, sizeof(segment));
+        segment.field_CC = sizeof(segment.rotations);
+        if (!anim_find_path(obj, loc, to, &segment, adjacent ? PATH_FLAG_0x0001 : 0, ANIM_PATH_PREVIEW_CENTERED)
+            || segment.max <= 0 || path->max + segment.max > capacity) {
+            return false;
+        }
+        for (int i = 0; i < segment.max; i++) {
+            if (!location_in_dir(loc, segment.rotations[i], &loc)) return false;
+            path->rotations[path->max++] = segment.rotations[i];
+        }
+    }
+    return true;
+}
+
 /* Preview the remaining route from a tile center. The caller already accounted
  * for the current stride, even when the actor has entered its target tile. */
 bool anim_preview_from_tile(int64_t obj, int64_t from, int64_t to, AnimPath* path)

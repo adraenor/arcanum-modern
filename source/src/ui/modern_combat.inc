@@ -351,6 +351,8 @@ static void draw_tactical_preview(void)
     int remaining=combat_action_points_get()-p->cost;
     char budget[120];snprintf(budget,sizeof(budget),"  ·  %s %s%d %s",tr("Restants","Remaining"),p->count>1?"~":"",remaining>0?remaining:0,tactical_text(TC_AP));
     SDL_strlcat(line,budget,sizeof(line));
+    /* Without a route there is no cost to quote: show the reason alone. */
+    if(!p->reachable)SDL_strlcpy(line,action,sizeof(line));
     char detail[512]="";
     if(!p->in_range)SDL_strlcat(detail,tactical_text(TC_RANGE),sizeof(detail));
     else if(!p->reachable)SDL_strlcat(detail,tactical_text(TC_BLOCKED),sizeof(detail));

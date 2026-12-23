@@ -1886,7 +1886,10 @@ bool sub_54B5D0(TigMessage* msg)
             if (dword_64C674 != -1) {
                 mes_file_entry.num = dword_64C674;
                 ui_message.type = UI_MSG_TYPE_FEEDBACK;
-                if (mes_search(intgame_mes_file, &mes_file_entry)) {
+                if (mes_file_entry.num == 1005) {
+                    ui_message.str = modern_ui_character_sheet_title();
+                    intgame_message_window_display_msg(&ui_message);
+                } else if (mes_search(intgame_mes_file, &mes_file_entry)) {
                     ui_message.str = mes_file_entry.str;
                     intgame_message_window_display_msg(&ui_message);
                 }
@@ -2273,7 +2276,7 @@ bool sub_54B5D0(TigMessage* msg)
             }
 
             if (msg->data.button.button_handle == intgame_primary_buttons[INTGAME_PRIMARY_BUTTON_CHAR].button_handle) {
-                dword_64C674 = 1005; // "Character Editor"
+                dword_64C674 = 1005; // "Character sheet"
                 return true;
             }
 
@@ -9072,6 +9075,7 @@ void modern_quantity_action(int value,bool accept)
 
 const char* modern_intgame_text(int number)
 {
+    if (number == 1005) return modern_ui_character_sheet_title();
     MesFileEntry entry={.num=number};mes_get_msg(intgame_mes_file,&entry);return entry.str;
 }
 

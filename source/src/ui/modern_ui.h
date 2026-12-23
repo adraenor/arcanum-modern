@@ -123,6 +123,7 @@ int modern_logbook_entry(int index, char* text, size_t capacity);
 const char* modern_logbook_state_label(int state);
 const char* modern_logbook_tab_label(int tab);
 const char* modern_ui_translate(const char* fr,const char* en);
+char* modern_ui_character_sheet_title(void);
 /* Warning after a load restored default progression rules, in the game's encoding. */
 const char* modern_ui_progression_recovered_notice(char* buffer,size_t capacity);
 bool modern_ui_item_description(int64_t object,char* result,size_t capacity);
@@ -190,7 +191,7 @@ int modern_charedit_scheme_id(int index);
 bool modern_charedit_scheme_editable(void);
 void modern_charedit_scheme_select(int index);
 typedef struct ModernInventory {
-    int mode, scroll, rows;
+    int mode, scroll, rows, scroll_limit;
     int64_t pc, target, owner;
     bool paperdoll, target_paperdoll, drop, use, gamble, transfer_all, merchant, sellable;
     int drop_x, drop_y, use_x, use_y, gamble_x, gamble_y;

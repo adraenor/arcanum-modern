@@ -40,7 +40,7 @@ typedef struct { int cap, rate; } ProgressionRules;
 static ProgressionRules rules;
 #define modern_progression_rules(defaults) rules
 #define modern_progression_set_rules(value,defaults) (rules=(value))
-static int text_scale, button_scale, game_encoding, inventory_compare_scroll, inventory_filter;
+static int text_scale, button_scale, game_encoding, inventory_compare_scroll, inventory_filter, stock_first;
 static bool follow_camera, skip_map_generation, settings_loaded;
 static bool inventory_searching, inventory_compare=true, memos_visible=true;
 static bool journal, dirty, journal_favorites, journal_favorites_default;
@@ -78,8 +78,10 @@ int main(int argc, char** argv) {
     if (!strcmp(action,"compare")) {
         assert(text_scale==125 && button_scale==150 && follow_camera && skip_map_generation);
         assert(rules.cap==100 && rules.rate==75 && game_encoding);
+        stock_first=3;
         inventory_compare_scroll=4;
-        assert(inventory_action(2406));
+        assert(inventory_action(2406) && stock_first==3);
+        assert(inventory_action(2402) && stock_first==0);
         assert(inventory_compare!=atoi(argv[1]) && inventory_compare_scroll==0);
     } else if (!strcmp(action,"notes")) {
         assert(map_action(2191));

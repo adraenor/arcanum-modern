@@ -27,7 +27,9 @@ set(ui_images
     "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/character-sheet.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/character-panels.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/confirmation.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/gamepad-wheel.png")
+    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/gamepad-wheel.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/inventory-actions.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/inventory-rack.png")
 set(ui_data "${CMAKE_CURRENT_BINARY_DIR}/modern_ui_images.c")
 add_custom_command(OUTPUT "${ui_data}"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" "${ui_data}" ${ui_images}

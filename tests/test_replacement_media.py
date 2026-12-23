@@ -139,6 +139,7 @@ static bool pad_action_available(int action){(void)action;return option_availabl
 static int pad_screen(void){return 0;}
 static void modern_pad_log(const char* action,int a,int b){(void)action;(void)a;(void)b;}
 static int native_panel(void){return 0;}
+static bool inventory_stock_step(int* slot,int dy){(void)slot;(void)dy;assert(false);return false;}
 static bool native_menu(void){return menu_active;}
 static int modern_pad_focus(SDL_FRect* r,int count,int index,int x,int y)
 {(void)r;(void)count;(void)index;(void)x;(void)y;return 1;}

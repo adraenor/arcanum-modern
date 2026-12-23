@@ -15,7 +15,7 @@ with tempfile.TemporaryDirectory(prefix='arcanum-export-') as directory:
     subprocess.run([sys.executable, root/'tools/language-packs/pack.py', '--export', output], check=True)
     keys = {line.split('\t', 1)[0] for line in output.read_text(encoding='utf-8').splitlines()}
 
-for key in ('Follow the plotted route', 'S', 'W',
+for key in ('Follow the plotted route', 'S', 'W', 'Character sheet', 'Equipment',
             'Show / hide HUD', 'End turn', 'Move up', 'Move down', 'Move left', 'Move right',
             'Combat log', 'After approach', 'Maintained spells',
             'Maximum health', 'Critical failure severity', 'unknown attribute',

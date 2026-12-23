@@ -43,6 +43,7 @@
 #include "ui/iso.h"
 #include "game/dialog.h"
 #include "game/description.h"
+#include "game/descriptions.h"
 #include "game/hrp.h"
 #include "ui/charedit_ui.h"
 #include "ui/inven_ui.h"
@@ -408,6 +409,14 @@ const char* modern_ui_translate(const char* fr, const char* en)
 #include "modern_floating_text.inc"
 #include "modern_classic_text.inc"
 #include "modern_player_text.inc"
+
+/* Both the classic message line and the intgame accessor expect game encoding. */
+char* modern_ui_character_sheet_title(void)
+{
+    static char title[128];
+    to_encoding(floating_text_encoding(), modern_ui_translate("Fiche de personnage", "Character sheet"), title, sizeof(title));
+    return title;
+}
 
 /* The engine's message line carries text in the game's encoding; Modern
  * decodes it again for the HUD. Classic shows it too, so like floating text
@@ -1524,7 +1533,7 @@ static void draw_experience_gauge(int64_t actor,SDL_FRect rect)
 static int menu_paragraph(const char* text,SDL_FRect rect,int offset,SDL_Color color);
 static int menu_paragraph_aligned(const char* text,SDL_FRect rect,int offset,SDL_Color color,bool align_center);
 static int text_paragraph(int font,float line_height,const char* text,SDL_FRect rect,int offset,SDL_Color color,bool align_center);
-static void draw_portrait(int number,SDL_FRect rect);
+static bool draw_portrait(int number,SDL_FRect rect);
 static bool hud_region(float x,float y);
 static SDL_FRect bottom_bar_rect(float x,float y,float w,float h);
 static SDL_FRect bottom_bar_message_rect(void);
@@ -1991,7 +2000,7 @@ static HdPortrait* hd_portrait(int number)
     return oldest;
 }
 
-static void draw_portrait(int number,SDL_FRect rect)
+static bool draw_portrait(int number,SDL_FRect rect)
 {
     HdPortrait* hd = modern_media_enabled() ? hd_portrait(number) : NULL;
     if ((!hd || !hd->texture) && number!=portrait_number) {
@@ -2012,6 +2021,7 @@ static void draw_portrait(int number,SDL_FRect rect)
     rect.x+=5;rect.y+=5;rect.w-=10;rect.h-=10;
     if (hd && hd->texture) fitted_texture(hd->texture, hd->width, hd->height, rect);
     else fitted_texture(portrait_texture, portrait_width, portrait_height, rect);
+    return (hd && hd->texture) || portrait_texture;
 }
 
 /* Wrap at Unicode character boundaries, preserving text and explicit newlines.
@@ -3853,6 +3863,8 @@ static bool modern_ui_start(void)
     }
     bottom_bar_load();
     sheet_art_load();
+    inventory_rack=panel_texture_load("modern-ui/inventory-rack.png",1254,1254,
+        modern_inventory_rack_png,modern_inventory_rack_png_size);
     pad_wheel_load();
     confirmation_load();
     SDL_Surface* play_panel=SDL_LoadPNG("modern-ui/play-panel.png");
@@ -3861,12 +3873,8 @@ static bool modern_ui_start(void)
         SDL_DestroySurface(play_panel);
         if(play_panel_texture)SDL_SetTextureScaleMode(play_panel_texture,SDL_SCALEMODE_LINEAR);
     }
-    SDL_Surface* inventory_actions=SDL_LoadPNG("modern-ui/inventory-actions.png");
-    if(inventory_actions) {
-        inventory_actions_texture=SDL_CreateTextureFromSurface(renderer,inventory_actions);
-        SDL_DestroySurface(inventory_actions);
-        if(inventory_actions_texture)SDL_SetTextureScaleMode(inventory_actions_texture,SDL_SCALEMODE_LINEAR);
-    }
+    inventory_actions_texture=panel_texture_load("modern-ui/inventory-actions.png",0,0,
+        modern_inventory_actions_png,modern_inventory_actions_png_size);
     SDL_Surface* controls=SDL_LoadPNG("modern-ui/control-icons.png");
     if(controls) {
         control_icons_texture=SDL_CreateTextureFromSurface(renderer,controls);
@@ -4355,6 +4363,7 @@ void modern_ui_exit(void)
     SDL_DestroyTexture(hud_atlas);hud_atlas=NULL;drawing_hud=false;
     SDL_DestroyTexture(play_panel_texture);play_panel_texture=NULL;drawing_play_panel=false;
     sheet_art_release();
+    SDL_DestroyTexture(inventory_rack);inventory_rack=NULL;
     SDL_DestroyTexture(skill_icons_texture);skill_icons_texture=NULL;
     SDL_DestroyTexture(control_icons_texture);control_icons_texture=NULL;
     SDL_DestroyTexture(map_texture);map_texture=NULL;

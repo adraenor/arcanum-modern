@@ -350,13 +350,15 @@ static void pad_move_focus(int dx,int dy)
     }
     int next=-1;
     if(desired>=0)for(int i=0;i<pad_focus_count;i++)if(pad_focus_nodes[i].action==desired)next=i;
-    pad_focus_index=next>=0?next:modern_pad_focus(rects,pad_focus_count,pad_focus_index,dx,dy);
+    bool scrolled=panel==2 && !dx && dy && before>=0 && action==-1 && pad_focus_nodes[before].y==-1
+        && inventory_stock_step(&pad_focus_nodes[before].x,dy);
+    if(!scrolled)pad_focus_index=next>=0?next:modern_pad_focus(rects,pad_focus_count,pad_focus_index,dx,dy);
     pad_cursor_mode=false;
     if(pad_focus_index>=0) {
         PadFocus* n=&pad_focus_nodes[pad_focus_index];
         mouse_x=n->rect.x+n->rect.w/2;mouse_y=n->rect.y+n->rect.h/2;
         if(n->action<0)panel_mouse_queue(2,n->x,n->y,TIG_MESSAGE_MOUSE_MOVE);
-        if(pad_focus_index!=before) {
+        if(scrolled || pad_focus_index!=before) {
             menu_hover_sound(n->action);
             if(!native_menu() || n->action<500 || n->action>=600)modern_pad_menu_pulse(&gamepad);
             if(pad_sheet() && n->action>=690 && n->action<700)sheet_select_detail(0,n->action-690);
@@ -888,7 +890,7 @@ static void pad_ui_tick(void)
                     modern_pad_log("sheet-section",section,desired);break;
                 }
             } else if(native_panel()==2) {
-                if(!pad_inventory_switch_member(next))modern_inventory_scroll(next?1:-1);
+                if(!pad_inventory_switch_member(next))inventory_scroll(next?1:-1);
             }
             else handle_ui_event(&page);
         }

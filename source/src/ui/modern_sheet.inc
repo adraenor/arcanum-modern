@@ -4,17 +4,16 @@ static int sheet_scheme_page;
 static int64_t sheet_scheme_object;
 
 /* The HD sheet includes the resting button faces. The other three panes
- * replace just the skill panel. Use game ART if the textures cannot load. */
+ * replace just the skill panel. The engine includes the stock textures. */
 static SDL_Texture *sheet_texture,*sheet_panels,*sheet_lens;
+static SDL_FRect panel_lens;
 
-static SDL_Texture* sheet_texture_load(const char* path,int width,int height,
+static SDL_Texture* panel_texture_load(const char* path,int width,int height,
     const unsigned char* png,size_t size)
 {
     SDL_Surface* image=modern_ui_image(path,width,height,png,size);
     if(!image)return NULL;
-    SDL_Texture* texture=NULL;
-    if(image->w==width && image->h==height)
-        texture=SDL_CreateTextureFromSurface(renderer,image);
+    SDL_Texture* texture=SDL_CreateTextureFromSurface(renderer,image);
     SDL_DestroySurface(image);
     if(texture)SDL_SetTextureScaleMode(texture,SDL_SCALEMODE_LINEAR);
     return texture;
@@ -29,9 +28,9 @@ static void sheet_art_release(void)
 
 static void sheet_art_load(void)
 {
-    sheet_texture=sheet_texture_load("modern-ui/character-sheet.png",1774,887,
+    sheet_texture=panel_texture_load("modern-ui/character-sheet.png",1774,887,
         modern_character_sheet_png,modern_character_sheet_png_size);
-    sheet_panels=sheet_texture_load("modern-ui/character-panels.png",1847,851,
+    sheet_panels=panel_texture_load("modern-ui/character-panels.png",1847,851,
         modern_character_panels_png,modern_character_panels_png_size);
     if(!sheet_texture || !sheet_panels)sheet_art_release();
 }
@@ -199,6 +198,9 @@ static void sheet_icon(SDL_FRect r,int action,int number,const char* label,bool 
  * inspected character's surroundings before the HUD is composited. */
 static bool sheet_draw_lens(int64_t obj,SDL_FRect board)
 {
+    /* Both in-game panels use this lens. Include the brass rim even when
+     * the live view is unavailable and the actor sprite is drawn instead. */
+    panel_lens=sheet_centered(board,56,53,96,96);
     enum { diameter=178 };
     TigRect actor;
     object_get_rect(obj,0,&actor);
@@ -234,7 +236,7 @@ static bool sheet_draw_lens(int64_t obj,SDL_FRect board)
         SDL_UnlockTexture(sheet_lens);
     }
     tig_video_buffer_unlock(world);
-    SDL_FRect glass=sheet_rect(board,12,9,88,88);
+    SDL_FRect glass=sheet_centered(board,56,53,88,88);
     return ready && SDL_RenderTexture(renderer,sheet_lens,NULL,&glass);
 }
 

@@ -16,8 +16,8 @@ struct MovieFile {
     SDL_Condition* signal;
     bool finished;
     bool usable;
+    const char* problem; // Why an existing file was refused.
     SDL_AtomicInt abandoned;
-    Uint64 deadline;
 
     AVFormatContext* format;
     // At most one sound and one picture packet, read during the check.
@@ -31,13 +31,12 @@ struct MovieFile {
 static SDL_AtomicInt movie_file_busy;
 static MovieFile* movie_file_prepared;
 
-// An abandoned worker may outlive SDL_Quit, so it must not reach the SDL clock
-// or log: check `abandoned` first, and log only when not interrupted.
+// An abandoned worker may outlive SDL_Quit, so the SDL clock and log belong to
+// the main thread alone.
 static int movie_file_interrupted(void* context)
 {
     MovieFile* file = context;
-    return SDL_GetAtomicInt(&file->abandoned)
-        || (file->deadline != 0 && SDL_GetTicksNS() >= file->deadline);
+    return SDL_GetAtomicInt(&file->abandoned);
 }
 
 void movie_file_close(MovieFile* file)
@@ -162,25 +161,21 @@ static bool movie_file_check(MovieFile* file)
         return false;
     }
 
-    const char* problem = movie_file_header(file);
-    if (problem == NULL && !movie_file_first_picture(file)) {
-        problem = "first picture";
+    file->problem = movie_file_header(file);
+    if (file->problem == NULL && !movie_file_first_picture(file)) {
+        file->problem = "first picture";
     }
-    if (movie_file_interrupted(file)) {
-        return false;
-    }
-    if (problem != NULL) {
-        SDL_Log("Replacement movie skipped: %s: %s", file->path, problem);
-        return false;
-    }
-    SDL_Log("Replacement movie: %s", file->path);
-    return true;
+    return file->problem == NULL;
 }
 
 static int SDLCALL movie_file_worker(void* context)
 {
     MovieFile* file = context;
     bool usable = movie_file_check(file);
+    if (!usable) {
+        // Closing may block too, so do not leave it to the main thread.
+        avformat_close_input(&file->format);
+    }
 
     SDL_LockMutex(file->lock);
     bool abandoned = SDL_GetAtomicInt(&file->abandoned) != 0;
@@ -216,7 +211,6 @@ bool movie_file_prepare(const char* path, int sound_track)
     if (file != NULL) {
         SDL_strlcpy(file->path, path, sizeof(file->path));
         file->sound_track = sound_track;
-        file->deadline = deadline;
         file->texture_limit = SDL_GetNumberProperty(SDL_GetRendererProperties(renderer),
             SDL_PROP_RENDERER_MAX_TEXTURE_SIZE_NUMBER, 0);
         file->lock = SDL_CreateMutex();
@@ -240,8 +234,10 @@ bool movie_file_prepare(const char* path, int sound_track)
     }
     SDL_DetachThread(thread);
 
-    for (Uint64 now = SDL_GetTicksNS(); !file->finished && now < deadline; now = SDL_GetTicksNS()) {
-        SDL_WaitConditionTimeout(file->signal, file->lock, (Sint32)SDL_NS_TO_MS(deadline - now) + 1);
+    // Some controllers are only read when polled, so a short press would be lost.
+    while (!file->finished && SDL_GetTicksNS() < deadline) {
+        SDL_WaitConditionTimeout(file->signal, file->lock, 5);
+        SDL_UpdateJoysticks();
     }
     bool finished = file->finished;
     if (!finished) {
@@ -254,10 +250,13 @@ bool movie_file_prepare(const char* path, int sound_track)
         return false;
     }
     if (!file->usable) {
+        if (file->problem != NULL) {
+            SDL_Log("Replacement movie skipped: %s: %s", file->path, file->problem);
+        }
         movie_file_close(file);
         return false;
     }
-    file->deadline = 0;
+    SDL_Log("Replacement movie: %s", file->path);
     movie_file_close(movie_file_prepared);
     movie_file_prepared = file;
     return true;

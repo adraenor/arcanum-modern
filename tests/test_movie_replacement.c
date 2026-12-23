@@ -61,8 +61,8 @@ static SDL_Renderer* window_renderer;
 static int (*player)(const char*, TigMovieFlags, int);
 static SDL_Semaphore* release;
 static SDL_AtomicInt still_open, replacement_opens;
-static bool hang_open, hang_lookup;
-static Uint32 slow_ms;
+/* A worker that was given up may still read these. */
+static SDL_AtomicInt hang_open, hang_lookup, slow_ms;
 static Sint64 texture_limit;
 static bool original_missing, skip_movie;
 static int track;
@@ -76,7 +76,6 @@ static int shown_width, shown_height, pictures, sounds, extractions, gsound_lock
 static void press(bool down)
 {
     assert(SDL_SetJoystickVirtualButton(pad, SDL_GAMEPAD_BUTTON_SOUTH, down));
-    SDL_UpdateJoysticks();
 }
 
 static int test_open(AVFormatContext** format, const char* path, const AVInputFormat* input, AVDictionary** options)
@@ -86,14 +85,16 @@ static int test_open(AVFormatContext** format, const char* path, const AVInputFo
         SDL_AddAtomicInt(&replacement_opens, 1);
         if (SDL_GetAtomicInt(&press_while_opening)) {
             press(true);
+            SDL_Delay(50);
             if (!hold_button) {
                 press(false);
+                SDL_Delay(50);
             }
         }
-        if (hang_open) {
+        if (SDL_GetAtomicInt(&hang_open)) {
             SDL_WaitSemaphore(release);
         }
-        SDL_Delay(slow_ms);
+        SDL_Delay(SDL_GetAtomicInt(&slow_ms));
     }
     int result = avformat_open_input(format, path, input, options);
     if (result >= 0) {
@@ -113,10 +114,10 @@ static void test_close(AVFormatContext** format)
 static bool test_path_info(const char* path, SDL_PathInfo* info)
 {
     assert(SDL_GetCurrentThreadID() != main_thread);
-    if (hang_lookup) {
+    if (SDL_GetAtomicInt(&hang_lookup)) {
         SDL_WaitSemaphore(release);
     }
-    SDL_Delay(slow_ms);
+    SDL_Delay(SDL_GetAtomicInt(&slow_ms));
     return SDL_GetPathInfo(path, info);
 }
 
@@ -317,7 +318,8 @@ static void add(int tracks, Damage damage)
 static void reset(void)
 {
     SDL_RemovePath(REPLACEMENT);
-    hang_open = hang_lookup = false;
+    SDL_SetAtomicInt(&hang_open, 0);
+    SDL_SetAtomicInt(&hang_lookup, 0);
     texture_limit = 0;
     track = 0;
 }
@@ -475,14 +477,15 @@ static void check_time_limit(void)
         if (round != MISSING) {
             add(0, INTACT);
         }
-        hang_open = round == OPEN;
-        hang_lookup = round != OPEN;
+        SDL_SetAtomicInt(&hang_open, round == OPEN);
+        SDL_SetAtomicInt(&hang_lookup, round != OPEN);
         expect_timeout();
         /* The disk still hangs: later movies do not wait again. */
         assert(play() < 1500 && shown_width == ORIGINAL_WIDTH && pictures == 2);
         SDL_SignalSemaphore(release);
         wait_for_worker();
-        hang_open = hang_lookup = false;
+        SDL_SetAtomicInt(&hang_open, 0);
+        SDL_SetAtomicInt(&hang_lookup, 0);
         if (round != MISSING) {
             EXPECT_REPLACEMENT();
         } else {
@@ -493,12 +496,12 @@ static void check_time_limit(void)
     /* Lookup and opening share the limit: neither is too slow by itself. */
     reset();
     add(0, INTACT);
-    slow_ms = 1200;
+    SDL_SetAtomicInt(&slow_ms, 1200);
     expect_timeout();
     wait_for_worker();
-    slow_ms = 300;
+    SDL_SetAtomicInt(&slow_ms, 300);
     EXPECT_REPLACEMENT();
-    slow_ms = 0;
+    SDL_SetAtomicInt(&slow_ms, 0);
 }
 
 /* The player quits while a file still hangs, and the disk answers later. */
@@ -506,7 +509,7 @@ static void check_quit(void)
 {
     reset();
     add(0, INTACT);
-    hang_open = true;
+    SDL_SetAtomicInt(&hang_open, 1);
     expect_timeout();
     SDL_DestroyRenderer(window_renderer);
     SDL_DestroyWindow(window);

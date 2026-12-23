@@ -2138,21 +2138,44 @@ bool gamelib_load_data(void)
     unsigned int index;
 
     tig_file_list_create(&file_list, "arcanum*.dat");
+    size_t mount_bytes = sizeof(TigFileMount) * (size_t)file_list.count;
+    TigFileMount* mounts = file_list.count && mount_bytes / sizeof(TigFileMount) == file_list.count
+        ? (TigFileMount*)MALLOC(mount_bytes) : NULL;
 
     for (index = 0; index < file_list.count; index++) {
-        tig_file_repository_add(file_list.entries[index].path);
+        /* Allocation failure leaves the ordinary raw mounts unchanged. */
+        tig_file_repository_add_mount(file_list.entries[index].path,
+            mounts ? &mounts[index] : NULL);
     }
-
-    tig_file_list_destroy(&file_list);
 
     tig_file_mkdir("data");
     tig_file_repository_add("data");
-    if (!modern_uap_load()) return false;
+    if (!modern_uap_load()) {
+        if (mounts) FREE(mounts);
+        tig_file_list_destroy(&file_list);
+        return false;
+    }
+    for (index = 0; mounts && index < file_list.count; index++) {
+        const TigFileMount* mount = &mounts[index];
+        tig_file_repository_set_archive_encoding(mount, modern_uap_stock_encoding(mount->path));
+    }
+    if (mounts) FREE(mounts);
+    tig_file_list_destroy(&file_list);
     modern_compat_load();
     modern_house_load();
     modern_tutorial_load();
     if (!modern_world_updates_resources_init()) return false;
     return true;
+}
+
+/* Declare only a successfully mounted stock module and its stock patch. */
+static void gamelib_declare_stock_module(const char* module_name,
+    const TigFileMount* dat, const TigFileMount* patch)
+{
+    if (!SDL_strcasecmp(module_name, "Arcanum") || !SDL_strcasecmp(module_name, "Vormantown")) {
+        tig_file_repository_set_archive_encoding(dat, modern_uap_stock_encoding(dat->path));
+        tig_file_repository_set_archive_encoding(patch, modern_uap_stock_encoding(patch->path));
+    }
 }
 
 // 0x404C10
@@ -2162,6 +2185,7 @@ bool gamelib_load_module_data(const char* module_name)
     char path2[TIG_MAX_PATH];
     size_t end;
     int index;
+    TigFileMount dat = {0}, patch = {0};
 
     if (module_name[0] == '\\' || module_name[0] == '.' || module_name[1] == ':') {
         path1[0] = '\0';
@@ -2174,7 +2198,7 @@ bool gamelib_load_module_data(const char* module_name)
 
     strcat(path1, ".dat");
     if (tig_file_exists(path1, NULL)) {
-        if (!tig_file_repository_add(path1)) {
+        if (!tig_file_repository_add_mount(path1, &dat)) {
             return false;
         }
 
@@ -2185,7 +2209,8 @@ bool gamelib_load_module_data(const char* module_name)
         for (index = 0; index < GAMELIB_MAX_PATCH_COUNT; index++) {
             snprintf(path2, TIG_MAX_PATH, "%s.patch%d", path1, index);
             if (tig_file_exists(path2, NULL)) {
-                if (!tig_file_repository_add(path2)) {
+                if (!(index == 0 ? tig_file_repository_add_mount(path2, &patch)
+                    : tig_file_repository_add(path2))) {
                     return false;
                 }
 
@@ -2200,6 +2225,7 @@ bool gamelib_load_module_data(const char* module_name)
     if (tig_file_is_directory(path1)) {
         tig_file_repository_add(path1);
         strcpy(gamelib_mod_dir_path, path1);
+        gamelib_declare_stock_module(module_name, &dat, &patch);
         return true;
     }
 
@@ -2212,6 +2238,7 @@ bool gamelib_load_module_data(const char* module_name)
 
         tig_file_repository_add(path1);
         strcpy(gamelib_mod_dir_path, path1);
+        gamelib_declare_stock_module(module_name, &dat, &patch);
         return true;
     }
 

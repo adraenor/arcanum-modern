@@ -6,6 +6,7 @@
 
 #include "tig/guid.h"
 #include "tig/types.h"
+#include "tig/text_encoding.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,7 +34,7 @@ typedef enum TigFileSourceKind {
 typedef struct TigFileSource {
     TigFileSourceKind kind;
     uint64_t repository_id;
-    bool utf8_text;
+    TigTextEncoding encoding;
 } TigFileSource;
 
 /* By-value provenance of the current open. Zero id means no known mount. */
@@ -47,6 +48,14 @@ bool tig_file_check_raw_utf8_pack(TigFile* stream, bool (*check)(FILE*));
  * mappings must never silently fall back to a different write destination. */
 typedef bool (*TigFilePathRedirector)(const char* path, char* out, size_t capacity);
 void tig_file_set_path_redirector(TigFilePathRedirector redirector);
+
+/* A receipt describes the actual stored repository, not the requested spelling.
+ * An unsuccessful mount leaves the receipt zeroed. */
+typedef struct TigFileMount {
+    uint64_t repository_id;
+    bool archive;
+    char path[TIG_MAX_PATH];
+} TigFileMount;
 
 typedef struct TigFileInfo {
     char path[TIG_MAX_PATH];
@@ -73,7 +82,11 @@ void tig_file_exit(void);
 bool tig_file_repository_add(const char* path);
 /* Pack declaration is queried with the effective directory path (not the
  * requested spelling), once, only on the ordinary directory mount. */
-bool tig_file_repository_add_pack(const char* path, bool (*declares_utf8)(const char*));
+bool tig_file_repository_add_pack(const char* path, TigTextEncoding (*declares_encoding)(const char*));
+bool tig_file_repository_add_mount(const char* path, TigFileMount* mount);
+/* Annotate only this still-held exact archive mount, never re-resolve its path
+ * or change its search position. */
+void tig_file_repository_set_archive_encoding(const TigFileMount* mount, TigTextEncoding encoding);
 bool tig_file_repository_remove(const char* path);
 bool tig_file_repository_remove_all(void);
 bool tig_file_repository_guid(const char* path, TigGuid* guid);

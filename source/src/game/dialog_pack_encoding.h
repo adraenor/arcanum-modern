@@ -2,6 +2,7 @@
 #define ARCANUM_DIALOG_PACK_ENCODING_H_
 
 #include "game/dialog_utf8_gate.h"
+#include "tig/text_encoding.h"
 
 #include <string.h>
 
@@ -14,7 +15,7 @@ typedef struct DialogPackJson {
     const uint8_t* pos;
     const uint8_t* end;
     bool saw_encoding;
-    bool utf8;
+    TigTextEncoding encoding;
 } DialogPackJson;
 
 static inline int dialog_pack_peek(const DialogPackJson* json)
@@ -148,7 +149,20 @@ static inline bool dialog_pack_value(DialogPackJson* json, int depth)
                 if (json->saw_encoding) return false;
                 json->saw_encoding = true;
                 dialog_pack_space(json);
-                if (!dialog_pack_string(json, "utf-8", &json->utf8)) return false;
+                /* Match exactly one supported declaration. Reuse the
+                 * validated JSON decoder; no content or locale heuristic. */
+                const char* tokens[] = { "utf-8", "windows-1250", "windows-1251", "windows-1252" };
+                const TigTextEncoding encodings[] = { TIG_TEXT_UTF8, TIG_TEXT_WINDOWS_1250, TIG_TEXT_WINDOWS_1251, TIG_TEXT_WINDOWS_1252 };
+                DialogPackJson start = *json;
+                for (size_t i = 0; i < sizeof(tokens) / sizeof(tokens[0]); ++i) {
+                    bool match = false;
+                    *json = start;
+                    if (!dialog_pack_string(json, tokens[i], &match)) return false;
+                    if (match) {
+                        json->encoding = encodings[i];
+                        break;
+                    }
+                }
             } else if (!dialog_pack_value(json, depth + 1)) {
                 return false;
             }
@@ -162,16 +176,21 @@ static inline bool dialog_pack_value(DialogPackJson* json, int depth)
     }
 }
 
-static inline bool dialog_pack_declares_utf8(const uint8_t* bytes, size_t count)
+static inline TigTextEncoding dialog_pack_declared_encoding(const uint8_t* bytes, size_t count)
 {
-    if (!bytes || count == 0 || count > DIALOG_PACK_MANIFEST_LIMIT) return false;
+    if (!bytes || count == 0 || count > DIALOG_PACK_MANIFEST_LIMIT) return TIG_TEXT_UNKNOWN;
     DialogUtf8Gate utf8 = { 0 };
-    if (!dialog_utf8_gate_feed(&utf8, bytes, count) || utf8.pending) return false;
+    if (!dialog_utf8_gate_feed(&utf8, bytes, count) || utf8.pending) return TIG_TEXT_UNKNOWN;
     DialogPackJson json = { .pos = bytes, .end = bytes + count };
     dialog_pack_space(&json);
-    if (dialog_pack_peek(&json) != '{' || !dialog_pack_value(&json, 0) || !json.utf8) return false;
+    if (dialog_pack_peek(&json) != '{' || !dialog_pack_value(&json, 0)) return TIG_TEXT_UNKNOWN;
     dialog_pack_space(&json);
-    return json.pos == json.end;
+    return json.pos == json.end ? json.encoding : TIG_TEXT_UNKNOWN;
+}
+
+static inline bool dialog_pack_declares_utf8(const uint8_t* bytes, size_t count)
+{
+    return dialog_pack_declared_encoding(bytes, count) == TIG_TEXT_UTF8;
 }
 
 #endif

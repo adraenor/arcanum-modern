@@ -316,6 +316,14 @@ Set **Replacement media** to **Originals only** to use the game's original
 portraits, inventory icons and cinematics. **When available** uses installed
 replacements by default.
 
+Replacement cinematics keep their original `.bik` filename in
+`modern-ui/hd-movies/`. If one cannot start within two seconds, the original
+plays instead. This limit covers the replacement file lookup, open, header and
+first decoded picture. Playback uses that same open file and the buffered
+first-picture packets. Closing a previous prepared movie is outside this
+startup limit, as are subsequent playback reads and final close. A blocked
+replacement is abandoned without waiting for it at game shutdown.
+
 **Text size** adjusts the HUD, dialogues, descriptions and journal.
 **Button text** scales labels separately. Both range from 75% to 150%
 (default 100%). The journal’s **A− / A+** controls adjust reading size only.

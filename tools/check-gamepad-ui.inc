@@ -259,11 +259,18 @@ static void check_gamepad_ui(void)
     assert(inven_ui_create(player_get_local_pc_obj(),followers[0],INVEN_UI_MODE_BARTER));check_pad_frame(NULL);
     check_pad_frame("gamepad-trade-1280x800");assert(pad_focus_count>20);
     check_pad_tap(SDL_GAMEPAD_BUTTON_EAST);assert(native_panel()==0);
-    dialog_ui_start_dialog(player_get_local_pc_obj(),followers[0],1079,0,1);check_pad_frame(NULL);
-    assert(modern_dialog_state() && modern_dialog_state()->num_options>0);
+    dialog_ui_start_dialog(player_get_local_pc_obj(),followers[0],1079,0,1);
+    mouse_x=mouse_y=0;check_pad_frame(NULL);
+    assert(modern_dialog_state() && modern_dialog_state()->num_options>=2);
+    assert(pad_focus_index>=0 && pad_focus_nodes[pad_focus_index].action==800);
+    mouse_x=pad_focus_nodes[1].rect.x+10;mouse_y=pad_focus_nodes[1].rect.y+10;
     check_pad_frame("gamepad-dialogue-1280x800");
+    pad_activate_focus(false);assert(pending_action==800);pending_action=-1;
     for(int i=0;i<pad_focus_count;i++)assert(pad_focus_nodes[i].action>=800 && pad_focus_nodes[i].action<=823);
     check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+    assert(pad_focus_index>=0 && pad_focus_nodes[pad_focus_index].action==801);
+    check_pad_frame("gamepad-dialogue-second-1280x800");
+    pad_activate_focus(false);assert(pending_action==801);pending_action=-1;
     dialog_ui_end_dialog(player_get_local_pc_obj(),0);check_pad_frame(NULL);
     for(int i=0;i<30;i++){SDL_Delay(20);tig_ping();gamelib_ping();}
     check_pad_press(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);assert(pad_radial);

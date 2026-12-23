@@ -281,6 +281,19 @@ static void pad_collect_focus(void)
     if(pad_focus_index<0 && pad_focus_count)pad_focus_index=0;
 }
 
+/* Resolve the same node that Confirm will use before painting the answers. */
+static int pad_dialogue_focus(bool new_page)
+{
+    if(pad_screen()!=4)return -1;
+    bool opening=pad_draw_context!=4;
+    if(new_page)pad_focus_index=-1;
+    pad_collect_focus();
+    if(!gamepad.active || !gamepad.enabled || !gamepad.device || pad_cursor_mode || pad_focus_index<0)return -1;
+    int action=pad_focus_nodes[pad_focus_index].action;
+    if(opening || new_page)modern_pad_log("dialogue-focus",pad_focus_count,action);
+    return action;
+}
+
 static void pad_sheet_adjust(int dx)
 {
     if(pad_cursor_mode || pad_draw_context!=pad_screen()
@@ -1149,7 +1162,7 @@ static void pad_draw_interaction(void)
 
 static void pad_draw(void)
 {
-    pad_collect_focus();
+    if(pad_screen()!=4)pad_collect_focus(); /* Dialogues collect before drawing the answers. */
     if(!gamepad.active || !gamepad.enabled || !gamepad.device)return;
     if(pad_radial || pad_binding.type){pad_draw_wheel();return;}
     bool modal=pad_modal();
@@ -1157,8 +1170,12 @@ static void pad_draw(void)
         || (tutorial_invite && pad_draw_context==312));
     if(modal && !plaque_focus && !pad_cursor_mode && pad_focus_index>=0) {
         SDL_FRect r=pad_focus_nodes[pad_focus_index].rect;
-        r.x-=3;r.y-=3;r.w+=6;r.h+=6;outline(r,(SDL_Color){255,227,151,255});
-        r.x-=1;r.y-=1;r.w+=2;r.h+=2;outline(r,GOLD);
+        if(pad_draw_context==4) {
+            if(pad_focus_nodes[pad_focus_index].action>=820)outline(r,UI_RED_BORDER);
+        } else {
+            r.x-=3;r.y-=3;r.w+=6;r.h+=6;outline(r,(SDL_Color){255,227,151,255});
+            r.x-=1;r.y-=1;r.w+=2;r.h+=2;outline(r,GOLD);
+        }
     }
     int64_t actor=modal?0:combat_input_actor();
     bool combat=!modal && (combat_turn_based_is_active() || combat_critter_is_combat_mode_active(player_get_local_pc_obj()));

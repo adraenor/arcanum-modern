@@ -6,7 +6,7 @@ static bool panel_lens_pressed;
 static int dialogue_scroll, dialogue_max;
 static int written_scroll,written_max,written_step=3;
 static SDL_FRect dialogue_view;
-static int dialogue_choice=-1;
+static int pad_dialogue_focus(bool new_page);
 static struct { int kind,x,y,event; } panel_events[64];
 static int panel_event_count;
 static SDL_Texture* map_texture;
@@ -1479,14 +1479,30 @@ static bool dialogue_page_changed(const DialogState* state)
 static void draw_dialogue(void)
 {
     const DialogState* state=modern_dialog_state();if(!state)return;
-    if(dialogue_page_changed(state)){dialogue_scroll=dialogue_reply_scroll=0;dialogue_choice=-1;}
+    bool new_page=dialogue_page_changed(state);
+    if(new_page)dialogue_scroll=dialogue_reply_scroll=0;
     float width=fminf(1000,canvas_w-140),x=(canvas_w-width)/2;
+    SDL_FRect choices[5];
+    int count=state->num_options<5?state->num_options:5;
     float choices_height=0;
-    for(int i=0;i<state->num_options && i<5;i++)
-        choices_height+=menu_paragraph(dialogue_visible_text(state,i+1),(SDL_FRect){0,0,width-48,0},0,GOLD)*text_line_height()+12;
+    for(int i=0;i<count;i++) {
+        int lines=menu_paragraph(dialogue_visible_text(state,i+1),(SDL_FRect){0,0,width-48,0},0,GOLD);
+        choices[i]=(SDL_FRect){x,choices_height,width,lines*text_line_height()+12};
+        choices_height+=choices[i].h;
+    }
     float view_height=fminf(195,choices_height);
     float footer_top=bottom_bar_rect(0,0,BOTTOM_BAR_SOURCE_WIDTH,BOTTOM_BAR_SOURCE_HEIGHT).y;
     dialogue_view=(SDL_FRect){x,footer_top-view_height-32,width,view_height};
+    dialogue_max=(int)(choices_height-view_height);
+    if(dialogue_scroll>dialogue_max)dialogue_scroll=dialogue_max;
+    /* Register visible answers before the scroll arrows so the first answer
+     * receives focus even when the speaker's reply can scroll. */
+    for(int i=0;i<count;i++) {
+        choices[i].y+=dialogue_view.y-dialogue_scroll;
+        SDL_FRect r=choices[i];
+        float top=fmaxf(r.y,dialogue_view.y),bottom=fminf(r.y+r.h,dialogue_view.y+dialogue_view.h);
+        if(bottom>top && button_count<MAX_BUTTONS)buttons[button_count++]=(Button){{r.x,top,r.w,bottom-top},800+i,true};
+    }
     if(choices_height>0)hud_panel((SDL_FRect){x-18,dialogue_view.y-16,width+76,dialogue_view.h+32});
     int ax=0,ay=0;modern_dialog_anchor(&ax,&ay);
     float rx=ax*canvas_w/hrp_iso_window_width_get()-190;
@@ -1508,27 +1524,21 @@ static void draw_dialogue(void)
     dialogue_paragraph(reply,dialogue_reply_view,dialogue_reply_scroll,(SDL_Color){245,237,216,255});
     dialogue_scroll_button((SDL_FRect){rx+389,ry,30,30},822,"^",dialogue_reply_scroll>0);
     dialogue_scroll_button((SDL_FRect){rx+389,ry+reply_height-30,30,30},823,"v",dialogue_reply_scroll<dialogue_reply_max);
-    SDL_Rect clip={(int)dialogue_view.x,(int)dialogue_view.y,(int)dialogue_view.w,(int)dialogue_view.h};SDL_SetRenderClipRect(renderer,&clip);
-    float cy=dialogue_view.y-dialogue_scroll;
-    for(int i=0;i<state->num_options && i<5;i++) {
-        const char* option=dialogue_visible_text(state,i+1);
-        int lines=menu_paragraph(option,(SDL_FRect){0,0,width-48,0},0,GOLD);
-        float h=lines*text_line_height()+12;SDL_FRect r={x,cy,width,h};
-        bool hovered=inside(r,mouse_x,mouse_y) && inside(dialogue_view,mouse_x,mouse_y);
-        SDL_Color color=hovered?UI_RED:(SDL_Color){245,237,216,255};
-        if(hovered){fill(r,UI_RED_WASH);outline(r,UI_RED_BORDER);}
-        char number[8];snprintf(number,sizeof(number),"%d",i+1);
-        dialogue_paragraph(number,(SDL_FRect){x,cy+4,28,text_line_height()},0,color);
-        dialogue_paragraph(option,(SDL_FRect){x+40,cy+4,width-48,h-8},0,color);
-        float top=fmaxf(r.y,dialogue_view.y),bottom=fminf(r.y+r.h,dialogue_view.y+dialogue_view.h);
-        if(bottom>top && button_count<MAX_BUTTONS)buttons[button_count++]=(Button){{r.x,top,r.w,bottom-top},800+i,true};
-        cy+=h;
-    }
-    dialogue_max=(int)fmaxf(0,cy+dialogue_scroll-dialogue_view.y-dialogue_view.h);
-    if(dialogue_scroll>dialogue_max)dialogue_scroll=dialogue_max;
-    SDL_SetRenderClipRect(renderer,NULL);
     dialogue_scroll_button((SDL_FRect){x+width+16,dialogue_view.y,32,32},820,"^",dialogue_scroll>0);
     dialogue_scroll_button((SDL_FRect){x+width+16,dialogue_view.y+dialogue_view.h-32,32,32},821,"v",dialogue_scroll<dialogue_max);
+    int focus=pad_dialogue_focus(new_page);
+    SDL_Rect clip={(int)dialogue_view.x,(int)dialogue_view.y,(int)dialogue_view.w,(int)dialogue_view.h};SDL_SetRenderClipRect(renderer,&clip);
+    for(int i=0;i<count;i++) {
+        const char* option=dialogue_visible_text(state,i+1);
+        SDL_FRect r=choices[i];
+        bool selected=focus>=0?focus==800+i:inside(r,mouse_x,mouse_y) && inside(dialogue_view,mouse_x,mouse_y);
+        SDL_Color color=selected?UI_RED:(SDL_Color){245,237,216,255};
+        if(selected){fill(r,UI_RED_WASH);outline(r,UI_RED_BORDER);}
+        char number[8];snprintf(number,sizeof(number),"%d",i+1);
+        dialogue_paragraph(number,(SDL_FRect){x,r.y+4,28,text_line_height()},0,color);
+        dialogue_paragraph(option,(SDL_FRect){x+40,r.y+4,width-48,r.h-8},0,color);
+    }
+    SDL_SetRenderClipRect(renderer,NULL);
 }
 
 static void draw_selector(void)

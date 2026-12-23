@@ -218,10 +218,20 @@ void modern_sleep_sync(bool native);
 int modern_sleep_count(void);
 const char* modern_sleep_text(int option);
 void modern_sleep_choose(int option);
+typedef struct ModernExpertise {
+    int discipline, minimum, current;
+} ModernExpertise;
+typedef struct ModernRequirements {
+    int count;
+    ModernExpertise entries[2];
+} ModernRequirements;
+ModernRequirements modern_written_requirements(int64_t actor, int64_t object);
+
 typedef struct ModernSchematic {
     int tech,page,count,id,art,view,readiness;
     const char *name,*description;
     int64_t component1,component2;
+    ModernRequirements requirements;
 } ModernSchematic;
 bool modern_schematic_state(ModernSchematic* state);
 void modern_schematic_action(int action);

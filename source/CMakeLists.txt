@@ -24,6 +24,8 @@ include("../tools/cmake/ffmpeg.cmake")
 # ------------------------------------------------------------------------------
 
 set(ui_images
+    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/character-sheet.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/character-panels.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/confirmation.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/gamepad-wheel.png")
 set(ui_data "${CMAKE_CURRENT_BINARY_DIR}/modern_ui_images.c")

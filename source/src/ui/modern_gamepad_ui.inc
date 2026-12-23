@@ -8,6 +8,7 @@ static int pad_focus_count,pad_focus_index=-1,pad_context=-1,pad_draw_context=-1
 static int pad_repeat_direction=-1,pad_radial_slot=-1;
 static Uint64 pad_repeat_at,pad_tick_time;
 static bool pad_radial,pad_cursor_mode,pad_target_stick_blocked;
+static bool pad_owns_pointer; /* No mouse motion has reached the engine since the controller. */
 static bool pad_menu_radial;
 static int pad_radial_offset;
 static const int pad_menu_actions[]={1,0,3,2,5,6,8,9,4};
@@ -28,6 +29,20 @@ static bool pad_aiming(void)
 static bool pad_modal(void)
 {
     return native_menu() || journal || native_panel() || album.pages || portrait_editor.active;
+}
+
+/* The engine keeps the controller pointer's last world position, which may be at a
+ * screen edge. Ignore it while the pointer is hidden or on another screen, and after
+ * the controller is put down until the mouse moves. */
+bool modern_gamepad_pointer_parked(void)
+{
+    if (!enabled) {
+        return false;
+    }
+    if (gamepad.active) {
+        return !pad_cursor_mode || pad_radial || pad_modal();
+    }
+    return pad_owns_pointer;
 }
 
 static int pad_screen(void)
@@ -692,6 +707,7 @@ static void pad_ui_tick(void)
     Uint32 pressed=gamepad.pressed,released=gamepad.released;
     modern_pad_clear_edges(&gamepad);
     if(!gamepad.active){pad_radial=false;return;}
+    pad_owns_pointer = true;
     if(pressed&PAD_BUTTON(modern_pad_back(&gamepad))){pad_cancel();return;}
     if(tutorial_pad_visible && tutorial_next_rect.w>0 && !native_menu() && !pad_radial && !pad_binding.type
         && ((pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_BACK)) ||

@@ -62,6 +62,9 @@ jobs:
       - name: Check mouse scrolling at fullscreen display edges
         if: ${{ !cancelled() }}
         run: python3 tests/test_mouse_scroll.py
+      - name: Check that a hidden controller pointer does not pan the camera
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_gamepad_edge_pan.py
       - name: Check combat clicks, movement and diagnostics
         if: ${{ !cancelled() }}
         run: |

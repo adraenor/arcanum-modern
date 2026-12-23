@@ -116,6 +116,11 @@ int main(int argc,char** argv){
 
 def pad_test(tmp):
     source = (SRC / "ui/modern_gamepad_ui.inc").read_text()
+    menu = (SRC / "ui/modern_ui.c").read_text()
+    options_actions = re.search(
+        r'^enum\s*\{\s*OPTIONS_GAME_HELP_FOOTER\b[^{}]*\};', menu, re.M
+    ).group()
+
     functions = '\n'.join(re.search(
         rf'^static [^\n]+ {name}\([^\n]*\)\n\{{.*?^\}}',
         source, re.M | re.S,
@@ -150,7 +155,7 @@ static void panel_mouse_queue(int a,int x,int y,int event){(void)a;(void)x;(void
 static void menu_hover_sound(int a){(void)a;}
 static void modern_pad_menu_pulse(int* g){(void)g;}
 static void sheet_select_detail(int a,int b){(void)a;(void)b;}
-''' + functions + r'''
+''' + '\n' + options_actions + '\n' + functions + r'''
 static void check(int action,int dx,int dy,int tab,bool active,bool available,int requested,int focus)
 {
     pad_focus_nodes[0].action=action;
@@ -169,6 +174,11 @@ int main(void)
     check(425,1,0,-1,false,true,-1,1);
     check(429,1,0,-1,true,true,429,0);
     check(426,1,0,-1,true,true,427,0);
+    check(EDGE_SCROLL_MORE_ACTION,-1,0,-1,true,true,EDGE_SCROLL_LESS_ACTION,0);
+    check(EDGE_SCROLL_LESS_ACTION,1,0,-1,true,true,EDGE_SCROLL_MORE_ACTION,0);
+    check(EDGE_SCROLL_MORE_ACTION,1,0,-1,true,false,-1,0);
+    check(EDGE_SCROLL_MORE_ACTION,1,0,0,true,true,-1,1);
+
     check(424,1,0,-1,true,true,-1,1);
 }
 '''
@@ -237,7 +247,7 @@ with tempfile.TemporaryDirectory(prefix="arcanum-media-") as directory:
         cwd=ROOT, check=True,
     )
     keys = [line.split("\t")[0] for line in catalogue.read_text(encoding="utf-8").splitlines()]
-    for key in ("Replacement media", "When available", "Originals only"):
+    for key in ("Replacement media", "When available", "Originals only", "Edge scroll speed"):
         assert keys.count(key) == 1, key
 
 print("PASS: default, restart, stale-file recovery, atomic failure, gamepad, movie fallback, and translation keys")

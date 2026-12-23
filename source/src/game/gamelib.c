@@ -74,6 +74,7 @@
 #include "game/tc.h"
 #include "game/tech.h"
 #include "game/teleport.h"
+#include "game/text_limit.h"
 #include "game/tf.h"
 #include "game/tile.h"
 #include "game/tile_block.h"
@@ -1628,6 +1629,13 @@ int game_save_entry_compare_by_name(const void* va, const void* vb)
     return -SDL_strncasecmp(a->path, b->path, 8);
 }
 
+static void gamelib_saveinfo_copy_string(char* dst, size_t capacity, const char* src)
+{
+    size_t length = game_text_cut_length(src, strlen(src), capacity - 1, game_text_selected_is_utf8());
+    memcpy(dst, src, length);
+    dst[length] = '\0';
+}
+
 // 0x403DD0
 bool gamelib_saveinfo_init(const char* name, const char* description, GameSaveInfo* save_info)
 {
@@ -1686,7 +1694,7 @@ bool gamelib_saveinfo_init(const char* name, const char* description, GameSaveIn
     }
 
     obj_field_string_get(pc_obj, OBJ_F_PC_PLAYER_NAME, &pc_name);
-    strcpy(save_info->pc_name, pc_name);
+    gamelib_saveinfo_copy_string(save_info->pc_name, sizeof(save_info->pc_name), pc_name);
     FREE(pc_name);
 
     save_info->map = map_current_map();
@@ -1773,17 +1781,21 @@ bool gamelib_saveinfo_save(GameSaveInfo* save_info)
 static bool gamelib_saveinfo_read_string(TigFile* stream, char* str, size_t capacity)
 {
     int size;
-    int kept;
+    int stored;
     char skipped;
 
     if (tig_file_fread(&size, sizeof(size), 1, stream) != 1) return false;
     if (size < 0) return false;
 
-    kept = size < (int)capacity ? size : (int)capacity - 1;
-    if (kept != 0 && tig_file_fread(str, kept, 1, stream) != 1) return false;
-    str[kept] = '\0';
+    // One byte more than fits shows whether the limit splits a character.
+    stored = size < (int)capacity ? size : (int)capacity;
+    if (stored != 0 && tig_file_fread(str, stored, 1, stream) != 1) {
+        str[0] = '\0';
+        return false;
+    }
+    str[game_text_cut_length(str, stored, capacity - 1, game_text_selected_is_utf8())] = '\0';
 
-    for (; kept < size; kept++) {
+    for (; stored < size; stored++) {
         if (tig_file_fread(&skipped, sizeof(skipped), 1, stream) != 1) return false;
     }
 

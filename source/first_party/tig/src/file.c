@@ -2291,6 +2291,20 @@ bool tig_file_repository_add_encoded_archive(const char* path, TigTextEncoding e
     return tig_file_repository_add_path(path, encoding, NULL);
 }
 
+void tig_file_repository_set_archive_encoding(const char* path, TigTextEncoding encoding)
+{
+    char native_path[TIG_MAX_PATH];
+
+    strcpy(native_path, path);
+    compat_windows_path_to_native(native_path);
+    compat_resolve_path(native_path);
+    for (TigFileRepository* repo = tig_file_repositories_head; repo != NULL; repo = repo->next) {
+        if ((repo->type & TIG_FILE_REPOSITORY_DATABASE) != 0 && strcmp(repo->path, native_path) == 0) {
+            repo->encoding = encoding;
+        }
+    }
+}
+
 bool tig_file_repository_remove(const char* path)
 {
     char native_path[TIG_MAX_PATH];

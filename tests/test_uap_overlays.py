@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
 """Exercise production FR/EN/ES repository mounting, precedence and rollback."""
 from pathlib import Path
-import os, subprocess, tempfile
+import os, subprocess, tempfile, re
 root=Path(__file__).resolve().parents[1]
 source=(root/'source/src/game/modern_uap.c').read_text()
 source='\n'.join(line for line in source.splitlines() if not line.startswith('#include'))
+gamelib=(root/'source/src/game/gamelib.c').read_text()
+def extract(name):
+    found=re.findall(rf'(?ms)^[^;{{}}\n]*\b{re.escape(name)}\([^;{{}}]*\)\n\{{\n.*?^\}}',gamelib)
+    assert len(found)==1,name
+    return found[0]
+module_source='\n'.join(extract(n) for n in ('gamelib_declare_stock_module','gamelib_load_module_data'))
 code=r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -69,23 +75,34 @@ static bool SDL_GetPathInfo(const char* path, SDL_PathInfo* info)
     return true;
 }
 static void SDL_strlcpy(char* dst,const char* src,size_t n){snprintf(dst,n,"%s",src);}
-static bool installed;
+static bool installed,exercise_gamelib;
 static int added,removed,fail_at=-1;
 static bool marked[16];
+static TigTextEncoding mounted_encoding[16];
 static char paths[16][260],removed_paths[16][260];
-static bool tig_file_exists(const char* p,void* unused){(void)unused;assert(!strcmp(p,"Arcanum5.dat"));return installed;}
-static bool tracked_add(const char* p, bool utf8){assert(added<16);marked[added]=utf8;snprintf(paths[added],260,"%s",p);return added++!=fail_at;}
+static bool tig_file_exists(const char* p,void* unused)
+{
+    (void)unused;
+    if (!strcmp(p,"Arcanum5.dat")) return installed;
+    assert(exercise_gamelib);
+    return strstr(p,".dat")!=NULL || strstr(p,".patch0")!=NULL || strstr(p,".patch9")!=NULL;
+}
+static bool tracked_add(const char* p, TigTextEncoding encoding){assert(added<16);marked[added]=encoding==TIG_TEXT_UTF8;mounted_encoding[added]=encoding;snprintf(paths[added],260,"%s",p);return added++!=fail_at;}
 static const char* mount_choice(const char* path)
 {
     return effective_case_variant && !strcmp(path,"modern-ui/language-packs/zz/global")
         ? effective_case_variant : path;
 }
-static bool tig_file_repository_add(const char* p){return tracked_add(mount_choice(p),false);}
+static bool tig_file_repository_add(const char* p){return tracked_add(mount_choice(p),TIG_TEXT_UNKNOWN);}
+static bool tig_file_repository_add_encoded_archive(const char* p,TigTextEncoding encoding)
+{
+    assert(encoding==TIG_TEXT_WINDOWS_1252);
+    return tracked_add(mount_choice(p),encoding);
+}
 static bool tig_file_repository_add_pack(const char* p,TigTextEncoding (*probe)(const char*))
 {
     const char* effective=mount_choice(p);
-    bool utf8=probe(effective)==TIG_TEXT_UTF8;
-    return tracked_add(effective,utf8);
+    return tracked_add(effective,probe(effective));
 }
 static void tig_file_repository_remove(const char* p){assert(removed<16);snprintf(removed_paths[removed++],260,"%s",p);}
 static const char* gamelib_current_module_name_get(void){return "Arcanum";}
@@ -94,6 +111,70 @@ void modern_uap_module_unload(void);
 #define fopen fixture_fopen
 '''+source+r'''
 #undef fopen
+#define GAMELIB_MAX_PATCH_COUNT 10
+static char gamelib_mod_dat_path[TIG_MAX_PATH],gamelib_mod_dir_path[TIG_MAX_PATH];
+static char gamelib_mod_patch_paths[GAMELIB_MAX_PATCH_COUNT][TIG_MAX_PATH];
+static struct { bool editor; } gamelib_init_info;
+static bool fail_module_dir;
+static unsigned metadata_count;
+static char metadata_paths[8][TIG_MAX_PATH];
+static TigTextEncoding metadata_encoding[8];
+static void tig_file_repository_set_archive_encoding(const char* p,TigTextEncoding encoding)
+{
+    assert(metadata_count<SDL_arraysize(metadata_paths));
+    snprintf(metadata_paths[metadata_count],TIG_MAX_PATH,"%s",p);
+    metadata_encoding[metadata_count++]=encoding;
+}
+static bool tig_file_is_directory(const char* p){(void)p;return !fail_module_dir;}
+static bool tig_file_mkdir(const char* p){(void)p;return !fail_module_dir;}
+static void tig_file_copy_directory(const char* p,const char* q){(void)p;(void)q;assert(false);}
+#if defined(__GNUC__) && !defined(__clang__)
+/* The extracted stock path builder has a pre-existing format-length warning;
+ * fixtures supply bounded constant module names. Do not mask other warnings. */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wformat-truncation"
+#endif
+''' +module_source+r'''
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
+static void reset_module_fixture(void)
+{
+    modern_uap_module_unload();
+    memset(gamelib_mod_dat_path,0,sizeof(gamelib_mod_dat_path));
+    memset(gamelib_mod_patch_paths,0,sizeof(gamelib_mod_patch_paths));
+    added=removed=0;metadata_count=0;fail_at=-1;fail_module_dir=false;
+}
+static void check_stock_module_mount(bool french)
+{
+    exercise_gamelib=true;
+    reset_module_fixture();
+    assert(gamelib_load_module_data("Vormantown"));
+    assert(metadata_count==2);
+    assert(!strcmp(metadata_paths[0],".\\Modules\\Vormantown.dat"));
+    assert(metadata_encoding[0] == (french?TIG_TEXT_UNKNOWN:TIG_TEXT_WINDOWS_1252));
+    assert(!strcmp(metadata_paths[1],".\\Modules\\Vormantown.patch0"));
+    assert(metadata_encoding[1]==TIG_TEXT_UNKNOWN);
+    assert(!strcmp(paths[0],".\\Modules\\Vormantown.dat"));
+    assert(!strcmp(paths[1],".\\Modules\\Vormantown.patch0"));
+    assert(!strcmp(paths[2],".\\Modules\\Vormantown.patch9"));
+    assert(strstr(paths[3],"modules/vormantown.patch9"));
+    assert(!strcmp(paths[4],".\\Modules\\Vormantown"));
+    reset_module_fixture();fail_at=3;
+    assert(!gamelib_load_module_data("Vormantown") && !metadata_count);
+    reset_module_fixture();fail_module_dir=true;
+    assert(!gamelib_load_module_data("Vormantown") && !metadata_count);
+    reset_module_fixture();
+    assert(gamelib_load_module_data("Other") && !metadata_count);
+    reset_module_fixture();
+    assert(gamelib_load_module_data(".\\Modules\\Vormantown") && !metadata_count);
+    reset_module_fixture();
+    assert(gamelib_load_module_data("Arcanum") && metadata_count==2);
+    assert(metadata_encoding[0] == (french?TIG_TEXT_UNKNOWN:TIG_TEXT_WINDOWS_1252));
+    assert(metadata_encoding[1] == (french?TIG_TEXT_UNKNOWN:TIG_TEXT_WINDOWS_1252));
+    reset_module_fixture();
+    exercise_gamelib=false;
+}
 static void marker(const char* lang,const char* text){char path[260];snprintf(path,260,"modern-ui/uap-%s",lang);mkdir(path,0700);snprintf(path,260,"modern-ui/uap-%s/active",lang);mkdir(path,0700);snprintf(path,260,"modern-ui/uap-%s/active/ready",lang);FILE* f=fopen(path,"wb");assert(f);fputs(text,f);fclose(f);}
 static void check_french_language_pack(void)
 {
@@ -143,14 +224,38 @@ static void check_french_language_pack(void)
 int main(void){
  mkdir("modern-ui",0700);assert(!modern_uap_ready());
  marker("en","partial");assert(!modern_uap_ready());
+ assert(modern_uap_stock_encoding("arcanum3.dat")==TIG_TEXT_UNKNOWN);
  for(int french=0;french<2;french++){
   const char* lang=french?"fr":"en";marker(lang,french?"2.0.2-fr-1\n":"2.0.2-en-1\n");
   assert(modern_uap_ready());installed=true;assert(!modern_uap_ready());installed=false;
   added=removed=0;assert(modern_uap_load());assert(added==(french?8:7));
   for(int i=0;i<added;i++) {assert(strstr(paths[i],french?"uap-fr/":"uap-en/"));if(!french)assert(!strstr(paths[i],"french"));}
   assert(strstr(paths[added-1],"/data"));
+  assert(modern_uap_stock_encoding("arcanum3.dat")== (french?TIG_TEXT_UNKNOWN:TIG_TEXT_WINDOWS_1252));
+  assert(modern_uap_stock_encoding("Arcanum4.dat")== (french?TIG_TEXT_UNKNOWN:TIG_TEXT_WINDOWS_1252));
+  assert(modern_uap_stock_encoding(".\\Modules\\Vormantown.dat")== (french?TIG_TEXT_UNKNOWN:TIG_TEXT_WINDOWS_1252));
+  assert(modern_uap_stock_encoding(".\\Modules\\Arcanum.patch0")== (french?TIG_TEXT_UNKNOWN:TIG_TEXT_WINDOWS_1252));
+  assert(modern_uap_stock_encoding("arcanum9.dat")==TIG_TEXT_UNKNOWN);
+  assert(modern_uap_stock_encoding("data/arcanum3.dat")==TIG_TEXT_UNKNOWN);
+  assert(modern_uap_stock_encoding(".\\Modules\\Other.dat")==TIG_TEXT_UNKNOWN);
+  assert(modern_uap_stock_encoding(".\\Modules\\Arcanum.patch9")==TIG_TEXT_UNKNOWN);
+  installed=true;assert(modern_uap_stock_encoding("arcanum3.dat")==TIG_TEXT_UNKNOWN);installed=false;
+  const char* selected=french?UAP_ROOT_FR:UAP_ROOT_EN;
+  const ManagedEncodingReceipt fixture[] = {{selected,french?"2.0.2-fr-1\n":"2.0.2-en-1\n","global/arcanum5.dat"}};
+  assert(managed_archive_encoding(selected,"global/arcanum5.dat",fixture,1)==TIG_TEXT_WINDOWS_1252);
+  assert(managed_archive_encoding(selected,"global/arcanumxraces.dat",fixture,1)==TIG_TEXT_UNKNOWN);
+  assert(managed_archive_encoding(french?UAP_ROOT_EN:UAP_ROOT_FR,"global/arcanum5.dat",fixture,1)==TIG_TEXT_UNKNOWN);
+  assert(managed_archive_encoding(selected,"global/arcanum5.dat",managed_cp1252,SDL_arraysize(managed_cp1252))==TIG_TEXT_UNKNOWN);
+  assert(managed_archive_encoding(selected,"modules/arcanum.patch1",managed_cp1252,SDL_arraysize(managed_cp1252))==TIG_TEXT_WINDOWS_1252);
+  assert(managed_archive_encoding(selected,"modules/arcanum.patch9",managed_cp1252,SDL_arraysize(managed_cp1252))==TIG_TEXT_UNKNOWN);
+  marker(lang,"partial");
+  assert(managed_archive_encoding(selected,"global/arcanum5.dat",fixture,1)==TIG_TEXT_UNKNOWN);
+  assert(modern_uap_stock_encoding("arcanum3.dat")==TIG_TEXT_UNKNOWN);
+  marker(lang,french?"2.0.2-fr-1\n":"2.0.2-en-1\n");
+  check_stock_module_mount(french);
   added=removed=0;assert(modern_uap_module_load("Arcanum"));assert(added==(french?3:2));
   assert(strstr(paths[0],"arcanum.patch1") && strstr(paths[1],"arcanum.patch9"));
+  assert(mounted_encoding[0]==TIG_TEXT_WINDOWS_1252 && mounted_encoding[1]==TIG_TEXT_UNKNOWN);
   modern_uap_module_unload();assert(removed==added);
   for(int i=0;i<added;i++)assert(!strcmp(removed_paths[i],paths[added-1-i]));
   added=removed=0;assert(modern_uap_module_load("Vormantown"));assert(added==1&&strstr(paths[0],"vormantown.patch9"));modern_uap_module_unload();
@@ -159,9 +264,15 @@ int main(void){
   const char* hotfix_files[]={"Arcanum8.dat","Arcanum.PATCH8","french-module.dat","ready"};
   for(int i=0;i<4;i++){snprintf(hotfix_path,sizeof(hotfix_path),"%s/%s",hotfix_dir,hotfix_files[i]);FILE* f=fopen(hotfix_path,"wb");assert(f);if(i==3)fputs(french?"1.1.0-fr-1\n":"1.1.0-en-1\n",f);fclose(f);}
   added=removed=0;assert(modern_uap_load());assert(added==(french?9:8));assert(strstr(paths[added-1],"hotfix/Arcanum8.dat"));
+  assert(mounted_encoding[added-1]==TIG_TEXT_UNKNOWN);
+  const char* hf=french?UAP_ROOT_FR "hotfix/":UAP_ROOT_EN "hotfix/";
+  const ManagedEncodingReceipt hf_fixture[]={{hf,french?"1.2.0-fr-1\n":"1.2.0-en-1\n","Arcanum.PATCH8"}};
+  assert(managed_archive_encoding(hf,"Arcanum.PATCH8",hf_fixture,1)==TIG_TEXT_UNKNOWN);
   added=removed=0;assert(modern_uap_module_load("Arcanum"));assert(added==(french?5:3));assert(strstr(paths[added-(french?2:1)],"hotfix/Arcanum.PATCH8"));
   modern_uap_module_unload();assert(removed==added);for(int i=0;i<added;i++)assert(!strcmp(removed_paths[i],paths[added-1-i]));
   FILE* current=fopen(hotfix_path,"wb");assert(current);fputs(french?"1.2.0-fr-1\n":"1.2.0-en-1\n",current);fclose(current);
+  assert(managed_archive_encoding(hf,"Arcanum.PATCH8",hf_fixture,1)==TIG_TEXT_WINDOWS_1252);
+  assert(managed_archive_encoding(hf,"Arcanum.PATCH8",managed_cp1252,SDL_arraysize(managed_cp1252))==TIG_TEXT_UNKNOWN);
   added=removed=0;assert(modern_uap_load());assert(added==(french?9:8));
   added=removed=0;assert(modern_uap_module_load("Arcanum"));assert(added==(french?5:3));modern_uap_module_unload();assert(removed==added);
   added=removed=0;assert(modern_uap_module_load("Vormantown"));assert(added==1);modern_uap_module_unload();
@@ -235,7 +346,7 @@ int main(void){
   snprintf(hotfix_path,sizeof(hotfix_path),"%s/Arcanum8.dat",hotfix_dir);unlink(hotfix_path);
   added=removed=0;assert(modern_uap_load());assert(added==(french?8:7));
   added=removed=0;fail_at=1;assert(!modern_uap_module_load("Arcanum"));assert(removed==1&&!strcmp(paths[0],removed_paths[0]));fail_at=-1;
-  added=removed=0;fail_at=french?7:6;assert(!modern_uap_load());assert(removed==fail_at);assert(!modern_uap_ready());disabled=false;fail_at=-1;
+  added=removed=0;fail_at=french?7:6;assert(!modern_uap_load());assert(removed==fail_at);assert(!modern_uap_ready());assert(modern_uap_stock_encoding("arcanum3.dat")==TIG_TEXT_UNKNOWN);disabled=false;fail_at=-1;
   char path[260];snprintf(path,260,"modern-ui/uap-%s/active/ready",lang);unlink(path);
  }
  check_french_language_pack();

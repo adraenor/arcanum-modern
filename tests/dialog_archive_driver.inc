@@ -124,7 +124,15 @@ static void check_declared_legacy_fallback(void)
     assert(opened && tig_file_source(opened).encoding==TIG_TEXT_UNKNOWN && !tig_file_fclose(opened));
     assert(tig_file_repository_remove_all());
     /* A different source code page under the same game UTF-8 setting. */
-    assert(tig_file_repository_add_encoded_archive("legacy1252.dat",TIG_TEXT_WINDOWS_1252));
+    assert(tig_file_repository_add("legacy1252.dat"));
+    opened=tig_file_fopen("dlg/fallback.dlg","rt");
+    assert(opened && tig_file_source(opened).encoding==TIG_TEXT_UNKNOWN);
+    uint64_t original_id=tig_file_source(opened).repository_id;
+    tig_file_repository_set_archive_encoding("legacy1252.dat",TIG_TEXT_WINDOWS_1252);
+    assert(tig_file_source(opened).encoding==TIG_TEXT_UNKNOWN && !tig_file_fclose(opened));
+    opened=tig_file_fopen("dlg/fallback.dlg","rt");
+    assert(opened && tig_file_source(opened).encoding==TIG_TEXT_WINDOWS_1252
+        && tig_file_source(opened).repository_id==original_id && !tig_file_fclose(opened));
     memset(&file,0,sizeof(file));SDL_strlcpy(file.path,dlg,sizeof(file.path));
     dialog_load_internal(&file);
     assert(file.source_encoding == TIG_TEXT_WINDOWS_1252 && !file.confirmed_utf8 && file.entries_length == 1);
@@ -140,8 +148,50 @@ static void check_declared_legacy_fallback(void)
     puts("PASS: actual missing-pack DAT CP1251 and CP1252 DLG/MES fallback; raw controls retained, UTF8/unknown/writable precedence");
 }
 
+static void check_stock_metadata(void)
+{
+    const char* stock=".\\Modules\\Vormantown.dat";
+    const char* mes="mes/gamebook.mes";
+    const char* dlg="dlg/fallback.dlg";
+    const char* raw="Jos\xE9\x92s\x85 \xC3\xA9";
+    assert(tig_file_repository_add(stock));
+    /* Unready stock preserves prior raw behavior; declaring the same mounted
+     * stock archive later changes only its open-time provenance. */
+    check_mes_view(mes,MES_TEXT_DISPLAY,raw,false);
+    assert(tig_file_repository_add("arcanum9.dat"));
+    TigFile* opened=tig_file_fopen(mes,"rt");
+    assert(opened && tig_file_source(opened).encoding==TIG_TEXT_UNKNOWN);
+    uint64_t stray_id=tig_file_source(opened).repository_id;
+    assert(!tig_file_fclose(opened));
+    tig_file_repository_set_archive_encoding(stock,TIG_TEXT_WINDOWS_1252);
+    opened=tig_file_fopen(mes,"rt");
+    assert(opened && tig_file_source(opened).repository_id==stray_id
+        && tig_file_source(opened).encoding==TIG_TEXT_UNKNOWN && !tig_file_fclose(opened));
+    /* Simulate the stock module being remounted above stray global data. */
+    assert(tig_file_repository_add(stock));
+    check_mes_view(mes,MES_TEXT_DISPLAY,raw,false);
+    tig_file_repository_set_archive_encoding(stock,TIG_TEXT_WINDOWS_1252);
+    check_mes_view(mes,MES_TEXT_DEFAULT,raw,false);
+    check_mes_view(mes,MES_TEXT_DISPLAY,"José’s… Ã©",true);
+    memset(&file,0,sizeof(file));SDL_strlcpy(file.path,dlg,sizeof(file.path));
+    dialog_load_internal(&file);
+    assert(file.source_encoding==TIG_TEXT_WINDOWS_1252);
+    DialogFileEntry* e=&file.entries[0];
+    DialogState* live=&stru_66DAB8[0].state;
+    dialog_ui_clear_text();
+    assert(dialog_publish_prose(live,0,e->full_text,e->str,""));
+    assert(!strcmp(live->reply,"José’s… Ã© @broken")
+        && !strcmp(dialog_ui_full_text(live,0),"José’s… Ã© @broken"));
+    dialog_entry_free(e);free(file.entries);
+    tig_file_repository_set_archive_encoding(stock,TIG_TEXT_UNKNOWN);
+    check_mes_view(mes,MES_TEXT_DISPLAY,raw,false);
+    assert(tig_file_repository_remove_all());
+    puts("PASS: synthetic stock Vormantown mount metadata, CP1252 C3 A9, Modern/Classic prose, raw bytes and precedence unchanged");
+}
+
 int main(void) {
   use_codec();
+  check_stock_metadata();
   const char *path = "dlg/override.dlg";
   assert(tig_file_repository_add("stock.dat"));
   assert(tig_file_repository_add_pack("pack", declared_encoding));

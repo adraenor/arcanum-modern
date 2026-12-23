@@ -78,6 +78,8 @@ bool tig_file_repository_add_pack(const char* path, TigTextEncoding (*declares_e
 /* Explicit, known legacy archive declaration. Direct or writable opens and
  * unmarked directory overrides never inherit it. */
 bool tig_file_repository_add_encoded_archive(const char* path, TigTextEncoding encoding);
+/* Change metadata on an existing exact archive mount, never its search position. */
+void tig_file_repository_set_archive_encoding(const char* path, TigTextEncoding encoding);
 bool tig_file_repository_remove(const char* path);
 bool tig_file_repository_remove_all(void);
 bool tig_file_repository_guid(const char* path, TigGuid* guid);

@@ -2143,16 +2143,37 @@ bool gamelib_load_data(void)
         tig_file_repository_add(file_list.entries[index].path);
     }
 
-    tig_file_list_destroy(&file_list);
-
     tig_file_mkdir("data");
     tig_file_repository_add("data");
-    if (!modern_uap_load()) return false;
+    if (!modern_uap_load()) {
+        tig_file_list_destroy(&file_list);
+        return false;
+    }
+    for (index = 0; index < file_list.count; index++) {
+        const char* path = file_list.entries[index].path;
+        tig_file_repository_set_archive_encoding(path, modern_uap_stock_encoding(path));
+    }
+    tig_file_list_destroy(&file_list);
     modern_compat_load();
     modern_house_load();
     modern_tutorial_load();
     if (!modern_world_updates_resources_init()) return false;
     return true;
+}
+
+/* Declare only a successfully mounted stock module and its stock patch. */
+static void gamelib_declare_stock_module(const char* module_name)
+{
+    if (!SDL_strcasecmp(module_name, "Arcanum") || !SDL_strcasecmp(module_name, "Vormantown")) {
+        if (gamelib_mod_dat_path[0] != '\0') {
+            tig_file_repository_set_archive_encoding(gamelib_mod_dat_path,
+                modern_uap_stock_encoding(gamelib_mod_dat_path));
+        }
+        if (gamelib_mod_patch_paths[0][0] != '\0') {
+            tig_file_repository_set_archive_encoding(gamelib_mod_patch_paths[0],
+                modern_uap_stock_encoding(gamelib_mod_patch_paths[0]));
+        }
+    }
 }
 
 // 0x404C10
@@ -2200,6 +2221,7 @@ bool gamelib_load_module_data(const char* module_name)
     if (tig_file_is_directory(path1)) {
         tig_file_repository_add(path1);
         strcpy(gamelib_mod_dir_path, path1);
+        gamelib_declare_stock_module(module_name);
         return true;
     }
 
@@ -2212,6 +2234,7 @@ bool gamelib_load_module_data(const char* module_name)
 
         tig_file_repository_add(path1);
         strcpy(gamelib_mod_dir_path, path1);
+        gamelib_declare_stock_module(module_name);
         return true;
     }
 

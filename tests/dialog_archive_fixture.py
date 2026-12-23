@@ -50,7 +50,7 @@ static unsigned tig_file_ignored(const char* p){(void)p;return 0;}
               fs[fs.index('static TigFilePathRedirector tig_file_path_redirector;'):fs.index('typedef struct TigFileIgnore')],
               'static TigFileRepository* tig_file_repositories_head;\nstatic uint64_t tig_file_last_repository_id;',
               functions(fs,'tig_file_repository_id_new tig_file_repository_add_native tig_file_repository_add_path '
-                        'tig_file_repository_add tig_file_repository_add_pack tig_file_repository_add_encoded_archive tig_file_repository_remove_all '
+                        'tig_file_repository_add tig_file_repository_add_pack tig_file_repository_add_encoded_archive tig_file_repository_set_archive_encoding tig_file_repository_remove_all '
                         'tig_file_create tig_file_destroy'),
               fs[fs.index('// 0x530C00'):fs.index('// 0x530F90')],
               functions(fs,'tig_file_fclose tig_file_fopen_native tig_file_fopen tig_file_fopen_repository tig_file_fgets tig_file_filelength tig_file_source tig_file_check_raw_utf8_pack'),
@@ -72,8 +72,11 @@ def write_inputs(directory):
         for name in ('override', 'new'):
             (directory / folder / 'dlg' / (name + '.dlg')).write_bytes(contents)
     (directory / 'pack/pack.json').write_text('{"encoding":"utf-8"}')
+    (directory / 'Modules').mkdir()
     for archive, encoding, first, female in (('legacy.dat', 'cp1251', 'Віктор', 'Пётр'),
-                                             ('legacy1252.dat', 'cp1252', 'Français…', 'José')):
+                                             ('legacy1252.dat', 'cp1252', 'Français…', 'José'),
+                                             ('Modules/Vormantown.dat', 'cp1252', 'José’s… Ã©', 'José'),
+                                             ('arcanum9.dat', 'cp1252', 'stray Ã©', 'José')):
         entries = {
             'dlg\\fallback.dlg': ('{100}{' + first + ' @broken}{' + female + '}{}{17}{101}{command}\n').encode(encoding),
             'mes\\gamebook.mes': ('{1}{' + first + '}{2}{mes/path.dat}\n').encode(encoding),

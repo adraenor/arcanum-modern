@@ -103,6 +103,8 @@ typedef struct ArtTexture {
     tig_art_id_t id;
     SDL_Texture* texture;
     int width, height;
+    Uint64 last_use;
+    bool replacement;
 } ArtTexture;
 
 typedef struct Button {
@@ -239,6 +241,7 @@ static void draw_tactical_spells(void);
 static bool selector_item_binding(int action,int64_t* item,int* spell);
 static const char* character_text(int number);
 static void panels_tick(void);
+static void panel_backdrop(void);
 static void draw_play_panels(void);
 static bool play_sheet(void);
 static const char* game_text(const char* source);
@@ -521,7 +524,7 @@ static float text_measure(int font_id, const char* text)
     return width;
 }
 
-static void text_draw(int font_id, const char* text, float x, float y, SDL_Color color)
+static void text_draw_scaled(int font_id, const char* text, float x, float y, SDL_Color color, float scale)
 {
     NativeFont* font = &fonts[font_id];
     if (!font->texture) return;
@@ -532,13 +535,18 @@ static void text_draw(int font_id, const char* text, float x, float y, SDL_Color
         int c = codepoint(&text);
         stbtt_packedchar* g = &font->glyphs[glyph_index(c)];
         SDL_FRect src = {g->x0, g->y0, g->x1 - g->x0, g->y1 - g->y0};
-        SDL_FRect dst = {pen + g->xoff / font->density,
-            y + font->size + g->yoff / font->density,
-            (g->xoff2 - g->xoff) / font->density,
-            (g->yoff2 - g->yoff) / font->density};
+        SDL_FRect dst = {pen + scale * g->xoff / font->density,
+            y + scale * (font->size + g->yoff / font->density),
+            scale * (g->xoff2 - g->xoff) / font->density,
+            scale * (g->yoff2 - g->yoff) / font->density};
         SDL_RenderTexture(renderer, font->texture, &src, &dst);
-        pen += g->xadvance / font->density;
+        pen += scale * g->xadvance / font->density;
     }
+}
+
+static void text_draw(int font_id, const char* text, float x, float y, SDL_Color color)
+{
+    text_draw_scaled(font_id,text,x,y,color,1);
 }
 
 /* Callers supply the usable width, including any padding they already removed. */
@@ -612,7 +620,7 @@ static bool ornate_menu_style(void)
     switch(mainmenu_ui_window_type_get()) {
     case MM_WINDOW_SINGLE_PLAYER:case MM_WINDOW_PICK_NEW_OR_PREGEN:
     case MM_WINDOW_MAINMENU_IN_PLAY:case MM_WINDOW_MAINMENU_IN_PLAY_LOCKED:
-    case MM_WINDOW_26:case MM_WINDOW_OPTIONS:
+    case MM_WINDOW_OPTIONS:
     case MM_WINDOW_LOAD_GAME:case MM_WINDOW_SAVE_GAME:
     case MM_WINDOW_NEW_CHAR:case MM_WINDOW_PREGEN_CHAR:case MM_WINDOW_CHAREDIT:return true;
     default:return false;
@@ -821,19 +829,36 @@ static SDL_Texture* art_inventory_png(tig_art_id_t id, int* width, int* height)
     return texture;
 }
 
+/* A full inventory cache must not prevent a newly opened sheet from
+ * loading its background and controls. Reuse the least recent slot. */
+static ArtTexture* art_store(tig_art_id_t id,SDL_Texture* texture,int w,int h,bool replacement,Uint64 stamp)
+{
+    if(!texture)return NULL;
+    ArtTexture* slot;
+    if(art_count<(int)SDL_arraysize(arts))slot=&arts[art_count++];
+    else {
+        slot=&arts[0];
+        for(int i=1;i<art_count;i++)if(arts[i].last_use<slot->last_use)slot=&arts[i];
+        if(slot->replacement)art_png_bytes-=(size_t)slot->width*slot->height*4;
+        SDL_DestroyTexture(slot->texture);
+    }
+    *slot=(ArtTexture){id,texture,w,h,stamp,replacement};
+    return slot;
+}
+
 static ArtTexture* art_get(tig_art_id_t id)
 {
-    for (int i=0;i<art_count;i++) if (arts[i].id==id) return &arts[i];
-    if (art_count >= (int)SDL_arraysize(arts)) return NULL;
+    static Uint64 stamp;
+    stamp++;
+    for(int i=0;i<art_count;i++)if(arts[i].id==id) {
+        arts[i].last_use=stamp;
+        return &arts[i];
+    }
     TigArtFrameData fd;
     if (tig_art_frame_data(id,&fd)!=TIG_OK || fd.width<=0 || fd.height<=0) return NULL;
     int png_width, png_height;
     SDL_Texture* png = art_inventory_png(id, &png_width, &png_height);
-    if (png) {
-        ArtTexture* art = &arts[art_count++];
-        *art = (ArtTexture){.id = id, .texture = png, .width = png_width, .height = png_height};
-        return art;
-    }
+    if(png)return art_store(id,png,png_width,png_height,true,stamp);
 
     TigVideoBufferCreateInfo ci = {0};
     ci.width=fd.width; ci.height=fd.height;
@@ -853,11 +878,9 @@ static ArtTexture* art_get(tig_art_id_t id)
         Uint32 p=((Uint32*)((unsigned char*)bd.pixels+y*bd.pitch))[x];
         pixels[y*fd.width+x]=(p&0xFFFFFF)==(ci.background_color&0xFFFFFF) ? 0 : (p|0xFF000000);
     }
-    ArtTexture* art=&arts[art_count++];
-    art->id=id;art->width=fd.width;art->height=fd.height;
-    art->texture=rgba_texture(fd.width,fd.height,pixels);
+    SDL_Texture* texture=rgba_texture(fd.width,fd.height,pixels);
     free(pixels);tig_video_buffer_unlock(vb);tig_video_buffer_destroy(vb);
-    return art;
+    return art_store(id,texture,fd.width,fd.height,false,stamp);
 }
 
 typedef enum {
@@ -1613,7 +1636,7 @@ static bool native_menu(void)
     return type == MM_WINDOW_NEW_CHAR || type == MM_WINDOW_PREGEN_CHAR
         || type == MM_WINDOW_LOAD_GAME || type == MM_WINDOW_SAVE_GAME || type == MM_WINDOW_CHAREDIT
         || type == MM_WINDOW_MAINMENU || type == MM_WINDOW_SINGLE_PLAYER
-        || type == MM_WINDOW_PICK_NEW_OR_PREGEN || type == MM_WINDOW_26
+        || type == MM_WINDOW_PICK_NEW_OR_PREGEN
         || type == MM_WINDOW_MAINMENU_IN_PLAY || type == MM_WINDOW_MAINMENU_IN_PLAY_LOCKED
         || type == MM_WINDOW_OPTIONS;
 }
@@ -1807,7 +1830,7 @@ static bool tutorial_available;
 static bool draw_navigation_menu(MainMenuWindowType type)
 {
     if(!ornate_menu_style())return false;
-    bool pause=type==MM_WINDOW_MAINMENU_IN_PLAY || type==MM_WINDOW_MAINMENU_IN_PLAY_LOCKED || type==MM_WINDOW_26;
+    bool pause=type==MM_WINDOW_MAINMENU_IN_PLAY || type==MM_WINDOW_MAINMENU_IN_PLAY_LOCKED;
     MainMenuWindowInfo* info=sub_5496C0(type);
     SDL_FRect bounds=main_menu_bounds();float scale=bounds.w/1672;
     fill((SDL_FRect){0,0,canvas_w,canvas_h},(SDL_Color){0,0,0,255});
@@ -1825,7 +1848,7 @@ static bool draw_navigation_menu(MainMenuWindowType type)
         int index=pause?(i==0?info->num_buttons-1:i-1):i;
         bool hidden=true;tig_button_is_hidden(info->buttons[index].button_handle,&hidden);
         SDL_FRect rect={bounds.x+645*scale,bounds.y+(first+i*84)*scale,382*scale,72*scale};
-        int label=pause && i==0?34:info->num+index+(type==MM_WINDOW_26 && index>=1?1:0);
+        int label=pause && i==0?34:info->num+index;
         bool saving=info->buttons[index].field_10==MM_WINDOW_SAVE_GAME;
         menu_button(rect,500+index,menu_text(label),!hidden && !(saving && modern_tutorial_active()));
     }
@@ -2307,9 +2330,10 @@ static void draw_menu(void)
     if(type==MM_WINDOW_MAINMENU && !confirming_menu && tutorial_invite){tutorial_draw_invite();return;}
     if(type==MM_WINDOW_MAINMENU && !confirming_menu && draw_main_menu())return;
     bool options = type == MM_WINDOW_OPTIONS;
-    bool pause = type == MM_WINDOW_MAINMENU_IN_PLAY || type == MM_WINDOW_MAINMENU_IN_PLAY_LOCKED || type == MM_WINDOW_26;
+    bool pause = type == MM_WINDOW_MAINMENU_IN_PLAY || type == MM_WINDOW_MAINMENU_IN_PLAY_LOCKED;
     if((pause || type==MM_WINDOW_SINGLE_PLAYER || type==MM_WINDOW_PICK_NEW_OR_PREGEN) && !confirming_menu && draw_navigation_menu(type))return;
-    draw_menu_background();
+    if(type==MM_WINDOW_CHAREDIT)panel_backdrop();
+    else draw_menu_background();
     if (confirming_menu) {draw_choice(confirmation_text,menu_text(260),menu_text(54));return;}
     if(type==MM_WINDOW_NEW_CHAR || type==MM_WINDOW_PREGEN_CHAR) {draw_character_menu();return;}
     if(type==MM_WINDOW_LOAD_GAME || type==MM_WINDOW_SAVE_GAME) {draw_load_menu();return;}
@@ -2337,7 +2361,7 @@ static void draw_menu(void)
         }
         for (int row=0;row<count;row++) {
             int index=pause ? (row==0 ? count-1 : row-1) : row;
-            MesFileEntry entry={0};entry.num=info->num+index+(type==MM_WINDOW_26 && index>=1 ? 1 : 0);
+            MesFileEntry entry={0};entry.num=info->num+index;
             mes_get_msg(mainmenu_ui_mes_file(),&entry);
             char label[256];from_game(entry.str,label,sizeof(label));
             if(pause && row==0) SDL_strlcpy(label,menu_text(34),sizeof(label));
@@ -2549,7 +2573,9 @@ static bool creation_menu_action(int action)
     if(type==MM_WINDOW_CHAREDIT || play_sheet()) {
         if(action>=651 && action<=654) {
             sheet_category=action-650;sheet_page=sheet_selected=0;
-            if(sheet_category==4)sheet_scheme_focus();else sheet_select_detail(sheet_category,0);return true;
+            sheet_select_detail(sheet_category,0);
+            if(sheet_category==4)sheet_scheme_focus();
+            return true;
         }
         if(sheet_category==4 && (action==655 || action==656)) {
             int pages=(modern_charedit_scheme_count()+7)/8;
@@ -3666,7 +3692,7 @@ static bool handle_ui_event(SDL_Event* event)
                     if(event->key.scancode==SDL_SCANCODE_RETURN || event->key.scancode==SDL_SCANCODE_Y) pending_action=450;
                 } else if(event->key.scancode==SDL_SCANCODE_ESCAPE) {
                     if(modern_graphics.deadline) pending_action=416;
-                    else if(type==MM_WINDOW_MAINMENU_IN_PLAY || type==MM_WINDOW_MAINMENU_IN_PLAY_LOCKED || type==MM_WINDOW_26)
+                    else if(type==MM_WINDOW_MAINMENU_IN_PLAY || type==MM_WINDOW_MAINMENU_IN_PLAY_LOCKED)
                         pending_action=500+sub_5496C0(type)->num_buttons-1;
                     else if(type!=MM_WINDOW_MAINMENU) pending_action=405;
                 } else if(event->key.scancode==SDL_SCANCODE_RETURN && modern_graphics.deadline) pending_action=415;
@@ -3791,6 +3817,7 @@ static bool modern_ui_start(void)
         if(top_bar_texture)SDL_SetTextureScaleMode(top_bar_texture,SDL_SCALEMODE_LINEAR);
     }
     bottom_bar_load();
+    sheet_art_load();
     pad_wheel_load();
     confirmation_load();
     SDL_Surface* play_panel=SDL_LoadPNG("modern-ui/play-panel.png");
@@ -4292,6 +4319,7 @@ void modern_ui_exit(void)
     follow_render_clear();
     SDL_DestroyTexture(hud_atlas);hud_atlas=NULL;drawing_hud=false;
     SDL_DestroyTexture(play_panel_texture);play_panel_texture=NULL;drawing_play_panel=false;
+    sheet_art_release();
     SDL_DestroyTexture(skill_icons_texture);skill_icons_texture=NULL;
     SDL_DestroyTexture(control_icons_texture);control_icons_texture=NULL;
     SDL_DestroyTexture(map_texture);map_texture=NULL;

@@ -266,7 +266,7 @@ static void pad_collect_focus(void)
     if(pad_focus_index<0 && pad_focus_count)pad_focus_index=0;
 }
 
-static void pad_sheet_adjust(int dy)
+static void pad_sheet_adjust(int dx)
 {
     if(pad_cursor_mode || pad_draw_context!=pad_screen()
         || pad_focus_index<0 || pad_focus_index>=pad_focus_count)return;
@@ -276,7 +276,7 @@ static void pad_sheet_adjust(int dy)
     else if(sheet_category==1 && action>=660 && action<664)pair=600+(action-660)*2;
     else if(action==641)pair=640;
     else return;
-    int adjust=pair+(dy<0);
+    int adjust=pair+(dx>0);
     if(pad_action_available(adjust)){
         pending_action=adjust;
         modern_pad_log("sheet-adjust",action,adjust);
@@ -311,7 +311,12 @@ static void pad_move_focus(int dx,int dy)
             float y=rects[pad_focus_index].y+rects[pad_focus_index].h/2,best=FLT_MAX,across=FLT_MAX;
             for(int i=0;i<pad_focus_count;i++) {
                 int candidate=pad_focus_nodes[i].action;
-                if(pad_sheet() && action>=600 && action<690 && candidate>=690 && candidate<700)continue;
+                if(pad_sheet() && action>=600 && action<690) {
+                    if((candidate>=690 && candidate<700) || candidate==3000)continue;
+                    /* Small differences in bezel height do not create new rows. */
+                    if(action>=651 && action<=654 && candidate>=651 && candidate<=654)continue;
+                    if(action>=684 && action<=687 && candidate>=684 && candidate<=687)continue;
+                }
                 float step=(rects[i].y+rects[i].h/2-y)*dy;
                 float distance=fabsf(rects[i].x+rects[i].w/2-(rects[pad_focus_index].x+rects[pad_focus_index].w/2));
                 if(step>8 && (step<best-1 || (fabsf(step-best)<=1 && distance<across))) {
@@ -595,7 +600,7 @@ static bool pad_cycle_menu(int step)
         return true;
     }
     if(type==MM_WINDOW_MAINMENU || type==MM_WINDOW_SINGLE_PLAYER || type==MM_WINDOW_PICK_NEW_OR_PREGEN
-        || type==MM_WINDOW_MAINMENU_IN_PLAY || type==MM_WINDOW_MAINMENU_IN_PLAY_LOCKED || type==MM_WINDOW_26) {
+        || type==MM_WINDOW_MAINMENU_IN_PLAY || type==MM_WINDOW_MAINMENU_IN_PLAY_LOCKED) {
         /* These menus have a vertical list. Never execute a choice on a shoulder press. */
         if(pad_focus_count>1) {
             pad_focus_index=(pad_focus_index+step+pad_focus_count)%pad_focus_count;
@@ -846,7 +851,7 @@ static void pad_ui_tick(void)
          * or releasing it before the direction must not trigger another action. */
         const int sheet_stroke=9; /* above the eight encoded directions */
         if(direction>=0 && pad_sheet() && (gamepad.left_trigger || pad_repeat_direction==sheet_stroke)){
-            if(pad_repeat_direction<0 && dy && !dx)pad_sheet_adjust(dy);
+            if(pad_repeat_direction<0 && dx && !dy)pad_sheet_adjust(dx);
             direction=sheet_stroke;
         }else if(direction>=0 && (direction!=pad_repeat_direction || now>=pad_repeat_at)) {
             pad_move_focus(dx,dy);pad_repeat_at=now+(direction!=pad_repeat_direction?350:110);
@@ -1171,7 +1176,7 @@ static void pad_draw(void)
         button_label(0,tr("Cible suivante","Next target"),(SDL_FRect){first+686,y+2,286,36},true,GOLD);
     }
     if(pad_sheet()) {
-        button_label(0,tr("LT + haut/bas : régler les points · LB/RB : changer de zone","LT + up/down: adjust points · LB/RB: switch sections"),
+        button_label(0,tr("LT + gauche (-) / droite (+) · LB/RB (zone)","LT + left (-) / right (+) · LB/RB (section)"),
             (SDL_FRect){x+365,y+2,width-373,36},true,MUTED);
     } else if(pad_options()) {
         button_label(0,tr("Haut/bas : ligne · Gauche/droite : régler · LB/RB : onglets","Up/down: row · Left/right: adjust · LB/RB: tabs"),

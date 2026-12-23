@@ -962,9 +962,6 @@ static TigVideoBuffer* intgame_pc_lens_video_buffer;
 // 0x64C6E8
 static bool dword_64C6E8;
 
-// 0x64C6F0
-static unsigned int intgame_iso_window_flags;
-
 // 0x739F88
 tig_font_handle_t intgame_morph15_white_font;
 
@@ -4551,6 +4548,16 @@ bool intgame_pc_lens_check_pt_unscale(int x, int y)
 {
     hrp_center(&x, &y);
     return intgame_pc_lens_check_pt(x, y);
+}
+
+// Borrow the world layer without any of the overlaid interface windows.
+TigVideoBuffer* intgame_pc_lens_source(void)
+{
+    TigVideoBuffer* buffer;
+    if (tig_window_is_hidden(dword_64C52C) || tig_window_vbid_get(dword_64C52C, &buffer) != TIG_OK) {
+        return NULL;
+    }
+    return buffer;
 }
 
 // 0x551080
@@ -8542,18 +8549,6 @@ void sub_557790(int64_t obj)
     }
 }
 
-// 0x5577D0
-unsigned int intgame_get_iso_window_flags(void)
-{
-    return intgame_iso_window_flags;
-}
-
-// 0x5577E0
-void intgame_set_iso_window_flags(unsigned int flags)
-{
-    intgame_iso_window_flags = flags;
-}
-
 // 0x5577F0
 void intgame_set_iso_window_width(int width)
 {
@@ -8571,7 +8566,7 @@ bool intgame_create_iso_window(tig_window_handle_t* window_handle_ptr)
 {
     TigWindowData window_data;
 
-    window_data.flags = intgame_iso_window_flags | TIG_WINDOW_ALWAYS_ON_BOTTOM | TIG_WINDOW_VIDEO_MEMORY;
+    window_data.flags = TIG_WINDOW_ALWAYS_ON_BOTTOM | TIG_WINDOW_VIDEO_MEMORY;
     window_data.rect.x = 0;
     window_data.rect.y = 0;
     window_data.rect.width = intgame_iso_window_width;

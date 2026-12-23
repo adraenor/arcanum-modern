@@ -23,6 +23,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /source/src/
+            /shared/world_updates_format.h
             /source/first_party/tig/src/database.c
             /source/first_party/tig/include/tig/database.h
             /source/first_party/tig/src/compat.c
@@ -52,6 +53,15 @@ jobs:
           python3 tests/test_follower_limit.py
           python3 tests/test_ce_combat_parity.py
           python3 tests/test_combat_resources.py
+      - name: Check that unbuilt houses are repaired and installed houses keep their state
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_house_install_repair.py
+      - name: Check world update backups, repair and save recovery
+        if: ${{ !cancelled() }}
+        run: |
+          cmake -S tests/world_updates_state -B build/world-update-state -DCMAKE_CXX_FLAGS="-no-pie -fsanitize=address,undefined -fno-sanitize-recover=all"
+          cmake --build build/world-update-state
+          ctest --test-dir build/world-update-state --output-on-failure
       - name: Check Expert turn-based and real-time planning
         run: python3 tests/test_expert_ai.py
       - name: Check controller steering, keyboard handoff and HUD visibility
@@ -170,6 +180,7 @@ jobs:
         run: |
           python3 tests/test_gamepad_inventory.py
           python3 tests/test_inventory_filters.py
+          python3 tests/test_inventory_requirements.py
           python3 tests/test_general_stores.py
           python3 tests/test_panel_preferences.py
           python3 tests/test_inventory_icon_fallback.py

@@ -80,7 +80,7 @@ static bool copy_file_path(const char* dst, const char* src);
 static bool copy_file_stream(TigFile* dst_stream, TigFile* src_stream);
 static bool copy_file_stream_size(TigFile* dst_stream, TigFile* src_stream, size_t size);
 static bool tig_file_archive_worker_native(const char* path, TigFile* stream1, TigFile* stream2);
-static bool tig_file_repository_add_native(const char* path, TigTextEncoding archive_encoding, TigTextEncoding (*declares_encoding)(const char*));
+static bool tig_file_repository_add_native(const char* path, TigTextEncoding (*declares_encoding)(const char*), TigFileMount* mount);
 static bool tig_file_repository_remove_native(const char* file_name);
 static int tig_file_mkdir_ex_native(const char* path);
 static int tig_file_rmdir_ex_native(const char* path);
@@ -598,8 +598,16 @@ void tig_file_exit(void)
     tig_file_repository_remove_all();
 }
 
+static void tig_file_mount_receipt(TigFileMount* mount, const TigFileRepository* repo)
+{
+    if (mount == NULL) return;
+    mount->repository_id = repo->identity;
+    mount->archive = (repo->type & TIG_FILE_REPOSITORY_DATABASE) != 0;
+    strcpy(mount->path, repo->path);
+}
+
 // 0x52ED40
-bool tig_file_repository_add_native(const char* path, TigTextEncoding archive_encoding, TigTextEncoding (*declares_encoding)(const char*))
+bool tig_file_repository_add_native(const char* path, TigTextEncoding (*declares_encoding)(const char*), TigFileMount* mount)
 {
     TigFileRepository* curr;
     TigFileRepository* prev;
@@ -619,7 +627,7 @@ bool tig_file_repository_add_native(const char* path, TigTextEncoding archive_en
     if (curr != NULL) {
         curr->encoding = (curr->type & TIG_FILE_REPOSITORY_DIRECTORY) != 0
             ? (declares_encoding ? declares_encoding(curr->path) : TIG_TEXT_UNKNOWN)
-            : (strcmp(curr->path, path) == 0 ? archive_encoding : TIG_TEXT_UNKNOWN);
+            : TIG_TEXT_UNKNOWN;
         if (prev != NULL) {
             if ((curr->type & TIG_FILE_REPOSITORY_DIRECTORY) != 0
                 && curr->next != NULL
@@ -635,6 +643,7 @@ bool tig_file_repository_add_native(const char* path, TigTextEncoding archive_en
             curr->next = tig_file_repositories_head;
             tig_file_repositories_head = curr;
         }
+        tig_file_mount_receipt(mount, curr);
         return true;
     }
 
@@ -663,6 +672,7 @@ bool tig_file_repository_add_native(const char* path, TigTextEncoding archive_en
 
             compat_join_path(cache_path, sizeof(cache_path), tig_file_repositories_head->path, CACHE_DIR_NAME);
             tig_file_rmdir_recursively_native(cache_path);
+            tig_file_mount_receipt(mount, repo);
 
             return true;
         } else {
@@ -677,13 +687,14 @@ bool tig_file_repository_add_native(const char* path, TigTextEncoding archive_en
 
                 repo->path = STRDUP(path);
                 repo->type = TIG_FILE_REPOSITORY_DATABASE;
-                repo->encoding = archive_encoding;
+                repo->encoding = TIG_TEXT_UNKNOWN;
                 repo->database = database;
 
                 repo->next = tig_file_repositories_head;
                 tig_file_repositories_head = repo;
 
                 tig_debug_printf("TIG File: Added database \"%s\"\n", path);
+                tig_file_mount_receipt(mount, repo);
 
                 return true;
             }
@@ -2263,7 +2274,7 @@ bool tig_file_unarchive(const char* src, const char* dst)
     return tig_file_unarchive_native(native_src, native_dst);
 }
 
-static bool tig_file_repository_add_path(const char* path, TigTextEncoding archive_encoding, TigTextEncoding (*declares_encoding)(const char*))
+static bool tig_file_repository_add_path(const char* path, TigTextEncoding (*declares_encoding)(const char*), TigFileMount* mount)
 {
     char native_path[TIG_MAX_PATH];
 
@@ -2271,36 +2282,33 @@ static bool tig_file_repository_add_path(const char* path, TigTextEncoding archi
     compat_windows_path_to_native(native_path);
     compat_resolve_path(native_path);
 
-    return tig_file_repository_add_native(native_path, archive_encoding, declares_encoding);
+    if (mount != NULL) memset(mount, 0, sizeof(*mount));
+    return tig_file_repository_add_native(native_path, declares_encoding, mount);
 }
 
 bool tig_file_repository_add(const char* path)
 {
-    return tig_file_repository_add_path(path, TIG_TEXT_UNKNOWN, NULL);
+    return tig_file_repository_add_path(path, NULL, NULL);
 }
 
 bool tig_file_repository_add_pack(const char* path, TigTextEncoding (*declares_encoding)(const char*))
 {
-    return tig_file_repository_add_path(path, TIG_TEXT_UNKNOWN, declares_encoding);
+    return tig_file_repository_add_path(path, declares_encoding, NULL);
 }
 
-bool tig_file_repository_add_encoded_archive(const char* path, TigTextEncoding encoding)
+bool tig_file_repository_add_mount(const char* path, TigFileMount* mount)
 {
-    if (encoding != TIG_TEXT_WINDOWS_1250 && encoding != TIG_TEXT_WINDOWS_1251
-        && encoding != TIG_TEXT_WINDOWS_1252) return false;
-    return tig_file_repository_add_path(path, encoding, NULL);
+    return tig_file_repository_add_path(path, NULL, mount);
 }
 
-void tig_file_repository_set_archive_encoding(const char* path, TigTextEncoding encoding)
+void tig_file_repository_set_archive_encoding(const TigFileMount* mount, TigTextEncoding encoding)
 {
-    char native_path[TIG_MAX_PATH];
-
-    strcpy(native_path, path);
-    compat_windows_path_to_native(native_path);
-    compat_resolve_path(native_path);
+    if (mount == NULL || !mount->repository_id || !mount->archive) return;
     for (TigFileRepository* repo = tig_file_repositories_head; repo != NULL; repo = repo->next) {
-        if ((repo->type & TIG_FILE_REPOSITORY_DATABASE) != 0 && strcmp(repo->path, native_path) == 0) {
+        if ((repo->type & TIG_FILE_REPOSITORY_DATABASE) != 0
+            && repo->identity == mount->repository_id && strcmp(repo->path, mount->path) == 0) {
             repo->encoding = encoding;
+            return;
         }
     }
 }

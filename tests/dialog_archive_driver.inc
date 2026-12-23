@@ -72,9 +72,17 @@ static void check_mes_view(const char* path, MesTextView view, const char* expec
     free(mes.data);
 }
 
+static void mount_legacy(const char* path, TigTextEncoding encoding)
+{
+    TigFileMount mount;
+    assert(tig_file_repository_add_mount(path, &mount));
+    assert(mount.archive);
+    tig_file_repository_set_archive_encoding(&mount, encoding);
+}
+
 static void check_declared_legacy_fallback(void)
 {
-    assert(tig_file_repository_add_encoded_archive("legacy.dat",TIG_TEXT_WINDOWS_1251));
+    mount_legacy("legacy.dat",TIG_TEXT_WINDOWS_1251);
     assert(tig_file_repository_add_pack("pack", declared_encoding));
 
     const char* dlg = "dlg/fallback.dlg";
@@ -113,7 +121,7 @@ static void check_declared_legacy_fallback(void)
     /* Repository lookup caches a prior absence; remount just as the real
      * module transition does rather than changing resource search behavior. */
     assert(tig_file_repository_remove_all());
-    assert(tig_file_repository_add_encoded_archive("legacy.dat",TIG_TEXT_WINDOWS_1251));
+    mount_legacy("legacy.dat",TIG_TEXT_WINDOWS_1251);
     assert(tig_file_repository_add_pack("pack", declared_encoding));
     check_mes_view(mes,MES_TEXT_DISPLAY,"Žluťoučký",false);
     opened=tig_file_fopen(mes,"r+b");
@@ -124,11 +132,12 @@ static void check_declared_legacy_fallback(void)
     assert(opened && tig_file_source(opened).encoding==TIG_TEXT_UNKNOWN && !tig_file_fclose(opened));
     assert(tig_file_repository_remove_all());
     /* A different source code page under the same game UTF-8 setting. */
-    assert(tig_file_repository_add("legacy1252.dat"));
+    TigFileMount mount;
+    assert(tig_file_repository_add_mount("legacy1252.dat", &mount));
     opened=tig_file_fopen("dlg/fallback.dlg","rt");
     assert(opened && tig_file_source(opened).encoding==TIG_TEXT_UNKNOWN);
     uint64_t original_id=tig_file_source(opened).repository_id;
-    tig_file_repository_set_archive_encoding("legacy1252.dat",TIG_TEXT_WINDOWS_1252);
+    tig_file_repository_set_archive_encoding(&mount,TIG_TEXT_WINDOWS_1252);
     assert(tig_file_source(opened).encoding==TIG_TEXT_UNKNOWN && !tig_file_fclose(opened));
     opened=tig_file_fopen("dlg/fallback.dlg","rt");
     assert(opened && tig_file_source(opened).encoding==TIG_TEXT_WINDOWS_1252
@@ -154,7 +163,8 @@ static void check_stock_metadata(void)
     const char* mes="mes/gamebook.mes";
     const char* dlg="dlg/fallback.dlg";
     const char* raw="Jos\xE9\x92s\x85 \xC3\xA9";
-    assert(tig_file_repository_add(stock));
+    TigFileMount mount;
+    assert(tig_file_repository_add_mount(stock, &mount));
     /* Unready stock preserves prior raw behavior; declaring the same mounted
      * stock archive later changes only its open-time provenance. */
     check_mes_view(mes,MES_TEXT_DISPLAY,raw,false);
@@ -163,14 +173,14 @@ static void check_stock_metadata(void)
     assert(opened && tig_file_source(opened).encoding==TIG_TEXT_UNKNOWN);
     uint64_t stray_id=tig_file_source(opened).repository_id;
     assert(!tig_file_fclose(opened));
-    tig_file_repository_set_archive_encoding(stock,TIG_TEXT_WINDOWS_1252);
+    tig_file_repository_set_archive_encoding(&mount,TIG_TEXT_WINDOWS_1252);
     opened=tig_file_fopen(mes,"rt");
     assert(opened && tig_file_source(opened).repository_id==stray_id
         && tig_file_source(opened).encoding==TIG_TEXT_UNKNOWN && !tig_file_fclose(opened));
     /* Simulate the stock module being remounted above stray global data. */
-    assert(tig_file_repository_add(stock));
+    assert(tig_file_repository_add_mount(stock, &mount));
     check_mes_view(mes,MES_TEXT_DISPLAY,raw,false);
-    tig_file_repository_set_archive_encoding(stock,TIG_TEXT_WINDOWS_1252);
+    tig_file_repository_set_archive_encoding(&mount,TIG_TEXT_WINDOWS_1252);
     check_mes_view(mes,MES_TEXT_DEFAULT,raw,false);
     check_mes_view(mes,MES_TEXT_DISPLAY,"José’s… Ã©",true);
     memset(&file,0,sizeof(file));SDL_strlcpy(file.path,dlg,sizeof(file.path));
@@ -183,14 +193,74 @@ static void check_stock_metadata(void)
     assert(!strcmp(live->reply,"José’s… Ã© @broken")
         && !strcmp(dialog_ui_full_text(live,0),"José’s… Ã© @broken"));
     dialog_entry_free(e);free(file.entries);
-    tig_file_repository_set_archive_encoding(stock,TIG_TEXT_UNKNOWN);
+    tig_file_repository_set_archive_encoding(&mount,TIG_TEXT_UNKNOWN);
     check_mes_view(mes,MES_TEXT_DISPLAY,raw,false);
     assert(tig_file_repository_remove_all());
     puts("PASS: synthetic stock Vormantown mount metadata, CP1252 C3 A9, Modern/Classic prose, raw bytes and precedence unchanged");
 }
 
+static void copy_fixture(const char* src,const char* dst)
+{
+    FILE* in=fopen(src,"rb");FILE* out=fopen(dst,"wb");
+    assert(in && out);
+    char bytes[256];size_t n;
+    while ((n=fread(bytes,1,sizeof(bytes),in))!=0) assert(fwrite(bytes,1,n,out)==n);
+    assert(!ferror(in) && !fclose(in) && !fclose(out));
+}
+
+static void check_managed_mount_receipt(void)
+{
+    const char* upper="modern-ui/UAP-EN/active/modules/arcanum.patch1";
+    const char* lower=UAP_ROOT_EN "modules/arcanum.patch1";
+    TigFileMount sibling;
+    assert(tig_file_repository_add_mount(upper,&sibling));
+    assert(!strcmp(sibling.path,upper));
+    /* On case-insensitive hosts use the deterministic mount-policy fixture
+     * rather than creating duplicate case siblings. */
+    if (mkdir("modern-ui/uap-en",0700)!=0) {
+        assert(tig_file_repository_remove_all());
+        puts("SKIP: case-sensitive sibling filesystem fixture (policy stub still runs)");
+        return;
+    }
+    assert(!mkdir("modern-ui/uap-en/active",0700));
+    assert(!mkdir("modern-ui/uap-en/active/modules",0700));
+    copy_fixture("legacy1252.dat",lower);
+    FILE* ready=fopen(UAP_ROOT_EN "ready","wb");
+    assert(ready && fputs("2.0.2-en-1\n",ready)>=0 && !fclose(ready));
+    bool exact=true;
+    /* The existing uppercase repository is the real winner after TIG's
+     * case-insensitive duplicate lookup, regardless of enumeration order. */
+    assert(mount_managed(UAP_ROOT_EN,"modules/arcanum.patch1",&exact));
+    assert(!exact);
+    TigFile* opened=tig_file_fopen("mes/gamebook.mes","rt");
+    assert(opened && tig_file_source(opened).repository_id==sibling.repository_id
+        && tig_file_source(opened).encoding==TIG_TEXT_UNKNOWN && !tig_file_fclose(opened));
+    check_mes_view("mes/gamebook.mes",MES_TEXT_DISPLAY,"stray \xC3\xA9",false);
+    assert(tig_file_repository_remove_all());
+
+    assert(!remove(upper) && !rmdir("modern-ui/UAP-EN/active/modules")
+        && !rmdir("modern-ui/UAP-EN/active") && !rmdir("modern-ui/UAP-EN"));
+    exact=true;
+    assert(mount_managed(UAP_ROOT_EN,"modules/arcanum.patch1",&exact) && exact);
+    opened=tig_file_fopen("mes/gamebook.mes","rt");
+    assert(opened && tig_file_source(opened).repository_id!=sibling.repository_id
+        && tig_file_source(opened).encoding==TIG_TEXT_WINDOWS_1252 && !tig_file_fclose(opened));
+    /* An old receipt must never annotate a later mount. */
+    tig_file_repository_set_archive_encoding(&sibling,TIG_TEXT_WINDOWS_1251);
+    check_mes_view("mes/gamebook.mes",MES_TEXT_DISPLAY,"Français…",true);
+    assert(tig_file_repository_remove_all());
+    assert(!remove(UAP_ROOT_EN "ready"));
+    exact=true;
+    assert(mount_managed(UAP_ROOT_EN,"modules/arcanum.patch1",&exact) && exact);
+    opened=tig_file_fopen("mes/gamebook.mes","rt");
+    assert(opened && tig_file_source(opened).encoding==TIG_TEXT_UNKNOWN && !tig_file_fclose(opened));
+    assert(tig_file_repository_remove_all());
+    puts("PASS: actual case-folded sibling mount does not inherit lowercase ready declaration; exact audited mount does; stale receipt and missing marker refused");
+}
+
 int main(void) {
   use_codec();
+  check_managed_mount_receipt();
   check_stock_metadata();
   const char *path = "dlg/override.dlg";
   assert(tig_file_repository_add("stock.dat"));

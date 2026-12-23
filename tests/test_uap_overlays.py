@@ -30,10 +30,14 @@ code=r'''
 enum { SDL_PATHTYPE_DIRECTORY = 1, SDL_PATHTYPE_FILE };
 typedef struct { int type; uint64_t size; } SDL_PathInfo;
 typedef FILE TigFile;
+typedef struct { uint64_t repository_id; bool archive; char path[TIG_MAX_PATH]; } TigFileMount;
 static const char* language;
 /* Simulate a case-sensitive filesystem and the existing case-folding mount
  * choice, even when running this fixture on a case-insensitive host. */
 static const char* effective_case_variant;
+static const char* effective_managed_requested;
+static const char* effective_managed_path;
+static const char* invalidate_ready_on_mount;
 static const char* lower_manifest;
 static const char* upper_manifest;
 static unsigned manifest_reads;
@@ -90,15 +94,28 @@ static bool tig_file_exists(const char* p,void* unused)
 static bool tracked_add(const char* p, TigTextEncoding encoding){assert(added<16);marked[added]=encoding==TIG_TEXT_UTF8;mounted_encoding[added]=encoding;snprintf(paths[added],260,"%s",p);return added++!=fail_at;}
 static const char* mount_choice(const char* path)
 {
+    if (effective_managed_requested && !strcmp(path,effective_managed_requested)) {
+        return effective_managed_path;
+    }
     return effective_case_variant && !strcmp(path,"modern-ui/language-packs/zz/global")
         ? effective_case_variant : path;
 }
 static bool tig_file_repository_add(const char* p){return tracked_add(mount_choice(p),TIG_TEXT_UNKNOWN);}
-static bool tig_file_repository_add_encoded_archive(const char* p,TigTextEncoding encoding)
+static bool tig_file_repository_add_mount(const char* p,TigFileMount* mount)
 {
-    assert(encoding==TIG_TEXT_WINDOWS_1252);
-    return tracked_add(mount_choice(p),encoding);
+    memset(mount,0,sizeof(*mount));
+    const char* effective=mount_choice(p);
+    if (!tracked_add(effective,TIG_TEXT_UNKNOWN)) return false;
+    mount->repository_id=(uint64_t)added;
+    mount->archive=!strstr(effective,"/data");
+    snprintf(mount->path,sizeof(mount->path),"%s",effective);
+    if (invalidate_ready_on_mount && strstr(p,"modules/arcanum.patch1")) {
+        assert(unlink(invalidate_ready_on_mount)==0);
+        invalidate_ready_on_mount=NULL;
+    }
+    return true;
 }
+static void tig_file_repository_set_archive_encoding(const TigFileMount* mount,TigTextEncoding encoding);
 static bool tig_file_repository_add_pack(const char* p,TigTextEncoding (*probe)(const char*))
 {
     const char* effective=mount_choice(p);
@@ -119,10 +136,16 @@ static bool fail_module_dir;
 static unsigned metadata_count;
 static char metadata_paths[8][TIG_MAX_PATH];
 static TigTextEncoding metadata_encoding[8];
-static void tig_file_repository_set_archive_encoding(const char* p,TigTextEncoding encoding)
+static void tig_file_repository_set_archive_encoding(const TigFileMount* mount,TigTextEncoding encoding)
 {
+    if (!mount->repository_id || !mount->archive) return;
+    assert(mount->repository_id<=(uint64_t)added);
+    int index=(int)mount->repository_id-1;
+    assert(!strcmp(paths[index],mount->path));
+    mounted_encoding[index]=encoding;
+    if (!strncmp(mount->path,"modern-ui/",10)) return;
     assert(metadata_count<SDL_arraysize(metadata_paths));
-    snprintf(metadata_paths[metadata_count],TIG_MAX_PATH,"%s",p);
+    snprintf(metadata_paths[metadata_count],TIG_MAX_PATH,"%s",mount->path);
     metadata_encoding[metadata_count++]=encoding;
 }
 static bool tig_file_is_directory(const char* p){(void)p;return !fail_module_dir;}
@@ -233,8 +256,8 @@ int main(void){
   assert(strstr(paths[added-1],"/data"));
   assert(modern_uap_stock_encoding("arcanum3.dat")== (french?TIG_TEXT_UNKNOWN:TIG_TEXT_WINDOWS_1252));
   assert(modern_uap_stock_encoding("Arcanum4.dat")== (french?TIG_TEXT_UNKNOWN:TIG_TEXT_WINDOWS_1252));
-  assert(modern_uap_stock_encoding(".\\Modules\\Vormantown.dat")== (french?TIG_TEXT_UNKNOWN:TIG_TEXT_WINDOWS_1252));
-  assert(modern_uap_stock_encoding(".\\Modules\\Arcanum.patch0")== (french?TIG_TEXT_UNKNOWN:TIG_TEXT_WINDOWS_1252));
+  assert(modern_uap_stock_encoding(".\\Modules\\Vormantown.dat")==TIG_TEXT_UNKNOWN);
+  assert(modern_uap_stock_encoding(".\\Modules\\Arcanum.patch0")==TIG_TEXT_UNKNOWN);
   assert(modern_uap_stock_encoding("arcanum9.dat")==TIG_TEXT_UNKNOWN);
   assert(modern_uap_stock_encoding("data/arcanum3.dat")==TIG_TEXT_UNKNOWN);
   assert(modern_uap_stock_encoding(".\\Modules\\Other.dat")==TIG_TEXT_UNKNOWN);
@@ -252,6 +275,28 @@ int main(void){
   assert(managed_archive_encoding(selected,"global/arcanum5.dat",fixture,1)==TIG_TEXT_UNKNOWN);
   assert(modern_uap_stock_encoding("arcanum3.dat")==TIG_TEXT_UNKNOWN);
   marker(lang,french?"2.0.2-fr-1\n":"2.0.2-en-1\n");
+  if (!french) {
+   effective_managed_requested=UAP_ROOT_EN "global/arcanum5.dat";
+   effective_managed_path="modern-ui/UAP-EN/active/global/arcanum5.dat";
+   added=removed=0;assert(modern_uap_load());
+   assert(!strcmp(paths[0],effective_managed_path) && modern_uap_stock_encoding("arcanum3.dat")==TIG_TEXT_UNKNOWN);
+   effective_managed_requested=NULL;
+   added=removed=0;assert(modern_uap_load());
+   assert(modern_uap_stock_encoding("arcanum3.dat")==TIG_TEXT_WINDOWS_1252);
+   effective_managed_requested=UAP_ROOT_EN "modules/arcanum.patch1";
+   effective_managed_path="modern-ui/UAP-EN/active/modules/arcanum.patch1";
+   added=removed=0;assert(modern_uap_module_load("Arcanum"));
+   assert(!strcmp(paths[0],effective_managed_path) && mounted_encoding[0]==TIG_TEXT_UNKNOWN);
+   assert(modern_uap_stock_encoding(".\\Modules\\Arcanum.dat")==TIG_TEXT_UNKNOWN);
+   modern_uap_module_unload();
+   effective_managed_requested=NULL;
+   added=removed=0;invalidate_ready_on_mount=UAP_ROOT_EN "ready";
+   assert(modern_uap_module_load("Arcanum"));
+   assert(mounted_encoding[0]==TIG_TEXT_UNKNOWN && modern_uap_stock_encoding(".\\Modules\\Arcanum.dat")==TIG_TEXT_UNKNOWN);
+   modern_uap_module_unload();
+   marker("en","2.0.2-en-1\n");
+   added=removed=0;assert(modern_uap_load());
+  }
   check_stock_module_mount(french);
   added=removed=0;assert(modern_uap_module_load("Arcanum"));assert(added==(french?3:2));
   assert(strstr(paths[0],"arcanum.patch1") && strstr(paths[1],"arcanum.patch9"));

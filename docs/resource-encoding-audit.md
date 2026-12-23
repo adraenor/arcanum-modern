@@ -13,7 +13,15 @@ The supported ready marker and the exact mount path declare installation
 provenance, not cryptographic proof of the bytes on every open: the DAT reader
 reopens the archive and user replacement after installation can invalidate the
 installation contract. Unrecognized or unaudited sources remain unknown.
-Manual UAP without a managed base does not declare stock archives.
+TIG returns the actual held repository's path and identity at mount time.
+Managed declarations require that exact path (separator normalization only,
+not case folding) to match the marker-validated root and archive route.
+A case-folded sibling remains mounted in its original search position but is
+unknown, and such a mismatch blocks a stock declaration for the affected
+base/module. A marker is rechecked after the mount, never substituted with
+another root's marker. Metadata changes address the still-held mount identity,
+not a second filesystem lookup. Manual UAP without a managed base does not
+declare stock archives.
 
 ## Local read-only audit 2026-12-23
 

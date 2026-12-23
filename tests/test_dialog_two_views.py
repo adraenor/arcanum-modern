@@ -84,6 +84,13 @@ static int64_t name_viewer;
 static unsigned name_lookups;
 static void object_examine_bounded(int64_t obj,int64_t viewer,char* out,size_t cap)
 {assert(obj==1);name_viewer=viewer;++name_lookups;SDL_strlcpy(out,name_value,cap);}
+enum { PLAYER_NAME_LIMIT=22, PLAYER_NAME_TEXT_CAPACITY=768, OBJ_F_TYPE, OBJ_TYPE_PC };
+static int obj_field_int32_get(int64_t obj,int field){(void)obj;(void)field;return OBJ_TYPE_PC;}
+static bool old_name;
+static const char* modern_ui_player_text(const char* raw,size_t limit,char* buffer,size_t cap)
+{(void)limit;(void)buffer;(void)cap;return old_name?"Юрій":raw;}
+static void object_examine_display(int64_t obj,int64_t viewer,char* out,size_t cap)
+{object_examine_bounded(obj,viewer,out,cap);if(old_name)SDL_strlcpy(out,"Юрій",cap);}
 static void object_examine(int64_t obj,int64_t viewer,char* out)
 {assert(obj==1);(void)viewer;strcpy(out,name_value);}
 static void modern_ui_normalize_game_text(const char* src,char* dst,size_t cap)
@@ -100,7 +107,7 @@ static void dialog_entry_free(DialogFileEntry*);
     game.index('static char* dialog_reply_write'):game.index('static int64_t dialog_speaker;')
  ] + game[game.index('typedef struct DialogProseView'):game.index('static void dialog_prose_append')] + chr(10).join(function(game,n) for n in [
     'dialog_load_internal','dialog_parse_entry','dialog_parse_field','dialog_entry_compare',
-    'dialog_entry_copy','dialog_entry_free','sub_416B00','dialog_prose_append','dialog_expand_prose','dialog_publish_prose'
+    'dialog_entry_copy','dialog_entry_free','dialog_prose_append','dialog_player_name','dialog_expand_player_name','sub_416B00','dialog_expand_prose','dialog_publish_prose'
 ]) + r'''
 
 #ifdef ARCHIVE_FIXTURE
@@ -176,6 +183,18 @@ int main(int argc,char** argv)
     char stock[1000];
     sub_416B00(stock,legacy,live);
     assert(strlen(stock)==992);
+    /* The readable name is longer, and the line still fits exactly. */
+    old_name=true;
+    char* readable=malloc(1000);assert(readable);
+    sub_416B00(readable,legacy,live);assert(strlen(readable)==999 && !strncmp(readable,"Юрій",8) && !strcmp(readable+8,stock+1));
+    char greeting[]="Hi, @pcname@";
+    sub_416B00(readable,greeting,live);assert(!strcmp(readable,"Hi, Юрій"));
+    free(readable);
+    /* A name from an older encoding is readable in both views. */
+    name_value="\xDE\xF0\xB3\xE9";
+    assert(dialog_publish_prose(live,0,"Hi, @pcname@ @npcname@!","Hi, @pcname@ @npcname@!",""));
+    assert(!strcmp(dialog_ui_full_text(live,0),"Hi, Юрій Юрій!") && !strcmp(live->reply,"Hi, Юрій Юрій!"));
+    name_value="A";old_name=false;
     unsigned lookups=name_lookups;
     for(int field=0;field<=1;++field) {
         const char* prefix=field ? "[7]" : "";

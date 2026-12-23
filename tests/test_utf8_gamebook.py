@@ -7,6 +7,8 @@ import shlex
 import subprocess
 import tempfile
 
+from player_text_fixture import legacy_setting_source
+
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / 'source/src'
 
@@ -210,6 +212,7 @@ static void menu_button(SDL_FRect r,int action,const char* label,bool enabled) {
 }
 static const char* menu_text(int n) {(void)n;return "Close";}
 '''
+code += '\n' + legacy_setting_source(SRC / 'ui')
 code += '\n' + '\n'.join(function(modern, name) for name in (
     'load_settings', 'menu_paragraph_aligned', 'menu_paragraph',
 ))

@@ -2433,12 +2433,73 @@ bool dialog_search(int dlg, DialogFileEntry* entry)
     return true;
 }
 
+/* Both name tokens print the name of `pc_obj`. Returns a readable copy when it
+ * is a player's name stored in an older encoding, else NULL. */
+static const char* dialog_player_name(DialogState* state, char* buffer, size_t capacity)
+{
+    char name[PLAYER_NAME_TEXT_CAPACITY];
+
+    if (obj_field_int32_get(state->pc_obj, OBJ_F_TYPE) != OBJ_TYPE_PC) return NULL;
+    object_examine_bounded(state->pc_obj, OBJ_HANDLE_NULL, name, sizeof(name));
+    const char* readable = modern_ui_player_text(name, PLAYER_NAME_LIMIT, buffer, capacity);
+    return readable == name ? NULL : readable;
+}
+
+/* Each view stops at its first capped span, rather than skipping a scalar. */
+typedef struct DialogProseView {
+    char* out;
+    size_t length;
+    size_t limit;
+    bool complete;
+} DialogProseView;
+
+static void dialog_prose_append(DialogProseView* view, const char* src, size_t size)
+{
+    if (view->complete) return;
+    size_t take = dialog_utf8_prefix_length(src, size, view->limit - view->length);
+    memcpy(view->out + view->length, src, take);
+    view->length += take;
+    view->out[view->length] = '\0';
+    view->complete = take != size;
+}
+
+/* A readable name can take more bytes than the stored one, so the line ends at
+ * the last whole character that fits. */
+static void dialog_expand_player_name(char* dst, const char* src, const char* player_name)
+{
+    DialogProseView view = { dst, 0, DIALOG_CLASSIC_TEXT_CAPACITY - 1, false };
+    const char* start;
+    const char* end;
+
+    *dst = '\0';
+    while ((start = strchr(src, '@')) != NULL && (end = strchr(start + 1, '@')) != NULL) {
+        size_t size = (size_t)(end - start - 1);
+        dialog_prose_append(&view, src, (size_t)(start - src));
+        if ((size == 6 && SDL_strncasecmp(start + 1, "pcname", size) == 0)
+            || (size == 7 && SDL_strncasecmp(start + 1, "npcname", size) == 0)) {
+            dialog_prose_append(&view, player_name, strlen(player_name));
+        }
+        src = end + 1;
+    }
+    dialog_prose_append(&view, src, strlen(src));
+}
+
 // 0x416B00
 void sub_416B00(char* dst, char* src, DialogState* a3)
 {
     char* remainder;
     char* start;
     char* end;
+    char readable[PLAYER_NAME_TEXT_CAPACITY];
+    const char* player_name = NULL;
+
+    if (strchr(src, '@') != NULL) {
+        player_name = dialog_player_name(a3, readable, sizeof(readable));
+        if (player_name != NULL) {
+            dialog_expand_player_name(dst, src, player_name);
+            return;
+        }
+    }
 
     remainder = src;
     *dst = '\0';
@@ -2462,24 +2523,6 @@ void sub_416B00(char* dst, char* src, DialogState* a3)
     }
 
     strcat(dst, remainder);
-}
-
-/* Each view stops at its first capped span, rather than skipping a scalar. */
-typedef struct DialogProseView {
-    char* out;
-    size_t length;
-    size_t limit;
-    bool complete;
-} DialogProseView;
-
-static void dialog_prose_append(DialogProseView* view, const char* src, size_t size)
-{
-    if (view->complete) return;
-    size_t take = dialog_utf8_prefix_length(src, size, view->limit - view->length);
-    memcpy(view->out + view->length, src, take);
-    view->length += take;
-    view->out[view->length] = '\0';
-    view->complete = take != size;
 }
 
 static void dialog_expand_prose(DialogState* state, DialogProseView* modern, DialogProseView* classic,
@@ -2512,7 +2555,7 @@ static void dialog_expand_prose(DialogState* state, DialogProseView* modern, Dia
             /* A malformed byte can expand to a three-byte replacement. */
             char converted[3 * sizeof(name)];
             /* Evaluate a shared substitution once, with the stock object/viewer pairing. */
-            object_examine_bounded(state->pc_obj, pc ? OBJ_HANDLE_NULL : state->npc_obj, name, sizeof(name));
+            object_examine_display(state->pc_obj, pc ? OBJ_HANDLE_NULL : state->npc_obj, name, sizeof(name));
             size_t name_size = strlen(name);
             bool name_capped = name_size == sizeof(name) - 1;
             if (name_capped) {

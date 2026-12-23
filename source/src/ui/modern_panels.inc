@@ -270,7 +270,7 @@ static void panel_backdrop(void)
 static const char* actor_name(int64_t obj)
 {
     static char text[1024];text[0]=0;
-    if(obj)object_examine(obj,player_get_local_pc_obj(),text);
+    if(obj)object_examine_display(obj,player_get_local_pc_obj(),text,sizeof(text));
     return game_text(text);
 }
 static void inventory_grid(SDL_FRect r,int legacy_x,int legacy_y,int rows,int scroll)
@@ -955,7 +955,9 @@ static void draw_travel_labels(const ModernMap* map,SDL_FRect dest,float scale)
         float px=dest.x+(label->x-map->offset_x)*scale;
         float py=dest.y+(label->y-map->offset_y)*scale;
         if(!inside(dest,px,py))continue;
-        const char* name=game_text(label->text);
+        char readable[3*250];
+        const char* name=game_text(label->typed
+            ?modern_ui_player_text(label->text,PLAYER_NOTE_LIMIT,readable,sizeof(readable)):label->text);
         float width=fminf(text_measure(0,name)+10,dest.w-8);
         float x=px+14+label->offset_x*scale,y=py-height/2+label->offset_y*scale;
         if(x+width>dest.x+dest.w-4)x=px-width-14;

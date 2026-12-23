@@ -1266,7 +1266,7 @@ void charedit_refresh_basic_info(void)
 
     sub_55B880(charedit_window_handle, charedit_flare12_white_font, stru_5C81E0, NULL, -1, 13);
 
-    object_examine_bounded(charedit_obj, charedit_obj, name, sizeof(name));
+    object_examine_display(charedit_obj, charedit_obj, name, sizeof(name));
     charedit_trim_text(name, charedit_morph15_yellow_font, 243);
 
     snprintf(buffers[0], sizeof(buffers[0]),

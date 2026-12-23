@@ -23,13 +23,13 @@ static bool textedit_ui_validate(char ch);
 static int textedit_ui_focused;
 
 /**
- * Buffer to store the initial value of the text edit control.
- *
- * NOTE: Odd buffer size.
+ * Buffer to store the initial value of the text edit control. It must hold the
+ * longest text any control can start with: a map note from a save has up to 249
+ * bytes.
  *
  * 0x66D9D8
  */
-static char textedit_ui_backup[204];
+static char textedit_ui_backup[256];
 
 /**
  * Pointer to the currently focused text edit control.

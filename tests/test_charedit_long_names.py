@@ -69,6 +69,13 @@ static const char* book_font_data = "loaded";
 static GameTextEncoding floating_text_encoding(void) { return encoding; }
 """ + function('floating_text_step', floating) + function('classic_utf8_tail', classic) \
     + function('modern_ui_classic_trim_offset', classic) + r"""
+enum { PLAYER_NAME_LIMIT = 22, PLAYER_NAME_TEXT_CAPACITY = 768 };
+/* test_player_text.py covers names from an older encoding. */
+static const char* modern_ui_player_text(const char* raw, size_t limit, char* buffer, size_t capacity)
+{
+    (void)limit; (void)buffer; (void)capacity;
+    return raw;
+}
 static size_t SDL_strlcpy(char* dst, const char* src, size_t size)
 {
     size_t len = strlen(src);
@@ -155,7 +162,8 @@ static void sub_55B880(int window, int font, S5C8150* items, const char** list, 
     if (list && items == &stru_5C8150[3]) snprintf(drawn, sizeof(drawn), "%s", list[0]);
 }
 """ + ''.join(function(name, objects) for name in (
-    'object_examine_copy', 'object_examine_impl', 'object_examine', 'object_examine_bounded')) \
+    'object_examine_copy', 'object_examine_impl', 'object_examine', 'object_examine_bounded',
+    'object_examine_display')) \
     + function('charedit_trim_text') \
     + function('charedit_refresh_basic_info') + r"""
 static void component_lines(void)

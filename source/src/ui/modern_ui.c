@@ -406,6 +406,7 @@ const char* modern_ui_translate(const char* fr, const char* en)
 #include "modern_encoding.h"
 #include "modern_floating_text.inc"
 #include "modern_classic_text.inc"
+#include "modern_player_text.inc"
 
 /* The engine's message line carries text in the game's encoding; Modern
  * decodes it again for the HUD. Classic shows it too, so like floating text
@@ -1219,9 +1220,10 @@ static void log_font_build(Uint64 started, int failed, int reduced)
     static const char* names[] = {"windows-1252", "windows-1250", "windows-1251", "utf-8"};
     FILE* log = fopen("ArcanumModern/text-rendering.log", "w");
     if (!log) return;
-    fprintf(log, "encoding=%s source=%s output=%dx%d scale=%d button_scale=%d fonts_failed=%d "
+    fprintf(log, "encoding=%s source=%s legacy=%s output=%dx%d scale=%d button_scale=%d fonts_failed=%d "
                  "fonts_resampled=%d elapsed_ms=%llu\n",
-        names[game_encoding], encoding_source, output_width, output_height, text_scale, button_scale,
+        names[game_encoding], encoding_source, legacy_encoding_known ? names[legacy_encoding] : "none",
+        output_width, output_height, text_scale, button_scale,
         failed, reduced, (unsigned long long)(SDL_GetTicks() - started));
     fclose(log);
 }
@@ -1730,6 +1732,13 @@ static const char* game_text(const char* source)
     return result;
 }
 
+/* A name or description typed by the player, ready to draw. */
+static const char* player_name_text(const char* source)
+{
+    char readable[PLAYER_NAME_TEXT_CAPACITY];
+    return game_text(modern_ui_player_text(source,PLAYER_NAME_LIMIT,readable,sizeof(readable)));
+}
+
 /* Keep the original text alive for the body. The ordinary MES reader already
  * caps the whole record at MAX_STRING, not the Classic name buffer size. */
 static const char* modern_background_name(const char* record)
@@ -2202,7 +2211,7 @@ static void draw_load_menu(void)
     for(int row=0;row<8;row++) {
         int index=save_page*8+row;if(index>=info->cnt)break;
         text_in_button((SDL_FRect){left,y+104+row*62,lw,54},550+row,
-            game_text(modern_mainmenu_save_name(index)),info->selected_index==index,true);
+            saving && index==0?game_text(modern_mainmenu_save_name(index)):player_name_text(modern_mainmenu_save_name(index)),info->selected_index==index,true);
     }
     if(!info->cnt) centered(1,menu_text(5005),left+lw/2,y+290,MUTED);
     menu_button((SDL_FRect){left,y+632,65,48},560,"<",save_page>0);
@@ -2219,7 +2228,7 @@ static void draw_load_menu(void)
         int64_t pc=player_get_local_pc_obj();
         if(pc) {
             draw_portrait(portrait_get(pc),(SDL_FRect){right+rw/2-100,y+110,200,200});
-            char name[2048];object_examine(pc,pc,name);
+            char name[2048];object_examine_display(pc,pc,name,sizeof(name));
             centered(2,game_text(name),right+rw/2,y+334,GOLD);
             char level[160];snprintf(level,sizeof(level),"%s : %d",game_text(stat_name(STAT_LEVEL)),stat_level_get(pc,STAT_LEVEL));
             centered(1,level,right+rw/2,y+374,MUTED);
@@ -2229,7 +2238,7 @@ static void draw_load_menu(void)
         fitted_texture(save_texture,thumbnail_width,thumbnail_height,preview);outline(preview,MUTED);
     }
     if(save) {
-        text_draw(2,game_text(save->pc_name),right,y+422,GOLD);
+        text_draw(2,player_name_text(save->pc_name),right,y+422,GOLD);
         char level[160],date[80],time[80];
         snprintf(level,sizeof(level),"%s : %d",game_text(stat_name(STAT_LEVEL)),save->pc_level);
         text_draw(1,level,right,y+462,GOLD);
@@ -2238,7 +2247,7 @@ static void draw_load_menu(void)
         datetime_format_date(&saved_time,date,sizeof(date));datetime_format_time(&saved_time,time,sizeof(time));
         char when[180];snprintf(when,sizeof(when),"%s  %s",date,time);
         text_draw(0,game_text(when),right,y+535,MUTED);
-        menu_paragraph(game_text(save->description),(SDL_FRect){right,y+574,rw,81},0,GOLD);
+        menu_paragraph(player_name_text(save->description),(SDL_FRect){right,y+574,rw,81},0,GOLD);
         if(!saving && save->version!=25)text_draw(1,menu_text(5004),right,y+666,(SDL_Color){230,120,95,255});
     }
     if(saving && info->selected_index==0) {
@@ -3371,6 +3380,7 @@ static void save_settings(void)
         fprintf(f,"CompareEquipment=%d\nShowMapNotes=%d\nJournalFavoritesOnly=%d\n",
             (int)inventory_compare,(int)memos_visible,(int)journal_favorites_default);
         if (*configured_encoding) fprintf(f, "GameEncoding=%s\n", configured_encoding);
+        if (*configured_legacy_encoding) fprintf(f, "LegacyGameEncoding=%s\n", configured_legacy_encoding);
         if(fclose(f)==0) SDL_RenamePath("modern-ui/settings.ini.tmp","modern-ui/settings.ini");
     }
 }
@@ -3392,10 +3402,12 @@ static void load_settings(void)
     inventory_compare=true;memos_visible=true;journal_favorites_default=false;
     FILE* file=fopen(GAME_TEXT_SETTINGS_PATH,"r");
     configured_encoding[0] = 0;
+    configured_legacy_encoding[0] = 0;
     char line[GAME_TEXT_SETTINGS_LINE_CAPACITY];int value,legacy_book=0;bool explicit_scale=false;
     while(file && fgets(line,sizeof(line),file)) {
         char trailing;
         if(game_text_read_encoding_line(line,configured_encoding))continue;
+        if(read_legacy_encoding_line(line))continue;
         if(sscanf(line,"TextScale=%d",&value)==1 && value>=75 && value<=150 && value%25==0){text_scale=value;explicit_scale=true;}
         else if(sscanf(line,"TextSize=%d",&value)==1 && value>=16 && value<=26)legacy_book=25*((value+2)/5);
         else if(sscanf(line,"ButtonTextScale=%d",&value)==1 && value>=75 && value<=150 && value%25==0)button_scale=value;
@@ -3415,6 +3427,7 @@ static void load_settings(void)
     if (*selection && game_encoding == GAME_TEXT_CP1252
         && SDL_strcasecmp(selection, "windows-1252") && SDL_strcasecmp(selection, "cp1252"))
         encoding_source = "invalid-fallback";
+    select_legacy_encoding();
     settings_loaded = true;
     if(!explicit_scale && legacy_book)text_scale=legacy_book;
     if(!button_scale)button_scale=explicit_scale?text_scale:100;

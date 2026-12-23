@@ -989,7 +989,7 @@ bool inven_ui_create(int64_t pc_obj, int64_t target_obj, int mode)
     dword_681510 = 5;
 
     if (qword_6813A8 != OBJ_HANDLE_NULL) {
-        object_examine(qword_682C78, inven_ui_pc_obj, byte_682C8C);
+        object_examine_display(qword_682C78, inven_ui_pc_obj, byte_682C8C, sizeof(byte_682C8C));
         dword_681510 = 4;
         if (inven_ui_mode == INVEN_UI_MODE_BARTER) {
             dword_681510 = 5;

@@ -1113,7 +1113,7 @@ static void pad_draw_interaction(void)
     SDL_FRect bounds={rect.x*sx-3,rect.y*sy-3,rect.width*sx+6,rect.height*sy+6};
     pad_draw_silhouette(obj,rect,sx,sy,GOLD);
     char raw[MAX_STRING]="";
-    object_examine(obj,player_get_local_pc_obj(),raw);
+    object_examine_display(obj,player_get_local_pc_obj(),raw,sizeof(raw));
     const char* name=game_text(raw);
     float width=*name?fminf(420,text_measure(0,name)+54):38;
     float height=fmaxf(38,text_line_height()+6);

@@ -251,7 +251,7 @@ static void sheet_identity(int64_t obj,SDL_FRect board,bool playing)
         sheet_region(portrait,3000);
         sheet_hint(portrait,tr("Changer de portrait","Change portrait"));
     }
-    char name[512];sub_57CD60(player_get_local_pc_obj(),obj,name);
+    char name[MAX_STRING];sub_57CD60(player_get_local_pc_obj(),obj,name);
     sheet_readout(3,game_text(name),sheet_rect(board,214,13,239,20),false,SHEET_GOLD);
     const int fields[]={1,0,2,4,5,6};
     for(int i=0;i<6;i++) {

@@ -2433,12 +2433,38 @@ bool dialog_search(int dlg, DialogFileEntry* entry)
     return true;
 }
 
+/* Both name tokens print the name of `pc_obj`. Returns a readable copy when it
+ * is a player's name stored in an older encoding, else NULL. */
+static const char* dialog_player_name(DialogState* state, char* buffer, size_t capacity)
+{
+    char name[PLAYER_NAME_TEXT_CAPACITY];
+
+    if (obj_field_int32_get(state->pc_obj, OBJ_F_TYPE) != OBJ_TYPE_PC) return NULL;
+    object_examine_bounded(state->pc_obj, OBJ_HANDLE_NULL, name, sizeof(name));
+    const char* readable = modern_ui_player_text(name, PLAYER_NAME_LIMIT, buffer, capacity);
+    return readable == name ? NULL : readable;
+}
+
 // 0x416B00
 void sub_416B00(char* dst, char* src, DialogState* a3)
 {
     char* remainder;
     char* start;
     char* end;
+    char readable[PLAYER_NAME_TEXT_CAPACITY];
+    const char* player_name = NULL;
+
+    if (strchr(src, '@') != NULL) {
+        player_name = dialog_player_name(a3, readable, sizeof(readable));
+        if (player_name != NULL) {
+            // A readable name can be longer, and `dst` has no size here.
+            size_t size = strlen(src);
+            for (start = src; (start = strchr(start, '@')) != NULL; start++) {
+                size += strlen(player_name);
+            }
+            if (size >= DIALOG_CLASSIC_TEXT_CAPACITY) player_name = NULL;
+        }
+    }
 
     remainder = src;
     *dst = '\0';
@@ -2449,7 +2475,10 @@ void sub_416B00(char* dst, char* src, DialogState* a3)
         strcat(dst, remainder);
         end = strchr(start + 1, '@');
         *end = '\0';
-        if (SDL_strcasecmp(start + 1, "pcname") == 0) {
+        if (player_name != NULL
+            && (SDL_strcasecmp(start + 1, "pcname") == 0 || SDL_strcasecmp(start + 1, "npcname") == 0)) {
+            strcat(dst, player_name);
+        } else if (SDL_strcasecmp(start + 1, "pcname") == 0) {
             object_examine(a3->pc_obj, OBJ_HANDLE_NULL, dst + strlen(dst));
         } else if (SDL_strcasecmp(start + 1, "npcname") == 0) {
             object_examine(a3->pc_obj, a3->npc_obj, dst + strlen(dst));
@@ -2512,7 +2541,7 @@ static void dialog_expand_prose(DialogState* state, DialogProseView* modern, Dia
             /* A malformed byte can expand to a three-byte replacement. */
             char converted[3 * sizeof(name)];
             /* Evaluate a shared substitution once, with the stock object/viewer pairing. */
-            object_examine_bounded(state->pc_obj, pc ? OBJ_HANDLE_NULL : state->npc_obj, name, sizeof(name));
+            object_examine_display(state->pc_obj, pc ? OBJ_HANDLE_NULL : state->npc_obj, name, sizeof(name));
             size_t name_size = strlen(name);
             bool name_capped = name_size == sizeof(name) - 1;
             if (name_capped) {

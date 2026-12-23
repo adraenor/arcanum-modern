@@ -9040,7 +9040,7 @@ bool modern_examine_begin(int64_t pc,int64_t object)
     if(!modern_ui_enabled() || modern_details_capture || intgame_iso_window_type!=ROTWIN_TYPE_MSG)return false;
     memset(&modern_hover_snapshot,0,sizeof(modern_hover_snapshot));
     modern_hover_snapshot.icon=modern_hover_snapshot.portrait=-1;
-    char name[MAX_STRING];object_examine(object,pc,name);
+    char name[MAX_STRING];object_examine_display(object,pc,name,sizeof(name));
     snprintf(modern_hover_snapshot.title,sizeof(modern_hover_snapshot.title),"%s",name);
     modern_hover_object=object;
     modern_details_capture=&modern_hover_snapshot;modern_details_passthrough=true;

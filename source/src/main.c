@@ -251,6 +251,8 @@ int main(int argc, char** argv)
     if (tig_init(&init_info) != TIG_OK) {
         return EXIT_SUCCESS; // FIXME: Should be `EXIT_FAILURE`.
     }
+    // Keep controller discovery alive across both logos until the UI takes over.
+    bool startup_gamepad = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     modern_movie_init();
 
     /* Apply the saved output mode before the splash is first presented.
@@ -342,6 +344,7 @@ int main(int argc, char** argv)
 
     gamelib_splash_clear();
     modern_ui_init();
+    if (startup_gamepad) SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
     char* map_executable = modern_maps_executable(argv[0]);
     bool maps_continue = worlded_test || modern_ui_prepare_maps(map_executable);
     SDL_free(map_executable);

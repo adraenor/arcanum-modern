@@ -123,7 +123,8 @@ jobs:
           python3 tests/test_house_catalog.py
           ./build.sh
           test -s build/linux-x64/libmap_tiles.a
-          cmake --build build/linux-x64 --target check-name-input check-gamepad check-save-directory check-ui-images
+          cmake --build build/linux-x64 --target check-name-input check-gamepad check-movie check-save-directory check-ui-images
+          python3 tests/test_movie_gamepad.py build/linux-x64/check-movie
           build/linux-x64/check-ui-images
           (cd "$(mktemp -d)" && "$GITHUB_WORKSPACE/build/linux-x64/check-save-directory")
           build/linux-x64/check-name-input
@@ -207,7 +208,7 @@ jobs:
           export PATH="$RUNNER_TEMP/rust-windows/bin:$PATH"
           bash ./build-windows.sh
           test -s build/windows-x64/libmap_tiles.a
-          cmake --build build/windows-x64 --target check-utf8-files check-name-input check-gamepad check-save-directory worlded-native-inventory
+          cmake --build build/windows-x64 --target check-utf8-files check-name-input check-gamepad check-movie check-save-directory worlded-native-inventory
       - run: ccache -s
       - name: Build setup and verify ZIP
         run: |
@@ -227,6 +228,7 @@ jobs:
             build/windows-x64/check-name-input.exe
             build/windows-x64/check-save-directory.exe
             build/windows-x64/check-gamepad.exe
+            build/windows-x64/check-movie.exe
             build/launcher/launcher-tests.exe
           if-no-files-found: error
       - uses: actions/upload-artifact@v7.0.2
@@ -371,6 +373,9 @@ jobs:
           Expand-Archive ./dist/ArcanumModern-windows-x64.zip "$env:RUNNER_TEMP/movie-runtime"
           $process = Start-Process "$env:RUNNER_TEMP/movie-runtime/arcanum-modern.exe" -ArgumentList '--check-movies' -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "Movie decoder runtime failed: $($process.ExitCode)" }
+          $env:PATH = "$env:RUNNER_TEMP/movie-runtime;$env:PATH"
+          python tests/test_movie_gamepad.py ./checks/windows-x64/check-movie.exe
+          if ($LASTEXITCODE) { throw "Movie controller test failed: $LASTEXITCODE" }
       - name: Test packaged SDL launcher on Windows
         shell: pwsh
         run: |

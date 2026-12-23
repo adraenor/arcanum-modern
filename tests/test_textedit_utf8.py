@@ -291,6 +291,15 @@ static void check_utf8(void)
     check_limit_change("\u0436");
     check_limit_change("\u20ac");
 
+    /* The same holds when the wider letter replaces a narrower one. */
+    open_field(8, "abcdefg");
+    press(SDLK_HOME, 1);
+    press(SDLK_INSERT, 1);
+    changes = 0;
+    type("\u0436\u0436");
+    expect("\u0436bcdefg", 2);
+    assert(changes == 1);
+
     /* Path checks still apply, and half a letter is never stored. */
     open_field(23, "");
     edit.flags = TEXTEDIT_PATH_SAFE;

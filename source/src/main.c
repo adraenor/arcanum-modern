@@ -857,7 +857,7 @@ void handle_mouse_scroll(void)
     }
     active = active || above_window;
 #endif
-    if (!active) {
+    if (!active || modern_gamepad_pointer_parked()) {
         scroll_stop();
         return;
     }

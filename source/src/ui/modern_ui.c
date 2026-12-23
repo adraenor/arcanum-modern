@@ -3488,6 +3488,7 @@ static bool handle_event(SDL_Event* event)
     }
     bool consumed = camera_consumed || handle_ui_event(event);
     if (consumed && event->type == SDL_EVENT_KEY_DOWN && valid_key) captured_keys[key] = true;
+    if (!consumed && event->type == SDL_EVENT_MOUSE_MOTION) pad_owns_pointer = false;
     return consumed;
 }
 

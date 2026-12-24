@@ -2341,7 +2341,12 @@ bool modern_ui_confirm(const char* message)
 #include "modern_tutorial.inc"
 #include "modern_expert_prompt.inc"
 
-enum { OPTIONS_GAME_HELP_FOOTER = 27, OPTIONS_BACK_WIDTH = 144 };
+enum {
+    OPTIONS_GAME_HELP_FOOTER = 27,
+    OPTIONS_BACK_WIDTH = 144,
+    EDGE_SCROLL_LESS_ACTION = 458,
+    EDGE_SCROLL_MORE_ACTION = 459,
+};
 
 static float options_game_frame_height(float height, float top, float canvas_height)
 {
@@ -2527,13 +2532,21 @@ static void draw_menu(void)
         option_button((SDL_FRect){ox+option_label_width(ow),y+408,206,36},429,follow_camera?tr("Vue suivie","Follow Camera"):tr("Libre","Free"),false,!pending);
         text_draw(0,follow_camera?tr("Les touches de direction configurées déplacent le personnage.","Your movement keys move the character."):
             tr("Les touches de direction configurées déplacent la caméra.","Your movement keys pan the camera."),ox,y+448,MUTED);
-        option_section(ox,y+490,ow,tr("Lisibilité","Readability"));
+        int edge_speed = scroll_edge_speed_get();
+        char edge_value[16];
+        snprintf(edge_value, sizeof(edge_value), "%d %%", edge_speed);
+        option_choice(ox, y + 482, ow,
+            tr("Vitesse au bord de l’écran", "Edge scroll speed"), edge_value,
+            EDGE_SCROLL_LESS_ACTION, EDGE_SCROLL_MORE_ACTION,
+            !pending && edge_speed > SCROLL_EDGE_SPEED_MIN,
+            !pending && edge_speed < SCROLL_EDGE_SPEED_MAX, true);
+        option_section(ox,y+532,ow,tr("Lisibilité","Readability"));
         char scale[32];snprintf(scale,sizeof(scale),"%d %%",text_scale);
-        option_choice(ox,y+530,ow,tr("Taille du texte","Text size"),scale,426,427,!pending && text_scale>75,!pending && text_scale<150,true);
+        option_choice(ox,y+572,ow,tr("Taille du texte","Text size"),scale,426,427,!pending && text_scale>75,!pending && text_scale<150,true);
         snprintf(scale,sizeof(scale),"%d %%",button_scale);
-        option_choice(ox,y+578,ow,tr("Texte des boutons","Button text"),scale,474,475,!pending && button_scale>75,!pending && button_scale<150,true);
-        button_label(1,tr("Aperçu du texte","Text preview"),(SDL_FRect){ox,y+628,option_label_width(ow)-12,42},false,GOLD);
-        option_button((SDL_FRect){ox+option_label_width(ow),y+631,206,36},428,tr("Par défaut","Defaults"),false,!pending && (text_scale!=100 || button_scale!=100));
+        option_choice(ox,y+620,ow,tr("Texte des boutons","Button text"),scale,474,475,!pending && button_scale>75,!pending && button_scale<150,true);
+        button_label(1,tr("Aperçu du texte","Text preview"),(SDL_FRect){ox,y+670,option_label_width(ow)-12,42},false,GOLD);
+        option_button((SDL_FRect){ox+option_label_width(ow),y+673,206,36},428,tr("Par défaut","Defaults"),false,!pending && (text_scale!=100 || button_scale!=100));
         y -= 44;
     }
     if(options_tab!=0)rule(ox,y+h-116,ow,(SDL_Color){151,114,65,210});
@@ -3035,6 +3048,18 @@ void modern_ui_menu_tick(void)
                 refresh_inventory_media();
             } else {
                 SDL_Log("Could not save the replacement media preference");
+            }
+        }
+        break;
+    case EDGE_SCROLL_LESS_ACTION:
+    case EDGE_SCROLL_MORE_ACTION:
+        if (type == MM_WINDOW_OPTIONS && options_tab < 0 && !modern_graphics.deadline) {
+            int speed = scroll_edge_speed_get();
+            int next = SDL_clamp(speed + (action == EDGE_SCROLL_MORE_ACTION ? 50 : -50),
+                SCROLL_EDGE_SPEED_MIN, SCROLL_EDGE_SPEED_MAX);
+            if (next != speed) {
+                settings_set_value(&settings, SCROLL_EDGE_SPEED_KEY, next);
+                settings_save(&settings);
             }
         }
         break;

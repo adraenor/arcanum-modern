@@ -473,24 +473,104 @@ void dialog_exit(void)
     }
 }
 
-/* A negative response runs a script. The Panarii acolyte has no script
- * instruction 8. Both first-meeting replies lead to NPC line 8. */
-static void dialog_repair_acolyte(DialogFile* dialog)
+/* Match the controls of a unique, sorted line independently of its translation. */
+static DialogFileEntry* dialog_campaign_entry(DialogFile* dialog, int num, int iq, int gender,
+    const char* conditions, int target, const char* actions)
 {
-    if (SDL_strcasecmp(dialog->path, "dlg\\02025panarii_acolyte.dlg") != 0
-        || dialog->entries_length != 21) {
+    DialogFileEntry key = { .num = num };
+    DialogFileEntry* entry = bsearch(&key, dialog->entries, dialog->entries_length,
+        sizeof(key), dialog_entry_compare);
+    if (!entry || entry->iq != iq || entry->response_val != target
+        || (iq != 0 && entry->data.gender != gender)
+        || (entry > dialog->entries && entry[-1].num == num)
+        || (entry + 1 < dialog->entries + dialog->entries_length && entry[1].num == num)
+        || strcmp(entry->conditions ? entry->conditions : "", conditions) != 0
+        || strcmp(entry->actions ? entry->actions : "", actions) != 0) {
+        return NULL;
+    }
+    return entry;
+}
+
+static DialogFileEntry* dialog_campaign_line(DialogFile* dialog, int num, int iq,
+    const char* conditions, int target, const char* actions)
+{
+    return dialog_campaign_entry(dialog, num, iq, -1, conditions, target, actions);
+}
+
+static bool dialog_thorvald_legacy_threat(DialogFile* dialog)
+{
+    return dialog_campaign_line(dialog, 672, -4, "", 675, "lf4 , re -5")
+        && dialog_campaign_line(dialog, 676, -4, "st -14", 0, "co, fl 522")
+        && dialog_campaign_line(dialog, 677, -4, "st 15", 681, "");
+}
+
+static void dialog_repair_campaign_routes(DialogFile* dialog)
+{
+    const char* module = gamelib_current_module_name_get();
+    if (!module || strcmp(module, "Arcanum") != 0) {
         return;
     }
-    const char* module = gamelib_current_module_name_get();
-    DialogFileEntry* e = dialog->entries;
-    if (module && strcmp(module, "Arcanum") == 0
-        && e[1].num == 2 && e[1].iq == 5 && e[1].response_val == 8
-        && e[1].conditions && strcmp(e[1].conditions, "me 0") == 0 && !e[1].actions
-        && e[3].num == 4 && e[3].iq == -4 && e[3].response_val == -8
-        && e[3].conditions && strcmp(e[3].conditions, "me 0") == 0 && !e[3].actions
-        && e[7].num == 8 && e[7].iq == 0
-        && e[10].num == 11 && e[10].iq == -4 && e[10].response_val == 14) {
-        e[3].response_val = 8;
+
+    if (SDL_strcasecmp(dialog->path, "dlg\\01066thorvalddialogue.dlg") == 0) {
+        /* Lines 320 and 533 ask Thorvald the same question. The latter
+         * requires 1040 both clear and set. Both answers teach the same rumor. */
+        const char* effects = "gf1035 1, gf2526 1, ru2027, gf2701 1";
+        DialogFileEntry* question = dialog_campaign_line(dialog, 533, 5, "gf1040 0,gf1040 1", 152, "");
+        DialogFileEntry* parallel = dialog_campaign_line(dialog, 320, 5, "gf1035 0,gf1040 1", 325, "");
+        if (question && parallel
+            && dialog_campaign_line(dialog, 123, 5, "gf1040 1,gf1035 0", 142, "")
+            && dialog_campaign_line(dialog, 152, 0, "", 0, effects)
+            && dialog_campaign_line(dialog, 325, 0, "", 0, effects)
+            && dialog_campaign_line(dialog, 526, 0, "", 0, "")) {
+            FREE(question->conditions);
+            question->conditions = STRDUP(parallel->conditions);
+        }
+
+        /* Thorvald gives up his own spectacles when intimidated. Only the
+         * separate promise at 674 starts quest 1042. */
+        DialogFileEntry* handover = dialog_campaign_line(dialog, 235, 0, "", 0, "in-2806");
+        DialogFileEntry* surrender = dialog_campaign_line(dialog, 681, 0, "", 0, "");
+        bool hotfix = dialog_campaign_line(dialog, 672, -4, "", 675, "re -5")
+            && dialog_campaign_line(dialog, 676, -4, "lf4 1", 0, "co, fl 522")
+            && dialog_campaign_line(dialog, 677, -4, "lf4 0", 681, "");
+        if (handover && surrender && (hotfix || dialog_thorvald_legacy_threat(dialog))
+            && dialog_campaign_line(dialog, 674, -4, "", 0, "in-2806, qu1042 2")
+            && dialog_campaign_line(dialog, 675, 0, "", 0, "")
+            && dialog_campaign_line(dialog, 682, -4, "", 0, "")) {
+            surrender->actions = STRDUP(handover->actions);
+        }
+    } else if (SDL_strcasecmp(dialog->path, "dlg\\01082qintarra_guards.dlg") == 0) {
+        /* Race Mod moved the guard's permission to 45. Leave the local
+         * flag, party, race and hostility checks entirely to the dialogue. */
+        const char* gate = "lf1 1, pa -6613, gf2002 0";
+        DialogFileEntry* normal = dialog_campaign_line(dialog, 16, 5, gate, 46, "");
+        DialogFileEntry* simple = dialog_campaign_line(dialog, 17, -4, gate, 46, "");
+        if (normal && simple && dialog_campaign_line(dialog, 45, 0, "", 0, "")
+            && dialog_campaign_line(dialog, 46, 5, "", -7, "")
+            && dialog_campaign_line(dialog, 47, -4, "", -7, "")) {
+            normal->response_val = 45;
+            simple->response_val = 45;
+        }
+    } else if (SDL_strcasecmp(dialog->path, "dlg\\01718theo_brightstart.dlg") == 0) {
+        /* Expert training takes its own success path to 177. On refusal,
+         * return to Theo's question at 72, as in the UAP. */
+        DialogFileEntry* request = dialog_campaign_line(dialog, 66, -4, "tr3 -1", 73, "et3 177");
+        if (request && dialog_campaign_line(dialog, 65, 5, "tr3 -1", 72, "et3 177")
+            && dialog_campaign_line(dialog, 72, 0, "", 0, "")
+            && dialog_campaign_line(dialog, 73, 1, "", 72, "")
+            && dialog_campaign_line(dialog, 76, -4, "tr3 -1", 72, "et3 177")
+            && dialog_campaign_line(dialog, 177, 0, "", 0, "")) {
+            request->response_val = 72;
+        }
+    } else if (SDL_strcasecmp(dialog->path, "dlg\\02025panarii_acolyte.dlg") == 0
+        && dialog->entries_length == 21) {
+        /* The acolyte has no script instruction 8. Both replies lead to NPC line 8. */
+        DialogFileEntry* simple = dialog_campaign_line(dialog, 4, -4, "me 0", -8, "");
+        if (simple && dialog_campaign_line(dialog, 2, 5, "me 0", 8, "")
+            && dialog_campaign_line(dialog, 8, 0, "", 0, "")
+            && dialog_campaign_line(dialog, 11, -4, "", 14, "")) {
+            simple->response_val = 8;
+        }
     }
 }
 
@@ -515,12 +595,12 @@ bool dialog_load(const char* path, int* dlg_ptr)
         dialog.entries_capacity = 0;
         dialog.entries = NULL;
         dialog_load_internal(&dialog);
-        dialog_repair_acolyte(&dialog);
 
         if (dialog.entries_length == 0) {
             return false;
         }
 
+        dialog_repair_campaign_routes(&dialog);
         dialog_files[index] = dialog;
         dialog_files_length++;
     }
@@ -1399,6 +1479,41 @@ void sub_414E60(DialogState* a1, bool randomize)
     }
 }
 
+static bool dialog_reply_available(DialogState* state, DialogFile* dialog, DialogFileEntry* entry)
+{
+    if (entry->conditions == NULL) {
+        return true;
+    }
+
+    /* The original "st" checks are unsupported. Script 1066 in the hotfix
+     * instead records strength <= 14 in local flag 4. */
+    if (state->field_17EC == 675 && (entry->num == 676 || entry->num == 677)
+        && SDL_strcasecmp(dialog->path, "dlg\\01066thorvalddialogue.dlg") == 0
+        && dialog_thorvald_legacy_threat(dialog)
+        && dialog_campaign_line(dialog, 681, 0, "", 0, "in-2806")) {
+        const char* module = gamelib_current_module_name_get();
+        if (module && strcmp(module, "Arcanum") == 0) {
+            int strength = stat_level_get(dialog_speaker_get(state->pc_obj), STAT_STRENGTH);
+            return entry->num == 677 ? strength >= 15 : strength <= 14;
+        }
+    }
+
+    /* Myrth's original reply uses an unsupported beauty check. The hotfix
+     * tests beauty <= 13 in script 1076 and uses lf8 instead. Keep that
+     * variant intact and evaluate the original threshold on the speaker. */
+    if (entry->num == 270 && state->field_17EC == 267
+        && SDL_strcasecmp(dialog->path, "dlg\\01076myrthdialogue.dlg") == 0
+        && entry == dialog_campaign_entry(dialog, 270, 5, GENDER_FEMALE, "re 60, be 14, ch 10", 279, "")
+        && dialog_campaign_line(dialog, 279, 0, "", 0, "mm17,mm 6,qu1018 4,ss 9")) {
+        const char* module = gamelib_current_module_name_get();
+        if (module && strcmp(module, "Arcanum") == 0) {
+            return stat_level_get(dialog_speaker_get(state->pc_obj), STAT_BEAUTY) >= 14
+                && sub_4150D0(state, "re 60, ch 10");
+        }
+    }
+    return sub_4150D0(state, entry->conditions);
+}
+
 // 0x414F50
 int sub_414F50(DialogState* a1, int* a2)
 {
@@ -1441,7 +1556,7 @@ int sub_414F50(DialogState* a1, int* a2)
         if (entry->data.gender == -1 || entry->data.gender == gender) {
             if ((entry->iq < 0 && intelligence <= -entry->iq)
                 || (entry->iq >= 0 && intelligence >= entry->iq)) {
-                if (entry->conditions == NULL || sub_4150D0(a1, entry->conditions)) {
+                if (dialog_reply_available(a1, dialog, entry)) {
                     a2[cnt++] = entry->num;
                 }
             }

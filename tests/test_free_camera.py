@@ -204,6 +204,8 @@ static void fast_overlap(bool same_frame){
   modern_free_camera_keep_visible(1);
   int64_t end=free_camera_motion.moving?free_camera_motion.end_x:origin_x;
   assert(end==oracle);bounded();
+  assert(free_camera_motion.last_x==origin_x&&free_camera_motion.last_y==origin_y);
+  assert(!free_camera_motion.held); /* own immediate moves are not manual pans */
   assert(llabs(world-end)<=width*35/100);
   if(crossing){
    assert(end!=previous_end);previous_end=end;
@@ -214,6 +216,12 @@ static void fast_overlap(bool same_frame){
     else assert(free_camera_motion.moving&&free_camera_motion.started==now);
    }
   }else assert(origin_x==before);
+ }
+ /* 15h: no tick intervenes inside this batch. Step 7 may move repeatedly;
+  * only the final logical state is available to the following frame tick. */
+ if(same_frame){
+  assert(now==base);
+  if(FREE_CAMERA_ADVANCE_MS!=0)assert(jumps==11&&retargets==11);
  }
  if(FREE_CAMERA_ADVANCE_MS!=0){
   while(now<last_start+250){
@@ -292,4 +300,4 @@ with tempfile.TemporaryDirectory(prefix='arcanum-free-camera-') as folder:
   expected=subprocess.check_output([str(p/'oracle'),variant],cwd=p)
   actual=subprocess.check_output([str(p/'glide'),variant],cwd=p)
   assert actual==expected and len(actual.splitlines())==22
- print("PASS: retarget endpoint transcript equals real duration-zero executable; 15h logical-move count caveat")
+ print("PASS: retarget endpoint transcript equals real duration-zero executable; 15h allows multiple logical moves without an intervening tick")

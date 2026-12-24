@@ -10,7 +10,10 @@ changes the destination and restarts the 250 ms interval from the current camera
 position; the camera need not rest at the previous destination. The trigger is
 measured against the active destination, not the interpolated position. There
 is no queue. If the proposed translation is a whole viewport or more on either
-axis, it happens immediately. Refused destinations leave an active glide alone.
+axis, it happens immediately. Several crossings in one frame may therefore
+move the logical camera repeatedly, without drawing intermediate positions.
+These owned moves do not trigger the manual-pan hold. Refused destinations
+leave an active glide alone.
 An external pan ends the glide and holds the camera until the controlled actor
 is inside the margins again; a new controlled actor clears that hold. Follow
 camera, tactical camera and modal interfaces retain their own behavior.

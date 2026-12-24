@@ -3457,6 +3457,8 @@ static void script_repair_campaign_code(int id, ScriptFile* file)
         { 1164, 3, 0, 2688, "2f2d4c440572bfc54b8ac3c5704dd140d35871da9b2384b4a1ab40cecb4a4a9d" },
         /* The dwarven ending tests Magnus's discovery, not Brehgo (2642). */
         { 2922, 20, 14, 2462, "2189296bed7dd701a5f2cce9beb109dcedaa3a264a31c1e7293fe6eb30e03da3" },
+        /* Only the unresolved bridge branch requests the second credits page. */
+        { 2928, 19, 8, MODERN_SLIDE_SHROUDED_HILLS_UNRESOLVED, "2eee8f7fbeae264b6277429d7e1afe019432359ae86c87d75f44f679e6d8b047" },
     };
 
     for (size_t i = 0; i < sizeof(repairs) / sizeof(repairs[0]); ++i) {
@@ -3472,6 +3474,36 @@ static void script_repair_campaign_code(int id, ScriptFile* file)
             return;
         }
     }
+}
+
+/* The exiled and royal instances share a prototype. Only the royal
+ * instance has the broken death-flag reset on SAP_RESURRECT. */
+bool script_is_loghaire_resurrection(int64_t obj)
+{
+    static const unsigned char king[16] = {
+        0x00, 0xA8, 0x77, 0xC4, 0x8E, 0xE3, 0xF1, 0x44,
+        0xA9, 0x96, 0xC6, 0x6B, 0xF9, 0xE2, 0xB3, 0xF2,
+    };
+    ObjectID id = obj_get_id(obj);
+    if (id.type != OID_TYPE_GUID || memcmp(id.d.g.data, king, sizeof(king)) != 0) {
+        return false;
+    }
+
+    Script script;
+    obj_arrayfield_script_get(obj, OBJ_F_SCRIPTS_IDX, SAP_RESURRECT, &script);
+    if (script.num != 3054) {
+        return false;
+    }
+    ScriptFile* file = script_lock(script.num);
+    if (!file) {
+        return false;
+    }
+    bool matches = file->flags == 0 && file->num_entries == 2
+        && modern_campaign_resource_matches(gamelib_current_module_name_get(), file->entries,
+            file->num_entries * sizeof(*file->entries),
+            "1cc458473daa9e0163a12e2582e039be3e5b53a87a35096c1f833bd422ebc8f6");
+    script_unlock(script.num);
+    return matches;
 }
 
 // 0x44C4E0

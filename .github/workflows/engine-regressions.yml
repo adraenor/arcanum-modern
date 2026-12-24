@@ -53,6 +53,7 @@ jobs:
         run: |
           python3 tests/test_ce_gameplay_parity.py
           python3 tests/test_campaign_routes.py
+          python3 tests/test_campaign_endings.py
           python3 tests/test_party_reaction.py
           python3 tests/test_follower_limit.py
           python3 tests/test_ce_combat_parity.py

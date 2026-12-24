@@ -30,6 +30,7 @@ checks = []
 for number, count, index, offset, old, new in (
     (1537, 14, 3, 56, 30, 6), (1539, 19, 3, 56, 35, 6),
     (1164, 3, 0, 56, 2685, 2688), (2922, 20, 14, 12, 2642, 2462),
+    (2928, 19, 8, 56, 46, -2928),
 ):
     data = bytearray(count * 132)
     struct.pack_into('<i', data, index * 132 + offset, old)
@@ -105,7 +106,7 @@ int main(void)
         "{58}{e}{}{5}{}{-2}{$$-500, gf2678 1}\r\n{59}{f}{}{-4}{}{-2}{$$-500, gf2678 1}\r\n"
         "{68}{g}{}{5}{}{-7}{$$-500, gf2677 1}\r\n{69}{h}{}{-4}{}{-7}{$$-500, gf2677 1}\r\n"
         "{71}{end}{}{}{}{}{}\r\n"));
-    puts("PASS: Caladon, prison warden, Alexander and Magnus campaign routes");
+    puts("PASS: Caladon, prison warden, Alexander, Magnus and Shrouded Hills campaign routes");
 }
 '''.replace('SCRIPT_CHECKS', '\n    '.join(checks))
 

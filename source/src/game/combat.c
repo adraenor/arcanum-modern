@@ -2412,11 +2412,13 @@ void combat_acid_dmg(CombatContext* combat)
 // 0x4B58C0
 void combat_heal(CombatContext* combat)
 {
+    enum { LOGHAIRE_DEAD = 2690 };
     int type;
     int index;
     unsigned int critter_flags;
     bool unressurectable = false;
-    bool v2 = false;
+    bool resurrected = false;
+    bool revive_loghaire = false;
     tig_art_id_t art_id;
 
     type = obj_field_int32_get(combat->target_obj, OBJ_F_TYPE);
@@ -2446,7 +2448,15 @@ void combat_heal(CombatContext* combat)
             unressurectable = true;
         }
 
-        if (!object_script_execute(combat->attacker_obj, combat->target_obj, combat->weapon_obj, SAP_RESURRECT, 0) || unressurectable) {
+        /* Script 3054 writes 1 even on a failed attempt. Preserve the
+         * pre-cast state until the target actually has positive HP. */
+        revive_loghaire = type == OBJ_TYPE_NPC && script_is_loghaire_resurrection(combat->target_obj);
+        bool death_flag_was_clear = revive_loghaire && !script_global_flag_get(LOGHAIRE_DEAD);
+        bool allowed = object_script_execute(combat->attacker_obj, combat->target_obj, combat->weapon_obj, SAP_RESURRECT, 0);
+        if (death_flag_was_clear) {
+            script_global_flag_set(LOGHAIRE_DEAD, 0);
+        }
+        if (!allowed || unressurectable) {
             magictech_error_unressurectable(combat->target_obj);
             return;
         }
@@ -2456,7 +2466,7 @@ void combat_heal(CombatContext* combat)
         art_id = tig_art_id_frame_set(art_id, 0);
         object_set_current_aid(combat->target_obj, art_id);
 
-        v2 = true;
+        resurrected = true;
 
         combat_remove_blood_splotch(combat->target_loc);
         ai_stop_fleeing(combat->target_obj);
@@ -2586,7 +2596,12 @@ void combat_heal(CombatContext* combat)
         }
     }
 
-    if (v2 && type != OBJ_TYPE_PC) {
+    if (revive_loghaire && (combat->dam_flags & CDF_REANIMATE) == 0
+        && !critter_is_dead(combat->target_obj)) {
+        script_global_flag_set(LOGHAIRE_DEAD, 0);
+    }
+
+    if (resurrected && type != OBJ_TYPE_PC) {
         sub_4AD6E0(combat->target_obj);
     }
 

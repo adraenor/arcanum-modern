@@ -4065,6 +4065,19 @@ void object_examine_bounded(int64_t obj, int64_t pc_obj, char* buffer, size_t ca
     if (capacity != 0) object_examine_impl(obj, pc_obj, buffer, capacity);
 }
 
+/* For text on screen. Game rules must use the stored name: merchant stock, for
+ * example, is seeded with its bytes. */
+void object_examine_display(int64_t obj, int64_t pc_obj, char* buffer, size_t capacity)
+{
+    if (capacity == 0) return;
+    object_examine_impl(obj, pc_obj, buffer, capacity);
+    if (obj_field_int32_get(obj, OBJ_F_TYPE) == OBJ_TYPE_PC) {
+        char readable[PLAYER_NAME_TEXT_CAPACITY];
+        const char* name = modern_ui_player_text(buffer, PLAYER_NAME_LIMIT, readable, sizeof(readable));
+        if (name != buffer) SDL_strlcpy(buffer, name, capacity);
+    }
+}
+
 // 0x441C70
 void object_set_gender_and_race(int64_t obj, int body_type, int gender, int race)
 {

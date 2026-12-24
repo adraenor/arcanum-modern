@@ -729,6 +729,7 @@ bool inven_ui_create(int64_t pc_obj, int64_t target_obj, int mode)
     unsigned int critter_flags2;
 
     inven_ui_mode = mode;
+    dword_6810FC = mode == INVEN_UI_MODE_BARTER && critter_leader_get(target_obj) == pc_obj;
     qword_6813A8 = target_obj;
     qword_682C78 = target_obj;
     inven_ui_target_panel = INVEN_UI_PANEL_INVENTORY;
@@ -896,7 +897,10 @@ bool inven_ui_create(int64_t pc_obj, int64_t target_obj, int mode)
         button_group[1] = inven_ui_paperdoll_btn;
         tig_button_radio_group_create(2, button_group, 0);
 
-        if (obj_field_int32_get(qword_6813A8, OBJ_F_TYPE) != OBJ_TYPE_CONTAINER) {
+        /* A merchant offers stock only. Followers still share equipment. */
+        if (obj_field_int32_get(qword_6813A8, OBJ_F_TYPE) != OBJ_TYPE_CONTAINER
+            && (inven_ui_mode != INVEN_UI_MODE_BARTER || dword_6810FC
+                || obj_field_int32_get(qword_6813A8, OBJ_F_TYPE) != OBJ_TYPE_NPC)) {
             button_data.flags = TIG_BUTTON_TOGGLE | TIG_BUTTON_LATCH;
             tig_art_interface_id_create(338, 0, 0, 0, &button_data.art_id);
             if (inven_ui_mode == INVEN_UI_MODE_BARTER) {
@@ -989,7 +993,7 @@ bool inven_ui_create(int64_t pc_obj, int64_t target_obj, int mode)
     dword_681510 = 5;
 
     if (qword_6813A8 != OBJ_HANDLE_NULL) {
-        object_examine(qword_682C78, inven_ui_pc_obj, byte_682C8C);
+        object_examine_display(qword_682C78, inven_ui_pc_obj, byte_682C8C, sizeof(byte_682C8C));
         dword_681510 = 4;
         if (inven_ui_mode == INVEN_UI_MODE_BARTER) {
             dword_681510 = 5;
@@ -1012,9 +1016,7 @@ bool inven_ui_create(int64_t pc_obj, int64_t target_obj, int mode)
     byte_68241C[0] = '\0';
     dword_681440 = -1;
 
-    if (inven_ui_mode == INVEN_UI_MODE_BARTER
-        && critter_leader_get(qword_682C78) == pc_obj) {
-        dword_6810FC = 1;
+    if (dword_6810FC) {
         if (critter_follower_next(qword_682C78) != qword_682C78) {
             button_data.flags = TIG_BUTTON_MOMENTARY;
             button_data.window_handle = inven_ui_window_handle;
@@ -1036,8 +1038,6 @@ bool inven_ui_create(int64_t pc_obj, int64_t target_obj, int mode)
                 return false;
             }
         }
-    } else {
-        dword_6810FC = 0;
     }
 
     dword_681508 = 0;
@@ -2533,14 +2533,10 @@ int sub_575CB0(int x, int y, int64_t* parent_obj_ptr)
     return -1;
 }
 
-// 0x575FA0
-int64_t sub_575FA0(int x, int y, int64_t* parent_obj_ptr)
+static int64_t inven_ui_slot_item(int64_t parent_obj, int inventory_location)
 {
-    int inventory_location;
-    int64_t parent_obj;
     int64_t item_obj = OBJ_HANDLE_NULL;
 
-    inventory_location = sub_575CB0(x, y, &parent_obj);
     if (inventory_location != -1) {
         if (IS_WEAR_INV_LOC(inventory_location)) {
             item_obj = item_wield_get(parent_obj, inventory_location);
@@ -2574,11 +2570,16 @@ int64_t sub_575FA0(int x, int y, int64_t* parent_obj_ptr)
         }
     }
 
-    if (parent_obj_ptr != NULL) {
-        *parent_obj_ptr = parent_obj;
-    }
-
     return item_obj;
+}
+
+// 0x575FA0
+int64_t sub_575FA0(int x, int y, int64_t* parent_obj_ptr)
+{
+    int64_t parent_obj = OBJ_HANDLE_NULL;
+    int slot = sub_575CB0(x, y, &parent_obj);
+    if (parent_obj_ptr != NULL) *parent_obj_ptr = parent_obj;
+    return inven_ui_slot_item(parent_obj, slot);
 }
 
 // 0x576100
@@ -4424,7 +4425,7 @@ void sub_579E30(TigRect* rect)
 bool modern_inventory_state(ModernInventory* state)
 {
     if (!inven_ui_created) return false;
-    *state=(ModernInventory){.mode=inven_ui_mode,.scroll=dword_681508,
+    *state=(ModernInventory){.mode=inven_ui_mode,.scroll=dword_681508,.scroll_limit=dword_681510,
         .merchant=inventory_has_merchant(),.sellable=filter_sales,
         .rows=inven_ui_mode==INVEN_UI_MODE_BARTER?7:8,
         .pc=inven_ui_pc_obj,.target=qword_682C78,.owner=qword_6813A8,
@@ -4437,10 +4438,34 @@ bool modern_inventory_state(ModernInventory* state)
         .feedback=byte_68241C,.transfer_all=modern_inventory_bulk_available()};
     return true;
 }
-int64_t modern_inventory_at(int x,int y) { return inven_ui_created ? sub_575FA0(x,y,NULL) : OBJ_HANDLE_NULL; }
+/* Catalogue rows address absolute stock slots as (slot, -1). Keep the
+ * classic seven-row window in sync only when an event needs it. */
+static bool modern_stock_slot(int slot)
+{
+    return slot>=0 && slot<(dword_681510+7)*10 && slot<(int)SDL_arraysize(dword_681518)
+        && inventory_has_merchant() && inven_ui_target_panel!=INVEN_UI_PANEL_PAPERDOLL
+        && qword_6813A8!=OBJ_HANDLE_NULL;
+}
+
+int64_t modern_inventory_at(int x,int y)
+{
+    if(!inven_ui_created)return OBJ_HANDLE_NULL;
+    if(y==-1)return modern_stock_slot(x)?inven_ui_slot_item(qword_6813A8,x):OBJ_HANDLE_NULL;
+    return sub_575FA0(x,y,NULL);
+}
 void modern_inventory_mouse(int x,int y,int event)
 {
     if (!inven_ui_created) return;
+    if(y==-1) {
+        if(!modern_stock_slot(x))return;
+        int row=x/10;
+        if(row<dword_681508 || row>=dword_681508+7) {
+            dword_681508=row<dword_681510?row:dword_681510;
+            scrollbar_ui_control_set(inven_ui_target_inventory_scrollbar,SCROLLBAR_CURRENT_VALUE,dword_681508);
+        }
+        y=209+(row-dword_681508)*32+16;
+        x=8+(x%10)*32+16;
+    }
     TigRect rect={0,0,800,600};hrp_apply(&rect,GRAVITY_CENTER_HORIZONTAL|GRAVITY_CENTER_VERTICAL);
     TigMessage message={0};message.type=TIG_MESSAGE_MOUSE;
     message.data.mouse.x=x+rect.x;message.data.mouse.y=y+rect.y;message.data.mouse.event=event;
@@ -4541,7 +4566,7 @@ void modern_inventory_action(int action)
     case 2:if(inven_ui_mode==INVEN_UI_MODE_LOOT)inven_ui_message_filter_handle_button_released(inven_ui_take_all_btn);break;
     case 3:inven_ui_message_filter_handle_button_pressed(inven_ui_panel==INVEN_UI_PANEL_PAPERDOLL?inven_ui_inventory_btn:inven_ui_paperdoll_btn);break;
     case 4:
-        if(qword_682C78 != OBJ_HANDLE_NULL && obj_type_is_critter(obj_field_int32_get(qword_682C78,OBJ_F_TYPE)))
+        if(inven_ui_target_paperdoll_btn!=TIG_BUTTON_HANDLE_INVALID)
             inven_ui_message_filter_handle_button_pressed(inven_ui_target_panel==INVEN_UI_PANEL_PAPERDOLL?inven_ui_target_inventory_btn:inven_ui_target_paperdoll_btn);
         break;
     case 5:sub_574FD0(false);break;

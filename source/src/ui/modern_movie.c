@@ -1,4 +1,5 @@
 #include "ui/modern_movie.h"
+#include "ui/modern_movie_file.h"
 #include "ui/modern_ui.h"
 #include "ui/modern_gamepad.h"
 #include <string.h>
@@ -8,6 +9,7 @@
 #include <libavutil/samplefmt.h>
 
 typedef struct Movie {
+    MovieFile* file; // Set for a replacement movie, and owns its format.
     AVFormatContext* format;
     AVCodecContext* video;
     AVCodecContext* audio;
@@ -21,6 +23,7 @@ typedef struct Movie {
     SDL_Scancode skip_key;
     ModernPadState pad;
     bool skip_pad;
+    Uint64 input_start;
     Uint64 start;
     double end_time, frame_duration, audio_origin;
     Uint64 audio_bytes, audio_byte_rate;
@@ -36,13 +39,29 @@ int modern_movie_check(void)
         && avcodec_find_decoder(AV_CODEC_ID_BINKAUDIO_DCT) ? 0 : 1;
 }
 
+// Input state sampled before a replacement was opened. The movie that follows,
+// replacement or original, continues with it.
+static ModernPadState prepared_pad;
+static Uint64 prepared_start;
+
+static void movie_input(void* context, const SDL_Event* event)
+{
+    Movie* movie = context;
+    if (event->common.timestamp < movie->input_start) return;
+    modern_pad_event(&movie->pad, event);
+}
+
 static void movie_events(Movie* movie)
 {
+    bool connected = movie->pad.device != NULL;
+    bool focused = movie->pad.focused;
     tig_ping();
-    bool skip=modern_pad_movie_skip(&movie->pad,SDL_GetKeyboardFocus()==SDL_GetRenderWindow(movie->renderer));
+    Uint32 skip=modern_pad_movie_skip(&movie->pad,SDL_GetKeyboardFocus()==SDL_GetRenderWindow(movie->renderer));
+    if (connected != (movie->pad.device != NULL) || focused != movie->pad.focused)
+        modern_pad_log("movie-pad-change", movie->pad.focused, movie->pad.device != NULL);
     if(!movie->ignore_keys && !movie->stopped && skip) {
         movie->skip_pad=movie->stopped=true;
-        modern_pad_log("movie-skip",0,(int)movie->pad.held);
+        modern_pad_log("movie-skip",0,(int)skip);
     }
     TigMessage message;
     while (tig_message_dequeue(&message) == TIG_OK) {
@@ -241,17 +260,65 @@ static bool movie_decode(Movie* movie, AVCodecContext* decoder, const AVPacket* 
     return result == AVERROR(EAGAIN) || result == AVERROR_EOF;
 }
 
+static int movie_read(Movie* movie)
+{
+    return movie->file ? movie_file_read(movie->file, movie->packet)
+        : av_read_frame(movie->format, movie->packet);
+}
+
+// Sample held buttons before opening the file so a press during startup still counts.
+static Uint64 movie_input_begin(ModernPadState* pad, SDL_Renderer* renderer)
+{
+    modern_pad_init(pad);
+    modern_pad_movie_skip(pad, SDL_GetKeyboardFocus() == SDL_GetRenderWindow(renderer));
+    return SDL_GetTicksNS();
+}
+
+void modern_movie_cancel(void)
+{
+    movie_file_close(movie_file_take());
+    if (prepared_start) modern_pad_exit(&prepared_pad);
+    prepared_start = 0;
+}
+
+bool modern_movie_prepare(const char* path, int sound_track)
+{
+    SDL_Renderer* renderer;
+    modern_movie_cancel();
+    if (tig_video_renderer_get(&renderer) != TIG_OK) return false;
+    prepared_start = movie_input_begin(&prepared_pad, renderer);
+    return movie_file_prepare(path, sound_track);
+}
+
 static int movie_play(const char* path, TigMovieFlags flags, int sound_track)
 {
-    if (modern_tutorial_skip_movie(path)) return TIG_OK;
+    if (modern_tutorial_skip_movie(path)) {
+        modern_movie_cancel();
+        return TIG_OK;
+    }
     movie_quit = false;
     Movie movie = {0};
     movie.video_index = movie.audio_index = -1;
     movie.ignore_keys = (flags & TIG_MOVIE_IGNORE_KEYBOARD) != 0;
-    if (!path || tig_video_renderer_get(&movie.renderer) != TIG_OK) return TIG_ERR_INVALID_PARAM;
+    if (!path || tig_video_renderer_get(&movie.renderer) != TIG_OK) {
+        modern_movie_cancel();
+        return TIG_ERR_INVALID_PARAM;
+    }
+    if (prepared_start) {
+        movie.pad = prepared_pad;
+        movie.input_start = prepared_start;
+        prepared_start = 0;
+    } else {
+        movie.input_start = movie_input_begin(&movie.pad, movie.renderer);
+    }
     int result = TIG_ERR_IO;
-    if (avformat_open_input(&movie.format, path, NULL, NULL) < 0) goto cleanup;
-    if (avformat_find_stream_info(movie.format, NULL) < 0) goto cleanup;
+    movie.file = movie_file_take();
+    if (movie.file) {
+        movie.format = movie_file_format(movie.file);
+    } else {
+        if (avformat_open_input(&movie.format, path, NULL, NULL) < 0) goto cleanup;
+        if (avformat_find_stream_info(movie.format, NULL) < 0) goto cleanup;
+    }
     for (unsigned i = 0; i < movie.format->nb_streams; i++) {
         AVStream* stream = movie.format->streams[i];
         if (stream->codecpar->codec_type == AVMEDIA_TYPE_VIDEO && movie.video_index < 0) movie.video_index = i;
@@ -271,8 +338,8 @@ static int movie_play(const char* path, TigMovieFlags flags, int sound_track)
     Uint8 r, g, b, a;
     SDL_GetRenderDrawColor(movie.renderer, &r, &g, &b, &a);
     bool cursor = SDL_CursorVisible();
-    modern_pad_init(&movie.pad);
-    modern_pad_movie_skip(&movie.pad,SDL_GetKeyboardFocus()==SDL_GetRenderWindow(movie.renderer));
+    modern_pad_log("movie-pad-start", movie.pad.focused, movie.pad.device != NULL);
+    tig_message_set_movie_input(movie_input, &movie);
     SDL_HideCursor();
     if (flags & TIG_MOVIE_FADE_IN) tig_video_fade(0, 64, 3.0f, 0);
     tig_video_fade(0, 0, 0, 1);
@@ -281,7 +348,7 @@ static int movie_play(const char* path, TigMovieFlags flags, int sound_track)
         if (message.type == TIG_MESSAGE_QUIT) movie_quit = movie.stopped = true;
     int read_result = 0;
     bool ok = true;
-    while (!movie.stopped && (read_result = av_read_frame(movie.format, movie.packet)) >= 0) {
+    while (!movie.stopped && (read_result = movie_read(&movie)) >= 0) {
         movie_events(&movie);
         if (!movie.stopped && movie.packet->stream_index == movie.video_index)
             ok = movie_decode(&movie, movie.video, movie.packet, true);
@@ -305,6 +372,7 @@ static int movie_play(const char* path, TigMovieFlags flags, int sound_track)
     while(!movie_quit && movie.skip_pad && movie.pad.focused && movie.pad.device && movie.pad.held) {
         movie_events(&movie);SDL_Delay(5);
     }
+    tig_message_set_movie_input(NULL, NULL);
     modern_ui_gamepad_barrier();
     if (movie_quit) tig_message_post_quit(0);
     if (!(flags & TIG_MOVIE_NO_FINAL_FLIP)) {
@@ -325,7 +393,8 @@ cleanup:
     SDL_DestroyTexture(movie.texture);
     av_packet_free(&movie.packet); av_frame_free(&movie.frame);
     avcodec_free_context(&movie.video); avcodec_free_context(&movie.audio);
-    avformat_close_input(&movie.format);
+    if (movie.file) movie_file_close(movie.file);
+    else avformat_close_input(&movie.format);
     return result;
 }
 

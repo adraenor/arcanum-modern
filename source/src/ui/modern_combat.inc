@@ -66,10 +66,10 @@ void modern_combat_event(int64_t attacker,int64_t target,const char* raw)
     if(!viewer || !obj_handle_is_valid(viewer))return;
     char from[1024]="",to[1024]="",name[1024],text[2048],line[8192];
     if(attacker && obj_handle_is_valid(attacker)){
-        object_examine(attacker,viewer,name);from_game(name,from,sizeof(from));
+        object_examine_display(attacker,viewer,name,sizeof(name));from_game(name,from,sizeof(from));
     }
     if(target && target!=attacker && obj_handle_is_valid(target)){
-        object_examine(target,viewer,name);from_game(name,to,sizeof(to));
+        object_examine_display(target,viewer,name,sizeof(name));from_game(name,to,sizeof(to));
     }
     from_game(raw,text,sizeof(text));
     snprintf(line,sizeof(line),"%s%s%s%s%s",from,*to?" -> ":"",to,*from || *to?" : ":"",text);
@@ -102,8 +102,8 @@ void modern_combat_rejected(int64_t actor,int64_t target,int reason,int required
     last_actor=actor;last_time=now;SDL_strlcpy(last_text,text,sizeof(last_text));
     SDL_strlcpy(message_text,text,sizeof(message_text));message_time=now;
     char name[1024],from[1024],to[1024]="",line[4096];
-    object_examine(actor,player_get_local_pc_obj(),name);from_game(name,from,sizeof(from));
-    if(target && obj_handle_is_valid(target)){object_examine(target,player_get_local_pc_obj(),name);from_game(name,to,sizeof(to));}
+    object_examine_display(actor,player_get_local_pc_obj(),name,sizeof(name));from_game(name,from,sizeof(from));
+    if(target && obj_handle_is_valid(target)){object_examine_display(target,player_get_local_pc_obj(),name,sizeof(name));from_game(name,to,sizeof(to));}
     snprintf(line,sizeof(line),"%s%s%s : %s",from,*to?" -> ":"",to,text);tactical_log_append(line);
 }
 
@@ -351,8 +351,14 @@ static void draw_tactical_preview(void)
     int remaining=combat_action_points_get()-p->cost;
     char budget[120];snprintf(budget,sizeof(budget),"  ·  %s %s%d %s",tr("Restants","Remaining"),p->count>1?"~":"",remaining>0?remaining:0,tactical_text(TC_AP));
     SDL_strlcat(line,budget,sizeof(line));
+    /* Without a route there is no cost to quote: show the reason alone. */
+    if(!p->reachable)SDL_strlcpy(line,action,sizeof(line));
     char detail[512]="";
-    if(!p->in_range)SDL_strlcat(detail,tactical_text(TC_RANGE),sizeof(detail));
+    if(p->skill_blocked) {
+        char raw[256];
+        if(intgame_firearms_requirement(p->actor,item_wield_get(p->actor,ITEM_INV_LOC_WEAPON),raw,sizeof(raw)))
+            from_game(raw,detail,sizeof(detail));
+    } else if(!p->in_range)SDL_strlcat(detail,tactical_text(TC_RANGE),sizeof(detail));
     else if(!p->reachable)SDL_strlcat(detail,tactical_text(TC_BLOCKED),sizeof(detail));
     if(p->blocked)SDL_strlcat(detail,tr("  ·  Ligne de vue bloquée","  ·  Line of sight blocked"),sizeof(detail));
     if(!p->resources)SDL_strlcat(detail,tr("  ·  Fatigue insuffisante","  ·  Insufficient fatigue"),sizeof(detail));
@@ -367,7 +373,7 @@ static void draw_tactical_preview(void)
     if(p->kind==2 && p->target && obj_handle_is_valid(p->target)
         && obj_type_is_critter(obj_field_int32_get(p->target,OBJ_F_TYPE))
         && (player_is_local_pc_obj(p->target) || player_is_local_pc_obj(critter_pc_leader_get(p->target)))) {
-        char name[1024];object_examine(p->target,player_get_local_pc_obj(),name);
+        char name[1024];object_examine_display(p->target,player_get_local_pc_obj(),name,sizeof(name));
         int current=object_hp_current(p->target),maximum=object_hp_max(p->target);
         snprintf(health,sizeof(health),"%s  ·  %s : %d / %d",game_text(name),character_text(106),current,maximum);
         if(current<maximum){char deficit[40];snprintf(deficit,sizeof(deficit),"  (−%d)",maximum-current);SDL_strlcat(health,deficit,sizeof(health));}
@@ -428,7 +434,7 @@ static void draw_tactical_bottom_content(int64_t actor,bool ready,SDL_FRect cont
     if(!draw_bottom_hover(info)) {
         tactical_portrait(actor,(SDL_FRect){info.x,info.y+2,42,55});
         float x=info.x+52,width=info.w-52;
-        char name[1024];object_examine(actor,player_get_local_pc_obj(),name);
+        char name[1024];object_examine_display(actor,player_get_local_pc_obj(),name,sizeof(name));
         button_label(0,game_text(name),(SDL_FRect){x,info.y,width,step},false,GOLD);
         int pa=combat_action_points_get(),maximum=SDL_max(5,stat_level_get(actor,STAT_SPEED));
         char points[96];snprintf(points,sizeof(points),"%s  %d / %d",tactical_text(TC_AP),pa,maximum);
@@ -486,7 +492,7 @@ static void draw_tactical_hud(void)
         button(rect,1200+i,"",-1,selected,true);
         if(combat_shared_turn_available(obj))fill((SDL_FRect){x+2,70,70,3},GOLD);
         tactical_portrait(obj,(SDL_FRect){x+4,19,31,40});
-        char name[1024];object_examine(obj,player_get_local_pc_obj(),name);
+        char name[1024];object_examine_display(obj,player_get_local_pc_obj(),name,sizeof(name));
         text_compact(game_text(name),x+38,20,32,false,menu_control_color(rect,selected,true));
         int hp=object_hp_max(obj);float fraction=hp>0?(float)object_hp_current(obj)/hp:0;
         fill((SDL_FRect){x+38,49,30*fmaxf(0,fminf(1,fraction)),4},(player_is_local_pc_obj(obj) || player_is_local_pc_obj(critter_pc_leader_get(obj)))?(SDL_Color){107,176,116,255}:(SDL_Color){190,74,57,255});

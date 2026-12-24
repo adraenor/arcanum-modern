@@ -221,6 +221,7 @@ typedef struct DialogFile {
     /* 0114 */ int entries_capacity;
     /* 0118 */ DialogFileEntry* entries;
     bool confirmed_utf8;
+    TigTextEncoding source_encoding;
 } DialogFile;
 
 static void dialog_state_init(int64_t npc_obj, int64_t pc_obj, DialogState* state);
@@ -2433,12 +2434,73 @@ bool dialog_search(int dlg, DialogFileEntry* entry)
     return true;
 }
 
+/* Both name tokens print the name of `pc_obj`. Returns a readable copy when it
+ * is a player's name stored in an older encoding, else NULL. */
+static const char* dialog_player_name(DialogState* state, char* buffer, size_t capacity)
+{
+    char name[PLAYER_NAME_TEXT_CAPACITY];
+
+    if (obj_field_int32_get(state->pc_obj, OBJ_F_TYPE) != OBJ_TYPE_PC) return NULL;
+    object_examine_bounded(state->pc_obj, OBJ_HANDLE_NULL, name, sizeof(name));
+    const char* readable = modern_ui_player_text(name, PLAYER_NAME_LIMIT, buffer, capacity);
+    return readable == name ? NULL : readable;
+}
+
+/* Each view stops at its first capped span, rather than skipping a scalar. */
+typedef struct DialogProseView {
+    char* out;
+    size_t length;
+    size_t limit;
+    bool complete;
+} DialogProseView;
+
+static void dialog_prose_append(DialogProseView* view, const char* src, size_t size)
+{
+    if (view->complete) return;
+    size_t take = dialog_utf8_prefix_length(src, size, view->limit - view->length);
+    memcpy(view->out + view->length, src, take);
+    view->length += take;
+    view->out[view->length] = '\0';
+    view->complete = take != size;
+}
+
+/* A readable name can take more bytes than the stored one, so the line ends at
+ * the last whole character that fits. */
+static void dialog_expand_player_name(char* dst, const char* src, const char* player_name)
+{
+    DialogProseView view = { dst, 0, DIALOG_CLASSIC_TEXT_CAPACITY - 1, false };
+    const char* start;
+    const char* end;
+
+    *dst = '\0';
+    while ((start = strchr(src, '@')) != NULL && (end = strchr(start + 1, '@')) != NULL) {
+        size_t size = (size_t)(end - start - 1);
+        dialog_prose_append(&view, src, (size_t)(start - src));
+        if ((size == 6 && SDL_strncasecmp(start + 1, "pcname", size) == 0)
+            || (size == 7 && SDL_strncasecmp(start + 1, "npcname", size) == 0)) {
+            dialog_prose_append(&view, player_name, strlen(player_name));
+        }
+        src = end + 1;
+    }
+    dialog_prose_append(&view, src, strlen(src));
+}
+
 // 0x416B00
 void sub_416B00(char* dst, char* src, DialogState* a3)
 {
     char* remainder;
     char* start;
     char* end;
+    char readable[PLAYER_NAME_TEXT_CAPACITY];
+    const char* player_name = NULL;
+
+    if (strchr(src, '@') != NULL) {
+        player_name = dialog_player_name(a3, readable, sizeof(readable));
+        if (player_name != NULL) {
+            dialog_expand_player_name(dst, src, player_name);
+            return;
+        }
+    }
 
     remainder = src;
     *dst = '\0';
@@ -2462,24 +2524,6 @@ void sub_416B00(char* dst, char* src, DialogState* a3)
     }
 
     strcat(dst, remainder);
-}
-
-/* Each view stops at its first capped span, rather than skipping a scalar. */
-typedef struct DialogProseView {
-    char* out;
-    size_t length;
-    size_t limit;
-    bool complete;
-} DialogProseView;
-
-static void dialog_prose_append(DialogProseView* view, const char* src, size_t size)
-{
-    if (view->complete) return;
-    size_t take = dialog_utf8_prefix_length(src, size, view->limit - view->length);
-    memcpy(view->out + view->length, src, take);
-    view->length += take;
-    view->out[view->length] = '\0';
-    view->complete = take != size;
 }
 
 static void dialog_expand_prose(DialogState* state, DialogProseView* modern, DialogProseView* classic,
@@ -2512,7 +2556,7 @@ static void dialog_expand_prose(DialogState* state, DialogProseView* modern, Dia
             /* A malformed byte can expand to a three-byte replacement. */
             char converted[3 * sizeof(name)];
             /* Evaluate a shared substitution once, with the stock object/viewer pairing. */
-            object_examine_bounded(state->pc_obj, pc ? OBJ_HANDLE_NULL : state->npc_obj, name, sizeof(name));
+            object_examine_display(state->pc_obj, pc ? OBJ_HANDLE_NULL : state->npc_obj, name, sizeof(name));
             size_t name_size = strlen(name);
             bool name_capped = name_size == sizeof(name) - 1;
             if (name_capped) {
@@ -2531,16 +2575,28 @@ static void dialog_expand_prose(DialogState* state, DialogProseView* modern, Dia
 
 static bool dialog_publish_prose(DialogState* state, int field, const char* text, const char* legacy, const char* prefix)
 {
-    if (text == NULL || !dialog_files[state->dlg].confirmed_utf8 || !dialog_ui_can_publish_text(state)) return false;
+    DialogFile* file = &dialog_files[state->dlg];
+    bool publish = dialog_ui_can_publish_text(state);
+    char converted[3 * DIALOG_CLASSIC_TEXT_CAPACITY];
+    bool legacy_source = false;
+    if (text == NULL && modern_ui_game_text_is_utf8()) {
+        /* Preserve the parser's raw field and branch/command semantics. The
+         * known legacy source's bounded prose becomes readable on demand. */
+        legacy_source = modern_ui_decode_legacy_resource_text(file->source_encoding,
+            legacy, converted, sizeof(converted));
+        if (legacy_source) text = converted;
+    }
+    if (!legacy_source && (text == NULL || !file->confirmed_utf8 || !publish)) return false;
     char modern[DIALOG_MODERN_TEXT_CAPACITY];
     char* classic = field == 0 ? REPLY_W(state) : OPTION_W(state, field - 1);
     DialogProseView full = { modern, 0, sizeof(modern) - 1, false };
     DialogProseView bounded = { classic, 0, DIALOG_CLASSIC_TEXT_CAPACITY - 1, false };
     /* Use the original parser's source boundary, not the expanded Modern output. */
-    size_t classic_size = dialog_utf8_prefix_length(text, strlen(text), strlen(legacy));
+    size_t classic_size = legacy_source ? strlen(text)
+        : dialog_utf8_prefix_length(text, strlen(text), strlen(legacy));
     dialog_expand_prose(state, &full, &bounded, text, text + classic_size, prefix);
     if (full.complete) tig_debug_printf("DLG Modern expansion truncated at UTF-8 limit.\n");
-    dialog_ui_publish_text(state, field, modern);
+    if (publish) dialog_ui_publish_text(state, field, modern);
     return true;
 }
 
@@ -2766,6 +2822,7 @@ void dialog_load_internal(DialogFile* dialog)
     int line;
 
     dialog->confirmed_utf8 = false;
+    dialog->source_encoding = TIG_TEXT_UNKNOWN;
     stream = dialog_file_fopen(dialog->path, "rt");
     if (stream == NULL) {
         return;
@@ -2777,7 +2834,8 @@ void dialog_load_internal(DialogFile* dialog)
     tmp_entry.actions = actions;
 
     TigFileSource source = tig_file_source(stream);
-    bool candidate = source.utf8_text && modern_ui_game_text_is_utf8();
+    dialog->source_encoding = source.encoding;
+    bool candidate = source.encoding == TIG_TEXT_UTF8 && modern_ui_game_text_is_utf8();
     size_t kept = 0;
     line = 1;
     while (dialog_parse_entry(stream, &tmp_entry, &line, candidate && kept < DIALOG_UTF8_FILE_LIMIT ? full_text : NULL,
@@ -3692,8 +3750,18 @@ void dialog_tell_rumor(int rumor, int a2, int a3, DialogState* state)
     char buffer[1000];
 
     // NPC: Rumor-specific.
-    rumor_copy_interaction_str(state->pc_obj, state->npc_obj, rumor, buffer);
-    sub_416B00(REPLY_W(state), buffer, state);
+    bool decoded = rumor_copy_interaction_str(state->pc_obj, state->npc_obj, rumor, buffer, sizeof(buffer));
+    if (decoded) {
+        /* This synthetic prose now shares the bounded expansion path;
+         * the rumor ID and accompanying actions are unchanged. */
+        char modern[DIALOG_MODERN_TEXT_CAPACITY];
+        DialogProseView full = { modern, 0, sizeof(modern) - 1, false };
+        DialogProseView bounded = { REPLY_W(state), 0, DIALOG_CLASSIC_TEXT_CAPACITY - 1, false };
+        dialog_expand_prose(state, &full, &bounded, buffer, buffer + strlen(buffer), "");
+        /* Generated replies keep the existing stock presentation record. */
+    } else {
+        sub_416B00(REPLY_W(state), buffer, state);
+    }
     state->speech_id = -1;
 
     rumor_known_set(state->pc_obj, rumor);

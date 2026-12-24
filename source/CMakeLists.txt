@@ -4,6 +4,7 @@ project(arcanum LANGUAGES C)
 
 set(CMAKE_C_STANDARD 17)
 set(CMAKE_C_STANDARD_REQUIRED YES)
+find_package(Threads REQUIRED)
 
 # ------------------------------------------------------------------------------
 # DEPENDENCIES
@@ -27,7 +28,9 @@ set(ui_images
     "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/character-sheet.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/character-panels.png"
     "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/confirmation.png"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/gamepad-wheel.png")
+    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/gamepad-wheel.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/inventory-actions.png"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../game/modern-ui/inventory-rack.png")
 set(ui_data "${CMAKE_CURRENT_BINARY_DIR}/modern_ui_images.c")
 add_custom_command(OUTPUT "${ui_data}"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" "${ui_data}" ${ui_images}
@@ -61,6 +64,10 @@ set(SRCS
     "src/ui/modern_media.h"
     "src/ui/modern_movie.c"
     "src/ui/modern_movie.h"
+    "src/ui/modern_movie_file.c"
+    "src/ui/modern_movie_file.h"
+    "src/ui/modern_movie_worker.c"
+    "src/ui/modern_movie_worker.h"
     "src/ui/modern_graphics.c"
     "src/ui/modern_graphics.h"
     "src/ui/modern_map_generator.c"
@@ -73,6 +80,7 @@ set(SRCS
     "src/game/a_name.h"
     "src/game/ai.c"
     "src/game/modern_combat_ai.c"
+    "src/game/modern_weapons.c"
     "src/game/modern_combat_ai.h"
     "src/game/ai.h"
     "src/game/anim_private.c"
@@ -380,7 +388,7 @@ target_include_directories(arcanum-ce PUBLIC
 
 target_link_libraries(arcanum-ce PUBLIC
     ${TIG_LIBRARY}
-    ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil
+    ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil Threads::Threads
 )
 add_dependencies(arcanum-ce arcanum-ffmpeg)
 include("../tools/cmake/map-tiles.cmake")
@@ -409,7 +417,7 @@ list(REMOVE_ITEM HOUSE_CHECK_SRCS "src/main.c")
 # WorldED test copies need native inventory generation for authored NPCs.
 add_executable(worlded-native-inventory EXCLUDE_FROM_ALL "../tools/worlded/prepare_inventory.c" ${HOUSE_CHECK_SRCS})
 target_include_directories(worlded-native-inventory PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(worlded-native-inventory PRIVATE ${TIG_LIBRARY} ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil)
+target_link_libraries(worlded-native-inventory PRIVATE ${TIG_LIBRARY} ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil Threads::Threads)
 if(WIN32)
     target_link_libraries(worlded-native-inventory PRIVATE shell32)
 endif()
@@ -420,7 +428,7 @@ if(WIN32)
 endif()
 add_executable(check-house EXCLUDE_FROM_ALL "../tools/house/check-house.c" ${HOUSE_CHECK_SRCS})
 target_include_directories(check-house PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(check-house PRIVATE ${TIG_LIBRARY} ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil)
+target_link_libraries(check-house PRIVATE ${TIG_LIBRARY} ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil Threads::Threads)
 if(WIN32)
     add_custom_command(TARGET check-house POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ffmpeg_outputs} "$<TARGET_FILE_DIR:check-house>"
@@ -429,7 +437,7 @@ endif()
 
 add_executable(probe-world-updates EXCLUDE_FROM_ALL "../tools/world-updates/check-world-updates.c" ${HOUSE_CHECK_SRCS})
 target_include_directories(probe-world-updates PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(probe-world-updates PRIVATE ${TIG_LIBRARY} ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil)
+target_link_libraries(probe-world-updates PRIVATE ${TIG_LIBRARY} ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil Threads::Threads)
 if(WIN32)
     add_custom_command(TARGET probe-world-updates POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different ${ffmpeg_outputs} "$<TARGET_FILE_DIR:probe-world-updates>" VERBATIM)
@@ -437,7 +445,7 @@ endif()
 
 add_executable(check-campaign EXCLUDE_FROM_ALL "../tools/check-campaign.c" ${HOUSE_CHECK_SRCS})
 target_include_directories(check-campaign PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(check-campaign PRIVATE ${TIG_LIBRARY} ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil)
+target_link_libraries(check-campaign PRIVATE ${TIG_LIBRARY} ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil Threads::Threads)
 add_dependencies(check-campaign arcanum-ffmpeg)
 if(WIN32)
     add_custom_command(TARGET check-campaign POST_BUILD
@@ -449,7 +457,7 @@ set(TEXT_CHECK_SRCS ${HOUSE_CHECK_SRCS})
 list(REMOVE_ITEM TEXT_CHECK_SRCS "src/ui/modern_ui.c")
 add_executable(check-text-size EXCLUDE_FROM_ALL "../tools/check-button-text.c" ${TEXT_CHECK_SRCS})
 target_include_directories(check-text-size PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(check-text-size PRIVATE ${TIG_LIBRARY} ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil)
+target_link_libraries(check-text-size PRIVATE ${TIG_LIBRARY} ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil Threads::Threads)
 add_dependencies(check-text-size arcanum-ffmpeg)
 if(WIN32)
     add_custom_command(TARGET check-text-size POST_BUILD
@@ -466,10 +474,42 @@ if(NOT MSVC)
     target_link_libraries(check-gamepad PRIVATE m)
 endif()
 
-add_executable(check-movie EXCLUDE_FROM_ALL "../tools/check-movie.c" "src/ui/modern_gamepad.c")
+add_executable(check-movie EXCLUDE_FROM_ALL "../tools/check-movie.c" "src/ui/modern_gamepad.c" "src/ui/modern_movie_file.c" "src/ui/modern_movie_worker.c")
 target_include_directories(check-movie PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-target_link_libraries(check-movie PRIVATE ${TIG_LIBRARY} ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil)
+target_link_libraries(check-movie PRIVATE ${TIG_LIBRARY} ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil Threads::Threads)
 add_dependencies(check-movie arcanum-ffmpeg)
+
+add_executable(check-movie-replacement EXCLUDE_FROM_ALL "../tests/test_movie_replacement.c" "src/ui/modern_gamepad.c" "src/ui/modern_media.c")
+target_include_directories(check-movie-replacement PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(check-movie-replacement PRIVATE ${TIG_LIBRARY} ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil Threads::Threads)
+add_dependencies(check-movie-replacement arcanum-ffmpeg)
+set_target_properties(check-movie-replacement PROPERTIES BUILD_RPATH "${ARCANUM_FFMPEG_ROOT}/lib")
+
+# No SDL headers or symbols may enter the detached file worker.
+add_library(movie-worker-audit OBJECT EXCLUDE_FROM_ALL "src/ui/modern_movie_worker.c")
+target_include_directories(movie-worker-audit PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(movie-worker-audit PRIVATE ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil Threads::Threads)
+add_dependencies(movie-worker-audit arcanum-ffmpeg)
+add_executable(check-movie-worker EXCLUDE_FROM_ALL "../tests/test_movie_worker.c")
+target_include_directories(check-movie-worker PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(check-movie-worker PRIVATE ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil Threads::Threads)
+add_dependencies(check-movie-worker arcanum-ffmpeg)
+set_target_properties(check-movie-worker PROPERTIES BUILD_RPATH "${ARCANUM_FFMPEG_ROOT}/lib")
+function(add_movie_worker_sanitizer target sanitizer)
+    add_executable(${target} EXCLUDE_FROM_ALL "../tests/test_movie_worker.c")
+    target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(${target} PRIVATE ffmpeg_avformat ffmpeg_avcodec ffmpeg_avutil Threads::Threads)
+    add_dependencies(${target} arcanum-ffmpeg)
+    set_target_properties(${target} PROPERTIES BUILD_RPATH "${ARCANUM_FFMPEG_ROOT}/lib")
+    target_compile_options(${target} PRIVATE "-fsanitize=${sanitizer}" -fno-sanitize-recover=all)
+    target_link_options(${target} PRIVATE "-fsanitize=${sanitizer}")
+endfunction()
+if(NOT WIN32 AND NOT ANDROID AND NOT IOS)
+    add_movie_worker_sanitizer(check-movie-worker-asan address,undefined)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_movie_worker_sanitizer(check-movie-worker-tsan thread)
+    endif()
+endif()
 
 # SDL HID on Android requires C++ linker.
 if(ANDROID)
@@ -539,11 +579,13 @@ if(APPLE)
 endif()
 
 if((UNIX OR WIN32) AND NOT ANDROID)
-    set(discord_icon "${CMAKE_CURRENT_SOURCE_DIR}/../tools/launcher/assets/discord.png")
+    set(launcher_icons
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tools/launcher/assets/website.png"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../tools/launcher/assets/discord.png")
     set(launcher_data "${CMAKE_CURRENT_BINARY_DIR}/launcher_images.c")
     add_custom_command(OUTPUT "${launcher_data}"
-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" "${launcher_data}" "${discord_icon}"
-        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" "${discord_icon}"
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" "${launcher_data}" ${launcher_icons}
+        DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/../tools/embed-ui.py" ${launcher_icons}
         VERBATIM)
     add_executable(renaissance-launcher-ui "../tools/launcher-ui/main.c" "${launcher_data}")
     target_include_directories(renaissance-launcher-ui PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb")

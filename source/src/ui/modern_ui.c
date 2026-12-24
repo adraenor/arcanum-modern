@@ -1,4 +1,5 @@
 #include "game/map.h"
+#include "game/modern_weapons.h"
 #include "game/modern_companions.h"
 #include "game/modern_progression.h"
 #include "game/area.h"
@@ -42,6 +43,7 @@
 #include "ui/iso.h"
 #include "game/dialog.h"
 #include "game/description.h"
+#include "game/descriptions.h"
 #include "game/hrp.h"
 #include "ui/charedit_ui.h"
 #include "ui/inven_ui.h"
@@ -406,6 +408,15 @@ const char* modern_ui_translate(const char* fr, const char* en)
 #include "modern_encoding.h"
 #include "modern_floating_text.inc"
 #include "modern_classic_text.inc"
+#include "modern_player_text.inc"
+
+/* Both the classic message line and the intgame accessor expect game encoding. */
+char* modern_ui_character_sheet_title(void)
+{
+    static char title[128];
+    to_encoding(floating_text_encoding(), modern_ui_translate("Fiche de personnage", "Character sheet"), title, sizeof(title));
+    return title;
+}
 
 /* The engine's message line carries text in the game's encoding; Modern
  * decodes it again for the HUD. Classic shows it too, so like floating text
@@ -1044,7 +1055,7 @@ static void wrap_text(const char* input,int style,bool is_entry)
     if(is_entry) add_line("",style,false);
 }
 
-static void fold_search(const char* src, char* dst, size_t size, bool journal_utf8)
+static void fold_search(const char* src, char* dst, size_t size)
 {
     /* Letters of the journal font by combining mark, for canonically equivalent
      * decomposed text. Accents that search ignores give the bare Latin letter. */
@@ -1059,21 +1070,19 @@ static void fold_search(const char* src, char* dst, size_t size, bool journal_ut
         {0x0456,0x308,0x0457}, {0x043A,0x301,0x045C}, {0x0438,0x300,0x045D},
         {0x0443,0x306,0x045E}, {0x0438,0x306,0x0439}};
     if (!size) return;
-    size_t remaining = journal_utf8 ? strlen(src) : 0;
+    size_t remaining = strlen(src);
     while (*src && size > 1) {
-        // Journal matching uses Unicode text, not the glyph atlas's '?' fallback.
+        // Matching uses Unicode text, not the glyph atlas's '?' fallback.
         // SDL replaces malformed UTF-8 with U+FFFD rather than a question mark.
-        int c = journal_utf8 ? (int)SDL_StepUTF8(&src, &remaining) : codepoint(&src);
-        if (journal_utf8) {
-            switch (c) {
-            case 0x2018: case 0x2019: c = '\''; break;
-            case 0x201C: case 0x201D: c = '"'; break;
-            case 0x2013: case 0x2014: c = '-'; break;
-            case 0x2026: c = '.'; break;
-            }
+        int c = (int)SDL_StepUTF8(&src, &remaining);
+        switch (c) {
+        case 0x2018: case 0x2019: c = '\''; break;
+        case 0x201C: case 0x201D: c = '"'; break;
+        case 0x2013: case 0x2014: c = '-'; break;
+        case 0x2026: c = '.'; break;
         }
         // Look ahead only for combining marks in U+0300..U+037F.
-        if (journal_utf8 && remaining
+        if (remaining
             && ((unsigned char)*src == 0xCC || (unsigned char)*src == 0xCD)) {
             const char* next = src;
             size_t after_mark = remaining;
@@ -1092,7 +1101,7 @@ static void fold_search(const char* src, char* dst, size_t size, bool journal_ut
             if (composed) { c = composed; src = next; remaining = after_mark; }
         }
         if(c>='A' && c<='Z') c+=32;
-        if(c>=0xC0 && c<=0xDF && (!journal_utf8 || c!=0xD7)) c+=32;
+        if(c>=0xC0 && c<=0xDF && c!=0xD7) c+=32;
         if(c>=0xE0 && c<=0xE5) c='a';
         if(c>=0xE8 && c<=0xEB) c='e';
         if(c>=0xEC && c<=0xEF) c='i';
@@ -1108,14 +1117,11 @@ static void fold_search(const char* src, char* dst, size_t size, bool journal_ut
                 "lllnnnnnn?nnoooooooorrrrrrssssss" // U+0140
                 "ssttttttuuuuuuuuuuuuwwyyyzzzzzzs"; // U+0160
             int base = latin[c - 0x0100];
-            if (!journal_utf8 || base != '?') c = base;
+            if (base != '?') c = base;
         }
         if (c >= 0x0410 && c <= 0x042F) c += 32;
         else if (c >= 0x0400 && c <= 0x040F) c += 80;
         else if (c == 0x0490) c++;
-        // Inventory retains its original atlas-based search behavior.
-        if (!journal_utf8 && c >= 0x80
-            && (c < CYRILLIC_FIRST || c >= CYRILLIC_FIRST + CYRILLIC_COUNT)) c = '?';
         if (c < 0x80) {
             *dst++ = (char)c;
             size--;
@@ -1124,16 +1130,6 @@ static void fold_search(const char* src, char* dst, size_t size, bool journal_ut
         }
     }
     *dst = 0;
-}
-
-static void fold_journal(const char* src, char* dst, size_t size)
-{
-    fold_search(src, dst, size, true);
-}
-
-static void fold_inventory(const char* src, char* dst, size_t size)
-{
-    fold_search(src, dst, size, false);
 }
 
 static bool quest_filter_matches(int filter,int state)
@@ -1159,7 +1155,7 @@ static void rebuild_book(void)
     char profile_title[96],profile_story[1024];
     bool personal_background=chapter==5 && background_profile_read(player_get_local_pc_obj(),profile_title,sizeof(profile_title),profile_story,sizeof(profile_story));
     if(personal_background && entry_count==0)entry_count=1;
-    fold_journal(search,needle,sizeof(needle));
+    fold_search(search,needle,sizeof(needle));
     for(int i=0;i<entry_count;i++) {
         int style=chapter==7?0:modern_logbook_entry(i,raw,sizeof(raw));
         current_entry=chapter==7?-1:modern_logbook_id(i);
@@ -1168,7 +1164,7 @@ static void rebuild_book(void)
         if(chapter==7)companion_journal_entry(i,utf8,sizeof(utf8));
         else from_game(raw,utf8,sizeof(utf8));
         if(personal_background)snprintf(utf8,sizeof(utf8),"%s\n%s",profile_title,profile_story);
-        fold_journal(utf8,haystack,sizeof(haystack));
+        fold_search(utf8,haystack,sizeof(haystack));
         if(*needle && !strstr(haystack,needle)) continue;
         if(!*utf8) continue;
         matched_count++;
@@ -1219,9 +1215,10 @@ static void log_font_build(Uint64 started, int failed, int reduced)
     static const char* names[] = {"windows-1252", "windows-1250", "windows-1251", "utf-8"};
     FILE* log = fopen("ArcanumModern/text-rendering.log", "w");
     if (!log) return;
-    fprintf(log, "encoding=%s source=%s output=%dx%d scale=%d button_scale=%d fonts_failed=%d "
+    fprintf(log, "encoding=%s source=%s legacy=%s output=%dx%d scale=%d button_scale=%d fonts_failed=%d "
                  "fonts_resampled=%d elapsed_ms=%llu\n",
-        names[game_encoding], encoding_source, output_width, output_height, text_scale, button_scale,
+        names[game_encoding], encoding_source, legacy_encoding_known ? names[legacy_encoding] : "none",
+        output_width, output_height, text_scale, button_scale,
         failed, reduced, (unsigned long long)(SDL_GetTicks() - started));
     fclose(log);
 }
@@ -1536,7 +1533,7 @@ static void draw_experience_gauge(int64_t actor,SDL_FRect rect)
 static int menu_paragraph(const char* text,SDL_FRect rect,int offset,SDL_Color color);
 static int menu_paragraph_aligned(const char* text,SDL_FRect rect,int offset,SDL_Color color,bool align_center);
 static int text_paragraph(int font,float line_height,const char* text,SDL_FRect rect,int offset,SDL_Color color,bool align_center);
-static void draw_portrait(int number,SDL_FRect rect);
+static bool draw_portrait(int number,SDL_FRect rect);
 static bool hud_region(float x,float y);
 static SDL_FRect bottom_bar_rect(float x,float y,float w,float h);
 static SDL_FRect bottom_bar_message_rect(void);
@@ -1728,6 +1725,33 @@ static const char* game_text(const char* source)
     char* result=buffers[next++%16];
     result[0]=0;from_game(source,result,8192);
     return result;
+}
+
+/* A name or description typed by the player, ready to draw. */
+static const char* player_name_text(const char* source)
+{
+    char readable[PLAYER_NAME_TEXT_CAPACITY];
+    return game_text(modern_ui_player_text(source,PLAYER_NAME_LIMIT,readable,sizeof(readable)));
+}
+
+/* A save header field that fills its array may have been cut inside a UTF-8
+ * character. Leave that part out of the picture; the field keeps its bytes.
+ * Text from an older encoding is recognized first, from the whole field. */
+static const char* save_header_text(const char* field, size_t size)
+{
+    char readable[PLAYER_NAME_TEXT_CAPACITY], shown[256];
+    size_t length = strlen(field);
+    const char* text = modern_ui_player_text(field, PLAYER_NAME_LIMIT, readable, sizeof(readable));
+    if (text != field) return game_text(text);
+    if (floating_text_encoding() != GAME_TEXT_UTF8 || length != size - 1 || size > sizeof(shown)) return game_text(field);
+    for (size_t back = 1; back <= 3 && back <= length; back++) {
+        if (((unsigned char)field[length - back] & 0xC0) == 0x80) continue;
+        if (classic_utf8_tail(field + length - back)) length -= back;
+        break;
+    }
+    memcpy(shown, field, length);
+    shown[length] = '\0';
+    return game_text(shown);
 }
 
 /* Keep the original text alive for the body. The ordinary MES reader already
@@ -1976,7 +2000,7 @@ static HdPortrait* hd_portrait(int number)
     return oldest;
 }
 
-static void draw_portrait(int number,SDL_FRect rect)
+static bool draw_portrait(int number,SDL_FRect rect)
 {
     HdPortrait* hd = modern_media_enabled() ? hd_portrait(number) : NULL;
     if ((!hd || !hd->texture) && number!=portrait_number) {
@@ -1997,6 +2021,7 @@ static void draw_portrait(int number,SDL_FRect rect)
     rect.x+=5;rect.y+=5;rect.w-=10;rect.h-=10;
     if (hd && hd->texture) fitted_texture(hd->texture, hd->width, hd->height, rect);
     else fitted_texture(portrait_texture, portrait_width, portrait_height, rect);
+    return (hd && hd->texture) || portrait_texture;
 }
 
 /* Wrap at Unicode character boundaries, preserving text and explicit newlines.
@@ -2129,8 +2154,12 @@ static void draw_character_menu(void)
         char count[32];snprintf(count,sizeof(count),"%d / %d",c.index,c.count);
         centered(0,count,left+lw/2,y+269,MUTED);
     }
-    char name[160];SDL_strlcpy(name,game_text(c.name),sizeof(name));
-    if(name_focused && !name_replace && (SDL_GetTicks()/500)%2==0)SDL_strlcat(name," |",sizeof(name));
+    const char* current_name=game_text(c.name);
+    bool valid=!c.editable || (*c.name && strcmp(current_name,menu_text(500))!=0);
+    char name[160];
+    SDL_strlcpy(name,name_focused && !valid ? "" : current_name,sizeof(name));
+    if(name_focused && (name_replace || !*name || (SDL_GetTicks()/500)%2==0))
+        SDL_strlcat(name,*name ? " |" : "|",sizeof(name));
     text_in_button((SDL_FRect){left,y+303,lw,58},522,name,name_focused,c.editable);
     if(c.editable) menu_button((SDL_FRect){left,y+267,lw,30},512,tr("Importer un portrait…","Import portrait…"),true);
     text_draw(0,character_text(5),left,y+386,MUTED);
@@ -2184,7 +2213,6 @@ static void draw_character_menu(void)
         text_draw(0,tr("Équipement impossible à ajouter : réduisez les quantités et réessayez.",
             "Could not add equipment: reduce quantities and try again."),right,y+683,GOLD);
     menu_button((SDL_FRect){left,y+716,280,54},501,menu_text(7002),true);
-    bool valid=!c.editable || (*c.name && strcmp(game_text(c.name),menu_text(500))!=0);
     menu_button((SDL_FRect){x+w-310,y+716,280,54},500,menu_text(7003),valid);
 }
 
@@ -2202,7 +2230,7 @@ static void draw_load_menu(void)
     for(int row=0;row<8;row++) {
         int index=save_page*8+row;if(index>=info->cnt)break;
         text_in_button((SDL_FRect){left,y+104+row*62,lw,54},550+row,
-            game_text(modern_mainmenu_save_name(index)),info->selected_index==index,true);
+            saving && index==0?game_text(modern_mainmenu_save_name(index)):player_name_text(modern_mainmenu_save_name(index)),info->selected_index==index,true);
     }
     if(!info->cnt) centered(1,menu_text(5005),left+lw/2,y+290,MUTED);
     menu_button((SDL_FRect){left,y+632,65,48},560,"<",save_page>0);
@@ -2219,7 +2247,7 @@ static void draw_load_menu(void)
         int64_t pc=player_get_local_pc_obj();
         if(pc) {
             draw_portrait(portrait_get(pc),(SDL_FRect){right+rw/2-100,y+110,200,200});
-            char name[2048];object_examine(pc,pc,name);
+            char name[2048];object_examine_display(pc,pc,name,sizeof(name));
             centered(2,game_text(name),right+rw/2,y+334,GOLD);
             char level[160];snprintf(level,sizeof(level),"%s : %d",game_text(stat_name(STAT_LEVEL)),stat_level_get(pc,STAT_LEVEL));
             centered(1,level,right+rw/2,y+374,MUTED);
@@ -2229,7 +2257,7 @@ static void draw_load_menu(void)
         fitted_texture(save_texture,thumbnail_width,thumbnail_height,preview);outline(preview,MUTED);
     }
     if(save) {
-        text_draw(2,game_text(save->pc_name),right,y+422,GOLD);
+        text_draw(2,save_header_text(save->pc_name,sizeof(save->pc_name)),right,y+422,GOLD);
         char level[160],date[80],time[80];
         snprintf(level,sizeof(level),"%s : %d",game_text(stat_name(STAT_LEVEL)),save->pc_level);
         text_draw(1,level,right,y+462,GOLD);
@@ -2238,7 +2266,7 @@ static void draw_load_menu(void)
         datetime_format_date(&saved_time,date,sizeof(date));datetime_format_time(&saved_time,time,sizeof(time));
         char when[180];snprintf(when,sizeof(when),"%s  %s",date,time);
         text_draw(0,game_text(when),right,y+535,MUTED);
-        menu_paragraph(game_text(save->description),(SDL_FRect){right,y+574,rw,81},0,GOLD);
+        menu_paragraph(save_header_text(save->description,sizeof(save->description)),(SDL_FRect){right,y+574,rw,81},0,GOLD);
         if(!saving && save->version!=25)text_draw(1,menu_text(5004),right,y+666,(SDL_Color){230,120,95,255});
     }
     if(saving && info->selected_index==0) {
@@ -2530,6 +2558,7 @@ static void menu_name_focus(bool focus)
     name_focused=focus;name_replace=focus;
     if(focus)SDL_StartTextInput(window);else SDL_StopTextInput(window);
 }
+
 static void menu_save_name_focus(void)
 {
     menu_name_focus(true);
@@ -2550,7 +2579,6 @@ static bool creation_menu_action(int action)
     }
     if(action!=522 && name_focused)menu_name_focus(false);
     if(action>=500 && action<=510) {
-        if(name_focused)menu_name_focus(false);
         description_scroll=0;
         if(type==MM_WINDOW_NEW_CHAR) {
             if(action==504 || action==505)description_tab=1;
@@ -2560,7 +2588,7 @@ static bool creation_menu_action(int action)
         modern_mainmenu_activate(action-500);button_count=0;return true;
     }
     if(action==522) {
-        if(type==MM_WINDOW_NEW_CHAR)menu_name_focus(!name_focused);
+        if(type==MM_WINDOW_NEW_CHAR)menu_character_name_focus();
         else if(type==MM_WINDOW_SAVE_GAME && sub_5496C0(type)->selected_index==0)menu_save_name_focus();
         return true;
     }
@@ -3371,6 +3399,7 @@ static void save_settings(void)
         fprintf(f,"CompareEquipment=%d\nShowMapNotes=%d\nJournalFavoritesOnly=%d\n",
             (int)inventory_compare,(int)memos_visible,(int)journal_favorites_default);
         if (*configured_encoding) fprintf(f, "GameEncoding=%s\n", configured_encoding);
+        if (*configured_legacy_encoding) fprintf(f, "LegacyGameEncoding=%s\n", configured_legacy_encoding);
         if(fclose(f)==0) SDL_RenamePath("modern-ui/settings.ini.tmp","modern-ui/settings.ini");
     }
 }
@@ -3378,6 +3407,19 @@ static void save_settings(void)
 void modern_ui_normalize_game_text(const char* source, char* destination, size_t capacity)
 {
     from_game(source, destination, capacity);
+}
+
+bool modern_ui_decode_legacy_resource_text(TigTextEncoding encoding, const char* source, char* destination, size_t capacity)
+{
+    GameTextEncoding legacy;
+    switch (encoding) {
+    case TIG_TEXT_WINDOWS_1250: legacy = GAME_TEXT_CP1250; break;
+    case TIG_TEXT_WINDOWS_1251: legacy = GAME_TEXT_CP1251; break;
+    case TIG_TEXT_WINDOWS_1252: legacy = GAME_TEXT_CP1252; break;
+    default: return false;
+    }
+    from_encoding(legacy, source, destination, capacity);
+    return true;
 }
 
 bool modern_ui_game_text_is_utf8(void)
@@ -3392,10 +3434,12 @@ static void load_settings(void)
     inventory_compare=true;memos_visible=true;journal_favorites_default=false;
     FILE* file=fopen(GAME_TEXT_SETTINGS_PATH,"r");
     configured_encoding[0] = 0;
+    configured_legacy_encoding[0] = 0;
     char line[GAME_TEXT_SETTINGS_LINE_CAPACITY];int value,legacy_book=0;bool explicit_scale=false;
     while(file && fgets(line,sizeof(line),file)) {
         char trailing;
         if(game_text_read_encoding_line(line,configured_encoding))continue;
+        if(read_legacy_encoding_line(line))continue;
         if(sscanf(line,"TextScale=%d",&value)==1 && value>=75 && value<=150 && value%25==0){text_scale=value;explicit_scale=true;}
         else if(sscanf(line,"TextSize=%d",&value)==1 && value>=16 && value<=26)legacy_book=25*((value+2)/5);
         else if(sscanf(line,"ButtonTextScale=%d",&value)==1 && value>=75 && value<=150 && value%25==0)button_scale=value;
@@ -3415,6 +3459,7 @@ static void load_settings(void)
     if (*selection && game_encoding == GAME_TEXT_CP1252
         && SDL_strcasecmp(selection, "windows-1252") && SDL_strcasecmp(selection, "cp1252"))
         encoding_source = "invalid-fallback";
+    select_legacy_encoding();
     settings_loaded = true;
     if(!explicit_scale && legacy_book)text_scale=legacy_book;
     if(!button_scale)button_scale=explicit_scale?text_scale:100;
@@ -3502,6 +3547,7 @@ static bool handle_event(SDL_Event* event)
     }
     bool consumed = camera_consumed || handle_ui_event(event);
     if (consumed && event->type == SDL_EVENT_KEY_DOWN && valid_key) captured_keys[key] = true;
+    if (!consumed && event->type == SDL_EVENT_MOUSE_MOTION) pad_owns_pointer = false;
     return consumed;
 }
 
@@ -3833,6 +3879,8 @@ static bool modern_ui_start(void)
     }
     bottom_bar_load();
     sheet_art_load();
+    inventory_rack=panel_texture_load("modern-ui/inventory-rack.png",1254,1254,
+        modern_inventory_rack_png,modern_inventory_rack_png_size);
     pad_wheel_load();
     confirmation_load();
     SDL_Surface* play_panel=SDL_LoadPNG("modern-ui/play-panel.png");
@@ -3841,12 +3889,8 @@ static bool modern_ui_start(void)
         SDL_DestroySurface(play_panel);
         if(play_panel_texture)SDL_SetTextureScaleMode(play_panel_texture,SDL_SCALEMODE_LINEAR);
     }
-    SDL_Surface* inventory_actions=SDL_LoadPNG("modern-ui/inventory-actions.png");
-    if(inventory_actions) {
-        inventory_actions_texture=SDL_CreateTextureFromSurface(renderer,inventory_actions);
-        SDL_DestroySurface(inventory_actions);
-        if(inventory_actions_texture)SDL_SetTextureScaleMode(inventory_actions_texture,SDL_SCALEMODE_LINEAR);
-    }
+    inventory_actions_texture=panel_texture_load("modern-ui/inventory-actions.png",0,0,
+        modern_inventory_actions_png,modern_inventory_actions_png_size);
     SDL_Surface* controls=SDL_LoadPNG("modern-ui/control-icons.png");
     if(controls) {
         control_icons_texture=SDL_CreateTextureFromSurface(renderer,controls);
@@ -4335,6 +4379,7 @@ void modern_ui_exit(void)
     SDL_DestroyTexture(hud_atlas);hud_atlas=NULL;drawing_hud=false;
     SDL_DestroyTexture(play_panel_texture);play_panel_texture=NULL;drawing_play_panel=false;
     sheet_art_release();
+    SDL_DestroyTexture(inventory_rack);inventory_rack=NULL;
     SDL_DestroyTexture(skill_icons_texture);skill_icons_texture=NULL;
     SDL_DestroyTexture(control_icons_texture);control_icons_texture=NULL;
     SDL_DestroyTexture(map_texture);map_texture=NULL;
@@ -4407,7 +4452,7 @@ static void verify_text_layout(void)
     char encoded[128];
     to_game(sample_text, encoded, sizeof(encoded));
     from_game(encoded, converted, sizeof(converted));
-    fold_journal(converted, normalized, sizeof(normalized));
+    fold_search(converted, normalized, sizeof(normalized));
     if (strcmp(converted, sample_text) || strcmp(normalized, expected)) {
         tig_debug_printf("MODERN UI TEST FAILED: encoding/search\n");
         exit(EXIT_FAILURE);

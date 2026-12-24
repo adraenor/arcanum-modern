@@ -11,6 +11,7 @@ root = Path(__file__).resolve().parents[1]
 name = (root / "source/src/game/name.c").read_text()
 tig = (root / "source/first_party/tig/src/file.c").read_text()
 tig_header = (root / "source/first_party/tig/include/tig/file.h").read_text()
+encoding_header = (root / "source/first_party/tig/include/tig/text_encoding.h").read_text()
 
 
 def function(source, name):
@@ -47,6 +48,7 @@ typedef struct TigDatabase TigDatabase;
 typedef struct TigDatabaseFileHandle TigDatabaseFileHandle;
 typedef struct { unsigned flags; } TigDatabaseEntry;
 """ + "\n".join((
+    c_type(encoding_header, "enum", "TigTextEncoding"),
     c_type(tig_header, "enum", "TigFileSourceKind"),
     c_type(tig_header, "struct", "TigFileSource"),
     c_type(tig, "struct", "TigFile"),

@@ -60,7 +60,7 @@ typedef struct {float x,y,w,h;} SDL_FRect;
 typedef struct {int r,g,b,a;} SDL_Color;
 static const SDL_Color UI_RED={1,0,0,0}, MENU_IVORY={2,0,0,0}, GOLD={3,0,0,0}, MUTED={4,0,0,0};
 #define SDL_clamp(v,min,max) fminf(max,fmaxf(min,v))
-static SDL_FRect inventory_rect={0,0,1400,800};
+static SDL_FRect identity={25,30,360,32},player={440,17,540,69};
 static char button_overflow_hint[1024], labels[24][256];
 static int colors[24], count, fills, mouse_x, mouse_y;
 static float bars[8];
@@ -90,17 +90,17 @@ int main(void) {
     ModernInventory inv={.pc=2,.target=3,.owner=4,.mode=INVEN_UI_MODE_BARTER};
     fields[3][OBJ_F_TYPE]=NPC; fields[4][OBJ_F_TYPE]=CONTAINER;
     weights[2]=100; weights[3]=320;
-    inventory_header(&inv,false,25,440,360);
+    inventory_header(&inv,false,identity,player);
     assert(find("100 / 200")==MENU_IVORY.r && find("320 / 300")==UI_RED.r);
-    assert(find("Encumbrance : heavy") && find("Speed 8") && bars[1]==360 && bars[3]==180);
+    assert(find("Encumbrance : heavy") && find("Speed 8") && bars[1]==360 && bars[3]==(player.w-player.w*.43f-12)/2);
     count=fills=0;weights[2]=150;weights[3]=270;
-    inventory_header(&inv,false,25,440,360);
+    inventory_header(&inv,false,identity,player);
     assert(find("150 / 200")==UI_RED.r && find("270 / 300") && !find("320 / 300"));
     count=fills=0;inv.target=4;
-    inventory_header(&inv,false,25,440,360);
+    inventory_header(&inv,false,identity,player);
     assert(fills==2 && find("150 / 200"));
     count=fills=0;inv.mode=0;inv.target=0;
-    inventory_header(&inv,true,25,440,360);
+    inventory_header(&inv,true,identity,player);
     assert(fills==2 && find("Selected") && !find("Partner"));
 
     assert(!modern_written_requirements(2,0).count && !modern_written_requirements(2,1).count);

@@ -5,6 +5,7 @@
 #include "game/gsound.h"
 #include "game/mes.h"
 #include "ui/modern_media.h"
+#include "ui/modern_movie.h"
 
 /**
  * "movies.mes"
@@ -80,7 +81,6 @@ void gmovie_play_path(const char* path, GameMovieFlags flags, int sound_track)
 
     // Presentation-only replacements live outside the campaign data and map cache.
     char replacement[TIG_MAX_PATH] = {0};
-    SDL_PathInfo info;
     if (modern_media_enabled() && SDL_strncasecmp(path, "movies\\", 7) == 0) {
         const char* filename = path + 7;
         size_t length = SDL_strlen(filename);
@@ -88,14 +88,17 @@ void gmovie_play_path(const char* path, GameMovieFlags flags, int sound_track)
             && !SDL_strchr(filename, '/') && !SDL_strchr(filename, '\\')) {
             int written = SDL_snprintf(replacement, sizeof(replacement), "modern-ui/hd-movies/%s", filename);
             if (written < 0 || (size_t)written >= sizeof(replacement)
-                || !SDL_GetPathInfo(replacement, &info) || info.type != SDL_PATHTYPE_FILE) {
+                || !modern_movie_prepare(replacement, sound_track)) {
                 replacement[0] = '\0';
             }
         }
     }
 
     // The movie player needs a physical path, including for archived movies.
-    if (!*replacement && !tig_file_extract(path, temp_path)) return;
+    if (!*replacement && !tig_file_extract(path, temp_path)) {
+        modern_movie_cancel();
+        return;
+    }
 
     // Lock game sound system to ensure exclusive audio access during movie
     // playback.

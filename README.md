@@ -128,6 +128,21 @@ English, French and Spanish installations use Windows-1252 by default. The envir
 variable `ARCANUM_GAME_ENCODING` overrides the file for the current launch.
 Use the same encoding when reopening saves with non-ASCII names.
 
+If you moved from such a translation to a UTF-8 one, add the old encoding on a
+second line. Accepted values are `windows-1250`, `windows-1251` and `windows-1252`.
+
+```ini
+GameEncoding=utf-8
+LegacyGameEncoding=windows-1251
+```
+
+Hero names, save descriptions and map notes typed earlier are then shown correctly.
+Your saves are not rewritten; a map note is stored as UTF-8 only after you change it.
+The setting is for the whole installation, so names from saves made in a third
+encoding can still look wrong. The variable `ARCANUM_LEGACY_GAME_ENCODING`
+overrides it for the current launch. The launcher sets this variable itself for
+its own UTF-8 language packs.
+
 ### Updates
 
 If a launcher from version 2.3.2 or earlier stays offline, close the game and
@@ -303,6 +318,14 @@ Set **Replacement media** to **Originals only** to use the game's original
 portraits, inventory icons and cinematics. **When available** uses installed
 replacements by default.
 
+Replacement cinematics keep their original `.bik` filename in
+`modern-ui/hd-movies/`. If one cannot start within two seconds, the original
+plays instead. This limit covers the replacement file lookup, open, header and
+first decoded picture. Playback uses that same open file and the buffered
+first-picture packets. Closing a previous prepared movie is outside this
+startup limit, as are subsequent playback reads and final close. A blocked
+replacement is abandoned without waiting for it at game shutdown.
+
 **Text size** adjusts the HUD, dialogues, descriptions and journal.
 **Button text** scales labels separately. Both range from 75% to 150%
 (default 100%). The journal’s **A− / A+** controls adjust reading size only.
@@ -366,13 +389,29 @@ player and is saved between sessions.
 
 ## Screenshots
 
-| Tactical combat | Inventory |
+| Tactical combat | Exploration | Local map |
+| --- | --- | --- |
+| [![Edwin and Virgil face wolves at the crash site, with a movement path and its action point cost](https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/thumb/combat.webp)][shot-combat] | [![Edwin and Virgil outside the shops in Tarant](https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/thumb/streets.webp)][shot-streets] | [![Map of Tarant showing the party on a bridge by the docks](https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/thumb/map.webp)][shot-map] |
+
+| Character sheet | Journal |
 | --- | --- |
-| [![Companion control and turn order](docs/screenshots/tactical-combat.jpg)](docs/screenshots/tactical-combat.jpg) | [![Inventory search and equipment details](docs/screenshots/inventory.jpg)](docs/screenshots/inventory.jpg) |
+| [![Attributes, resistances and combat skills on Edwin’s character sheet](https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/thumb/character.webp)][shot-character] | [![Rumors about Shrouded Hills in the searchable journal](https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/thumb/journal.webp)][shot-journal] |
+
+| Inventory | Trading |
+| --- | --- |
+| [![An enchanted sword compared with the equipped sword](https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/thumb/inventory.webp)][shot-inventory] | [![Ristezze’s prices beside the player’s inventory](https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/thumb/trade.webp)][shot-trade] |
 
 | Woodland House — exterior | Woodland House — interior |
 | --- | --- |
 | [![Woodland House on the main map](docs/screenshots/house-exterior.webp)](docs/screenshots/house-exterior.webp) | [![Furnished Woodland House with storage](docs/screenshots/house-interior.webp)](docs/screenshots/house-interior.webp) |
+
+[shot-combat]: https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/combat.webp
+[shot-streets]: https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/streets.webp
+[shot-map]: https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/map.webp
+[shot-character]: https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/character.webp
+[shot-journal]: https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/journal.webp
+[shot-inventory]: https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/inventory.webp
+[shot-trade]: https://raw.githubusercontent.com/adraenor/arcanum-modern/main/website/media/trade.webp
 
 ## Build and contribute
 

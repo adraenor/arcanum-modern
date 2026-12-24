@@ -40,8 +40,9 @@ def entry(path, version, revision):
         engine = next(n for n in files if n in ("arcanum-modern", "arcanum-modern.exe")
                       or n.endswith("/MacOS/Arcanum Community Edition"))
         binary = archive.read(engine)
-        for image in ("modern-ui/confirmation.png", "modern-ui/gamepad-wheel.png",
-                      "modern-ui/character-sheet.png", "modern-ui/character-panels.png"):
+        for image in ("modern-ui/character-panels.png", "modern-ui/character-sheet.png",
+                      "modern-ui/confirmation.png", "modern-ui/gamepad-wheel.png",
+                      "modern-ui/inventory-actions.png", "modern-ui/inventory-rack.png"):
             if image in files or (ROOT / "game" / image).read_bytes() not in binary:
                 raise ValueError(f"Expected embedded artwork: {path} / {image}")
     with path.open("rb") as stream:

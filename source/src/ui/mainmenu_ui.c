@@ -91,6 +91,7 @@ static void sub_542560(void);
 static void mainmenu_ui_load_game_refresh(TigRect* rect);
 static void sub_542D00(char* str, TigRect* rect, tig_font_handle_t font);
 static void sub_542DF0(char* str, TigRect* rect, tig_font_handle_t font);
+static char* mainmenu_ui_player_text(char* str, char* buffer, size_t size);
 static void sub_542EA0(char* str, TigRect* rect, tig_font_handle_t font);
 static void mmUITextWriteCenteredToArray(char* str, TigRect* rects, int cnt, tig_font_handle_t font);
 static char* sub_543040(int index);
@@ -2735,6 +2736,7 @@ void sub_542560(void)
 // 0x5425C0
 void mainmenu_ui_load_game_refresh(TigRect* rect)
 {
+    char readable[PLAYER_NAME_TEXT_CAPACITY];
     MainMenuWindowInfo* window;
     tig_art_id_t art_id;
     TigArtFrameData art_frame_data;
@@ -2806,7 +2808,7 @@ void mainmenu_ui_load_game_refresh(TigRect* rect)
 
                 font = window->selected_index == index ? dword_64C240 : dword_64C210[0];
                 tig_font_push(font);
-                name = sub_543040(index);
+                name = mainmenu_ui_player_text(sub_543040(index), readable, sizeof(readable));
                 if (*name != '\0') {
                     sub_542D00(name, &dst_rect, font);
                 }
@@ -2855,7 +2857,7 @@ void mainmenu_ui_load_game_refresh(TigRect* rect)
 
                 if (mainmenu_ui_gsi.version == 25) {
                     if (dword_5C4790) {
-                        sub_542DF0(mainmenu_ui_gsi.pc_name, &stru_5C46D0, font);
+                        sub_542DF0(mainmenu_ui_player_text(mainmenu_ui_gsi.pc_name, readable, sizeof(readable)), &stru_5C46D0, font);
                         if (mainmenu_ui_gsi.pc_portrait != 0) {
                             portrait_draw_native(OBJ_HANDLE_NULL,
                                 mainmenu_ui_gsi.pc_portrait,
@@ -2869,7 +2871,7 @@ void mainmenu_ui_load_game_refresh(TigRect* rect)
                         snprintf(str, sizeof(str), mes_file_entry.str, mainmenu_ui_gsi.pc_level);
                         sub_542DF0(str, &stru_5C4720, font);
 
-                        sub_542DF0(mainmenu_ui_gsi.description, &stru_5C4730, font);
+                        sub_542DF0(mainmenu_ui_player_text(mainmenu_ui_gsi.description, readable, sizeof(readable)), &stru_5C4730, font);
 
                         if (map_by_type(MAP_TYPE_START_MAP) == mainmenu_ui_gsi.map) {
                             area = area_get_nearest_area_in_range(mainmenu_ui_gsi.pc_location, true);
@@ -3072,6 +3074,12 @@ void mmUITextWriteCenteredToArray(char* str, TigRect* rects, int cnt, tig_font_h
         *space = ' ';
         space = NULL;
     }
+}
+
+// A saved name or description as it should be drawn. Keep the original for paths.
+static char* mainmenu_ui_player_text(char* str, char* buffer, size_t size)
+{
+    return (char*)modern_ui_player_text(str, PLAYER_NAME_LIMIT, buffer, size);
 }
 
 // 0x543040
@@ -3474,6 +3482,7 @@ void mainmenu_ui_save_game_mouse_up(int x, int y)
 // 0x543990
 void mainmenu_ui_save_game_refresh(TigRect* rect)
 {
+    char readable[PLAYER_NAME_TEXT_CAPACITY];
     MainMenuWindowInfo* window;
     tig_art_id_t art_id;
     TigArtFrameData art_frame_data;
@@ -3538,7 +3547,7 @@ void mainmenu_ui_save_game_refresh(TigRect* rect)
 
             char* name;
             if (idx > 0) {
-                name = sub_543040(idx - 1);
+                name = mainmenu_ui_player_text(sub_543040(idx - 1), readable, sizeof(readable));
             } else if (idx == 0) {
                 if (textedit_ui_is_focused()) {
                     name = NULL;
@@ -3597,7 +3606,7 @@ void mainmenu_ui_save_game_refresh(TigRect* rect)
                 tig_font_push(font);
 
                 if (dword_5C4790) {
-                    sub_542DF0(mainmenu_ui_gsi.pc_name, &stru_5C46D0, font);
+                    sub_542DF0(mainmenu_ui_player_text(mainmenu_ui_gsi.pc_name, readable, sizeof(readable)), &stru_5C46D0, font);
                     if (mainmenu_ui_gsi.pc_portrait != 0) {
                         portrait_draw_native(OBJ_HANDLE_NULL,
                             mainmenu_ui_gsi.pc_portrait,
@@ -3611,7 +3620,7 @@ void mainmenu_ui_save_game_refresh(TigRect* rect)
                     snprintf(str, sizeof(str), mes_file_entry.str, mainmenu_ui_gsi.pc_level);
                     sub_542DF0(str, &stru_5C4720, font);
 
-                    sub_542DF0(mainmenu_ui_gsi.description, &stru_5C4730, font);
+                    sub_542DF0(mainmenu_ui_player_text(mainmenu_ui_gsi.description, readable, sizeof(readable)), &stru_5C4730, font);
 
                     if (map_by_type(MAP_TYPE_START_MAP) == mainmenu_ui_gsi.map) {
                         area = area_get_nearest_area_in_range(mainmenu_ui_gsi.pc_location, true);

@@ -12,11 +12,23 @@
 #include <string.h>
 
 static SDL_Renderer* renderer;
-// White Discord symbol from https://discord.com/branding, shared with Win32.
+extern const unsigned char modern_website_png[];
+extern const size_t modern_website_png_size;
+// White Discord symbol from https://discord.com/branding.
 extern const unsigned char modern_discord_png[];
 extern const size_t modern_discord_png_size;
-static SDL_Texture* discord_icon;
-static SDL_FRect discord_button;
+static struct {
+    const char* action;
+    const unsigned char* png;
+    const size_t* size;
+    float width, height;
+    SDL_Texture* icon;
+    SDL_FRect button;
+} links[] = {
+    {"website", modern_website_png, &modern_website_png_size, 18, 18},
+    {"discord", modern_discord_png, &modern_discord_png_size, 20, 15},
+};
+enum { LINK_COUNT = SDL_arraysize(links) };
 enum { FONT_DENSITY = 2, FONT_SIZE = 512 * FONT_DENSITY, FONT_HEIGHT = 19 * FONT_DENSITY, LATIN_FIRST = 0x20, LATIN_EXT_FIRST = 0x0100,
     LATIN_COUNT = LATIN_EXT_FIRST - LATIN_FIRST, LATIN_EXT_COUNT = 0x80,
     CYRILLIC_FIRST = 0x0400, CYRILLIC_COUNT = 0x92 };
@@ -47,7 +59,7 @@ static const char* const default_labels[LABEL_COUNT][3] = {
     {"Privacy", "Confidentialité", "Privacidad"},
     {"You like it? Star it on GitHub!", "Ça vous plaît ? Une étoile sur GitHub !", "¿Te gusta? ¡Dale una estrella en GitHub!"},
 };
-enum { MESSAGE = 5, EMAIL, SEND, PRIVACY, GITHUB, DISCORD, FEEDBACK_COUNT = GITHUB + 1 };
+enum { MESSAGE = 5, EMAIL, SEND, PRIVACY, GITHUB, FEEDBACK_COUNT, FIRST_LINK = FEEDBACK_COUNT };
 static char feedback_text[8001], feedback_email[1025];
 static const char* email_label;
 static SDL_FRect news_tab={82,303,130,30}, feedback_tab_button={222,303,140,30};
@@ -296,8 +308,11 @@ static bool update_layout(SDL_Window* window)
     note_rows = (note_panel.h - 6) / NOTE_PITCH;
     measure_notes(true);
 
-    discord_button = (SDL_FRect){442+dx,33,34,28};
     language_button = (SDL_FRect){486+dx,33,331,28};
+    for (int i = 0; i < LINK_COUNT; ++i) {
+        float offset = 44.f * (LINK_COUNT - i);
+        links[i].button = (SDL_FRect){language_button.x - offset, language_button.y, 34, language_button.h};
+    }
     play_button = (SDL_FRect){562+dx,525+dy,256,42};
     auto_button = (SDL_FRect){82,530+dy,430,32};
     install_button = (SDL_FRect){82,525+dy,210,42};
@@ -505,10 +520,13 @@ static void draw(void)
         chrome_button(privacy_button,LABEL_PRIVACY,focus_item==PRIVACY,1);
         chrome_button(github_button,LABEL_GITHUB,focus_item==GITHUB,1);
     }
-    if (discord_icon) {
-        button(discord_button, "", focus_item == DISCORD, 1);
-        SDL_FRect icon = {discord_button.x + 7, discord_button.y + 6, 20, 15};
-        SDL_RenderTexture(renderer, discord_icon, NULL, &icon);
+    for (int i = 0; i < LINK_COUNT; ++i) {
+        if (!links[i].icon) continue;
+        SDL_FRect r = links[i].button;
+        button(r, "", focus_item == FIRST_LINK + i, 1);
+        float w = links[i].width, h = links[i].height;
+        SDL_FRect icon = {r.x + SDL_floorf((r.w - w)/2), r.y + SDL_floorf((r.h - h)/2), w, h};
+        SDL_RenderTexture(renderer, links[i].icon, NULL, &icon);
     }
     button(play_button,play_text?play_text:"Play",focus_item==0,playable);button(language_button,picker_pending?picker_cancel:picker_caption,focus_item==2,picker_pending||picker_enabled);
     if(*picker_status && !picker_tab) {
@@ -721,7 +739,10 @@ static void write_hex(const char* field)
 
 static void community_action(int item,const char* path,SDL_Window* window)
 {
-    if(item==DISCORD){action("discord");return;}
+    if (item >= FIRST_LINK && item < FIRST_LINK + LINK_COUNT) {
+        action(links[item - FIRST_LINK].action);
+        return;
+    }
     if(item==3){action("news");return;}if(item==4){action("feedback");return;}
     if(packs_tab){if(item>=5&&item<10&&closable)action(pack_actions[item-5]);return;}
     if(!feedback_tab){if(item==5)action("releases");return;}
@@ -825,18 +846,30 @@ static bool probe_resize(SDL_Window* window)
     return true;
 }
 
+static SDL_Texture* load_icon(const unsigned char* png, size_t size)
+{
+    int w, h, channels;
+    unsigned char* pixels = stbi_load_from_memory(png, (int)size, &w, &h, &channels, 4);
+    if (!pixels) return NULL;
+    SDL_Surface* surface = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32, pixels, w*4);
+    SDL_Texture* icon = surface ? SDL_CreateTextureFromSurface(renderer, surface) : NULL;
+    SDL_DestroySurface(surface);
+    stbi_image_free(pixels);
+    return icon;
+}
+
 int main(int argc,char** argv)
 {
     bool check_resize = argc==5 && strcmp(argv[4],"--check-resize")==0;
     bool check_picker = argc==5 && strcmp(argv[4],"--check-picker")==0;
     bool check_picker_layout = argc==5 && strcmp(argv[4],"--check-picker-layout")==0;
-    bool check_discord = argc==5 && strcmp(argv[4],"--check-discord")==0;
+    bool check_links = argc==5 && strcmp(argv[4],"--check-links")==0;
     bool check_feedback = argc==5 && strcmp(argv[4],"--check-feedback")==0;
     bool fit = argc>=6 && strcmp(argv[4],"--check-label-fit")==0;
     bool sequence = fit || (argc>=6 && strcmp(argv[4],"--check-label-states")==0);
     int next_state=5;
     const char* state_path=argv[1];
-    bool check = check_resize || check_picker || check_picker_layout || check_feedback || check_discord || sequence
+    bool check = check_resize || check_picker || check_picker_layout || check_feedback || check_links || sequence
         || (argc==5 && strcmp(argv[4],"--check-render")==0);
     if(argc!=4 && !check)return 2;
     if(!SDL_Init(SDL_INIT_VIDEO)){fprintf(stderr,"%s\n",SDL_GetError());return 1;}
@@ -861,16 +894,10 @@ int main(int argc,char** argv)
     SDL_free(png);
     if (!image) return 1;
     SDL_Surface* surface=SDL_CreateSurfaceFrom(w,h,SDL_PIXELFORMAT_RGBA32,image,w*4);background=SDL_CreateTextureFromSurface(renderer,surface);SDL_DestroySurface(surface);stbi_image_free(image);
-    image = stbi_load_from_memory(modern_discord_png, (int)modern_discord_png_size, &w, &h, &channels, 4);
-    if (image) {
-        surface = SDL_CreateSurfaceFrom(w, h, SDL_PIXELFORMAT_RGBA32, image, w*4);
-        if (surface) {
-            discord_icon = SDL_CreateTextureFromSurface(renderer, surface);
-            SDL_DestroySurface(surface);
-        }
-        stbi_image_free(image);
+    for (int i = 0; i < LINK_COUNT; ++i) {
+        links[i].icon = load_icon(links[i].png, *links[i].size);
+        if (check && !links[i].icon) return 1;
     }
-    if (check && !discord_icon) return 1;
     size_t size;void* font_data=SDL_LoadFile(argv[3],&size);if(!font_data)return 1;
     stbtt_fontinfo info;
     if (!stbtt_InitFont(&info, font_data, 0)) { SDL_free(font_data); return 1; }
@@ -915,22 +942,28 @@ int main(int argc,char** argv)
         }
     }
     bool running=true;while(running){read_state(state_path);SDL_Event event;
-        if (check_discord) {
+        if (check_links) {
             focus_item = 1;
-            SDL_Event events[] = {
-                { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_TAB } },
-                { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_RETURN } },
-                { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_RETURN, .repeat = true } },
-                { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_SPACE } },
-                { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_SPACE, .repeat = true } },
-                { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_TAB } },
-                { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_RETURN } },
-                { .button = { .type = SDL_EVENT_MOUSE_BUTTON_UP, .button = SDL_BUTTON_LEFT, .windowID = SDL_GetWindowID(window) } },
-            };
-            SDL_MouseButtonEvent* click = &events[SDL_arraysize(events) - 1].button;
-            if (!SDL_RenderCoordinatesToWindow(renderer, 459, 47, &click->x, &click->y)) return 1;
-            for (size_t i = 0; i < SDL_arraysize(events); i++) {
-                if (!SDL_PushEvent(&events[i])) return 1;
+            for (int i = 0; i < LINK_COUNT; ++i) {
+                SDL_Event events[] = {
+                    { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_TAB } },
+                    { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_RETURN } },
+                    { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_RETURN, .repeat = true } },
+                    { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_SPACE } },
+                    { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_SPACE, .repeat = true } },
+                };
+                for (size_t j = 0; j < SDL_arraysize(events); j++)
+                    if (!SDL_PushEvent(&events[j])) return 1;
+            }
+            SDL_Event key = { .key = { .type = SDL_EVENT_KEY_DOWN, .key = SDLK_TAB } };
+            if (!SDL_PushEvent(&key)) return 1;
+            key.key.key = SDLK_RETURN;
+            if (!SDL_PushEvent(&key)) return 1;
+            for (float x = 415; x <= 459; x += 44) {
+                SDL_Event click = { .button = { .type = SDL_EVENT_MOUSE_BUTTON_UP,
+                    .button = SDL_BUTTON_LEFT, .windowID = SDL_GetWindowID(window) } };
+                if (!SDL_RenderCoordinatesToWindow(renderer, x, 47, &click.button.x, &click.button.y)
+                    || !SDL_PushEvent(&click)) return 1;
             }
         }
         if (check_resize && !probe_resize(window)) return 1;
@@ -957,7 +990,6 @@ int main(int argc,char** argv)
                 if (inside(play_button,x,y) && playable) action("play");
                 else if (inside(offer ? install_button : auto_button,x,y)) action("auto");
                 else if (inside(language_button,x,y)) activate_language();
-                else if (discord_icon && inside(discord_button,x,y)) item=DISCORD;
                 else if (inside(news_tab,x,y)) item=3;
                 else if (inside(feedback_tab_button,x,y)) item=4;
                 else if (packs_tab) {
@@ -970,22 +1002,26 @@ int main(int argc,char** argv)
                     else if (inside(privacy_button,x,y)) item=PRIVACY;
                     else if (inside(github_button,x,y)) item=GITHUB;
                 }
+                for (int i = 0; i < LINK_COUNT; ++i)
+                    if (links[i].icon && inside(links[i].button,x,y)) item = FIRST_LINK + i;
                 if (item>=0) {
                     focus_item=item;
                     if(!fit)community_action(item,state_path,window);
                 }
             }
             else if(event.type==SDL_EVENT_KEY_DOWN){
-                if ((focus_item == DISCORD || (feedback_tab && focus_item == SEND)) && event.key.repeat &&
+                if ((focus_item >= FIRST_LINK || (feedback_tab && focus_item == SEND)) && event.key.repeat &&
                     (event.key.key == SDLK_RETURN || event.key.key == SDLK_SPACE)) continue;
                 switch (event.key.key) {
                 case SDLK_ESCAPE:
                     if (closable) { action("quit"); running=false; }
                     break;
                 case SDLK_TAB:
-                    if (focus_item == 1 && discord_icon) focus_item = DISCORD;
-                    else if (focus_item == DISCORD) focus_item = 2;
-                    else focus_item = (focus_item+1) % (packs_tab ? 10 : feedback_tab ? FEEDBACK_COUNT : 6);
+                    if (focus_item == 1 || focus_item >= FIRST_LINK) {
+                        int next = focus_item == 1 ? 0 : focus_item - FIRST_LINK + 1;
+                        while (next < LINK_COUNT && !links[next].icon) ++next;
+                        focus_item = next < LINK_COUNT ? FIRST_LINK + next : 2;
+                    } else focus_item = (focus_item+1) % (packs_tab ? 10 : feedback_tab ? FEEDBACK_COUNT : 6);
                     break;
                 case SDLK_RETURN:
                 case SDLK_SPACE:
@@ -1009,7 +1045,8 @@ int main(int argc,char** argv)
         }
         SDL_RenderPresent(renderer);SDL_Delay(33);
     }
-    if (discord_icon) SDL_DestroyTexture(discord_icon);
+    for (int i = 0; i < LINK_COUNT; ++i)
+        if (links[i].icon) SDL_DestroyTexture(links[i].icon);
     SDL_free(note_styles);
     SDL_DestroyTexture(cyrillic_font);SDL_DestroyTexture(font);SDL_DestroyTexture(background);SDL_DestroyRenderer(renderer);SDL_DestroyWindow(window);SDL_Quit();return 0;
 }

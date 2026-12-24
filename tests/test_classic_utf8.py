@@ -150,6 +150,74 @@ static void equal(Receipt a,Receipt b)
     assert(a.width==b.width && a.height==b.height && a.hash==b.hash);
     assert(a.dirty_w==b.dirty_w && a.dirty_h==b.dirty_h && a.rc==b.rc);
 }
+#ifndef BASELINE
+/* Pixels and rows drawn for `str` at a line height of `height` pixels. */
+static size_t ink_at(const char* str,int height,int* rows)
+{
+    tig_font_handle_t handle;
+    size_t count=0;
+    font.scale=(height+0.25f)/12;font.flags=TIG_FONT_SCALE;
+    tig_font_create(&font,&handle);tig_font_push(handle);
+    Receipt r=render(str,140,box,TIG_FONT_SCALE);
+    assert(r.rc==TIG_OK && r.height==height);
+    *rows=0;
+    for(int y=0;y<H;y++) {
+        size_t before=count;
+        for(int x=0;x<W;x++) count+=pixels[y*W+x]!=background;
+        *rows+=count!=before;
+    }
+    tig_font_pop();tig_font_destroy(handle);
+    font.scale=1.5f;font.flags=0;
+    return count;
+}
+/* Thin signs can be paler than half coverage everywhere. They must still show,
+ * and signs with darker pixels must keep the usual shape. */
+static void check_thin_signs(void)
+{
+    static const char* const signs[]={"-","—","–","=","|","_","'","\"",".",":"};
+    /* The face has a faint mark for this one, but it is invisible in text. */
+    static const char* const hidden[]={"\u200c"};
+    int rows,alone_rows;
+    for(int height=12;height<=24;height++) {
+        const float scale=stbtt_ScaleForPixelHeight(&floating_font,(float)height);
+        const size_t alone=ink_at("ж",height,&alone_rows);
+        for(size_t i=0;i<sizeof(signs)/sizeof(*signs);i++) {
+            char text[16];
+            snprintf(text,sizeof(text),"ж%s",signs[i]);
+            assert(ink_at(text,height,&rows)>alone);
+        }
+        for(size_t i=0;i<sizeof(hidden)/sizeof(*hidden);i++) {
+            char text[16];
+            snprintf(text,sizeof(text),"ж%s",hidden[i]);
+            assert(ink_at(text,height,&rows)==alone);
+        }
+        int x,y,right,bottom;
+        size_t dark=0;
+        stbtt_GetCodepointBitmapBox(&floating_font,0x0436,scale,scale,&x,&y,&right,&bottom);
+        const int w=right-x,h=bottom-y;
+        unsigned char* mask=calloc((size_t)w,(size_t)h);
+        assert(mask);
+        stbtt_MakeCodepointBitmap(&floating_font,mask,w,h,w,scale,scale,0x0436);
+        for(int i=0;i<w*h;i++) dark+=mask[i]>=128;
+        free(mask);
+        assert(alone==dark);
+    }
+    /* An equals sign keeps both strokes. The letter selects the Unicode face. */
+    tig_font_handle_t handle;
+    font.scale=15.25f/12;font.flags=TIG_FONT_SCALE;
+    tig_font_create(&font,&handle);tig_font_push(handle);
+    assert(render("=ж",140,box,TIG_FONT_SCALE).rc==TIG_OK);
+    int strokes=0;bool inside=false;
+    for(int row=box.y;row<box.y+15;row++) {
+        const bool drawn=pixels[row*W+box.x+3]!=background;
+        strokes+=drawn && !inside;
+        inside=drawn;
+    }
+    assert(strokes==2);
+    tig_font_pop();tig_font_destroy(handle);
+    font.scale=1.5f;font.flags=0;
+}
+#endif
 static void print_receipt(Receipt r)
 {
     printf("%d %d %d %d %d %08x\n",r.width,r.height,r.dirty_w,r.dirty_h,r.rc,r.hash);
@@ -246,6 +314,7 @@ int main(void)
         }
         assert(has_ink);
     }
+    check_thin_signs();
     float scale=stbtt_ScaleForPixelHeight(&floating_font,12);
     const char* words="Їжак ґречно\nтак";const char* end=words+strlen(words);
     const char* space=strchr(words,' ');

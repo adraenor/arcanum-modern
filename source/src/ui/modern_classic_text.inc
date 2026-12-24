@@ -167,8 +167,12 @@ static bool classic_measure(TigFont* font, int (*line_height)(const TigFont*),
 static int classic_glyph_threshold(const ClassicGlyph* glyph)
 {
     int darkest = 0;
-    /* The face has faint marks for these, but they are invisible in text. */
-    if (glyph->code >= 0x200B && glyph->code <= 0x200F) return 128;
+    /* The face has marks for some characters that only control the text, such as
+     * the soft hyphen, joiners and writing direction. Do not bring those out. */
+    if (glyph->code == 0x00AD || glyph->code == 0x034F
+        || (glyph->code >= 0x200B && glyph->code <= 0x200F)
+        || (glyph->code >= 0x202A && glyph->code <= 0x202E)
+        || (glyph->code >= 0x2060 && glyph->code <= 0x206F)) return 128;
     for (int i = 0; i < glyph->w * glyph->h; i++) darkest = SDL_max(darkest, glyph->mask[i]);
     return darkest > 0 && darkest < 128 ? SDL_max(1, darkest * 2 / 3) : 128;
 }

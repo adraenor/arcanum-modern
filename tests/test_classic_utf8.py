@@ -170,37 +170,50 @@ static size_t ink_at(const char* str,int height,int* rows)
     font.scale=1.5f;font.flags=0;
     return count;
 }
+/* Pixels of one glyph that are at least half covered. */
+static size_t dark_pixels(int code,int height)
+{
+    const float scale=stbtt_ScaleForPixelHeight(&floating_font,(float)height);
+    int w,h,x,y;
+    size_t dark=0;
+    unsigned char* mask=stbtt_GetCodepointBitmap(&floating_font,scale,scale,code,&w,&h,&x,&y);
+    for(int i=0;mask && i<w*h;i++) dark+=mask[i]>=128;
+    stbtt_FreeBitmap(mask,NULL);
+    return dark;
+}
 /* Thin signs can be paler than half coverage everywhere. They must still show,
  * and signs with darker pixels must keep the usual shape. */
 static void check_thin_signs(void)
 {
-    static const char* const signs[]={"-","—","–","=","|","_","'","\"",".",":"};
-    /* The face has a faint mark for this one, but it is invisible in text. */
-    static const char* const hidden[]={"\u200c"};
+    static const char* const signs[]={"-","—","–","\u2212","=","|","_","'","\"",".",":"};
+    /* The face has marks for characters that only control the text. The paler
+     * ones must not become visible; the darker ones keep their usual pixels. */
+    static const struct {int first,last;} controls[]={
+        {0x00AD,0x00AD},{0x034F,0x034F},{0x200B,0x200F},{0x202A,0x202E},{0x2060,0x206F}};
     int rows,alone_rows;
     for(int height=12;height<=24;height++) {
-        const float scale=stbtt_ScaleForPixelHeight(&floating_font,(float)height);
         const size_t alone=ink_at("ж",height,&alone_rows);
         for(size_t i=0;i<sizeof(signs)/sizeof(*signs);i++) {
             char text[16];
             snprintf(text,sizeof(text),"ж%s",signs[i]);
             assert(ink_at(text,height,&rows)>alone);
         }
-        for(size_t i=0;i<sizeof(hidden)/sizeof(*hidden);i++) {
-            char text[16];
-            snprintf(text,sizeof(text),"ж%s",hidden[i]);
-            assert(ink_at(text,height,&rows)==alone);
-        }
-        int x,y,right,bottom;
-        size_t dark=0;
-        stbtt_GetCodepointBitmapBox(&floating_font,0x0436,scale,scale,&x,&y,&right,&bottom);
-        const int w=right-x,h=bottom-y;
-        unsigned char* mask=calloc((size_t)w,(size_t)h);
-        assert(mask);
-        stbtt_MakeCodepointBitmap(&floating_font,mask,w,h,w,scale,scale,0x0436);
-        for(int i=0;i<w*h;i++) dark+=mask[i]>=128;
-        free(mask);
-        assert(alone==dark);
+        assert(alone==dark_pixels(0x0436,height));
+        for(size_t i=0;i<sizeof(controls)/sizeof(*controls);i++)
+            for(int code=controls[i].first;code<=controls[i].last;code++) {
+                if(!stbtt_FindGlyphIndex(&floating_font,code)) continue;
+                /* Spaces keep the mark clear of the letter. */
+                char text[16]="ж    ";
+                size_t at=strlen(text);
+                if(code<0x800) text[at++]=(char)(0xC0|code>>6);
+                else {
+                    text[at++]=(char)(0xE0|code>>12);
+                    text[at++]=(char)(0x80|(code>>6&63));
+                }
+                text[at++]=(char)(0x80|(code&63));
+                text[at]=0;
+                assert(ink_at(text,height,&rows)==alone+dark_pixels(code,height));
+            }
     }
     /* An equals sign keeps both strokes. The letter selects the Unicode face. */
     tig_font_handle_t handle;

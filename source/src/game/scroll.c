@@ -14,6 +14,13 @@
 #define SCROLL_DIAG_X 4
 #define SCROLL_DIAG_Y 2
 
+// Even panning: a pass counts for at most this long, and a longer gap than the
+// idle limit is a new pan rather than a slow pass.
+#define SCROLL_EVEN_FIRST_NS ((Uint64)SDL_NS_PER_SECOND / 60)
+#define SCROLL_EVEN_PASS_MAX_NS ((Uint64)50 * SDL_NS_PER_MS)
+#define SCROLL_EVEN_IDLE_NS ((Uint64)250 * SDL_NS_PER_MS)
+#define SCROLL_EVEN_RATE_MAX 1000
+
 static void scroll_origin_changed(int64_t loc);
 static void scroll_speed_changed(void);
 static bool scroll_cursor_art_set(tig_art_id_t art_id);
@@ -24,6 +31,23 @@ static bool scroll_cursor_art_set(tig_art_id_t art_id);
  * 0x59F050
  */
 static unsigned int scroll_fps = 1000;
+
+/**
+ * The configured number of scroll updates per second.
+ */
+static int scroll_rate = 1;
+
+/**
+ * State of an even pan in progress. The remainder is the part of a pixel not
+ * yet scrolled, in units of 1 / (100 * SDL_NS_PER_SECOND).
+ */
+static struct {
+    bool active;
+    int direction;
+    unsigned int ping_time;
+    Uint64 time;
+    Uint64 remainder;
+} scroll_even;
 
 /**
  * A copy of initialization info.
@@ -154,6 +178,7 @@ void scroll_exit(void)
 void scroll_reset(void)
 {
     scroll_func = NULL;
+    scroll_even.active = false;
 }
 
 /**
@@ -210,14 +235,11 @@ static bool scroll_axis_allows(int offset, int step, int limit)
 }
 
 /**
- * Scroll by a native step enlarged to percent. Fall back to the native step
+ * Scroll by a step enlarged to the chosen speed. Fall back to the plain step
  * at the perception limit or map edge so the camera reaches the same extent.
  */
-static void scroll_by_scaled(int dx, int dy, int percent, int offset_x, int offset_y, int distance)
+static void scroll_by_scaled(int dx, int dy, int fast_dx, int fast_dy, int offset_x, int offset_y, int distance)
 {
-    int fast_dx = dx * percent / 100;
-    int fast_dy = dy * percent / 100;
-
     if ((fast_dx != dx || fast_dy != dy)
         && (distance == 0
             || (scroll_axis_allows(offset_x, fast_dx, 80 * distance)
@@ -238,6 +260,62 @@ static void scroll_by_scaled(int dx, int dy, int percent, int offset_x, int offs
     scroll_by(dx, dy);
 }
 
+/**
+ * Replace a native step by the distance due since the previous main loop pass.
+ *
+ * The speed is the native step times the configured rate, whatever the display
+ * refresh rate. Only whole pixels are scrolled and the remainder is carried.
+ *
+ * Returns `false` if there is nothing to scroll in this pass.
+ */
+static bool scroll_even_step(int direction, int percent, int* dx, int* dy, int* fast_dx, int* fast_dy)
+{
+    const Uint64 unit = 100 * (Uint64)SDL_NS_PER_SECOND;
+    Uint64 now;
+    Uint64 elapsed;
+    int step;
+    int fast;
+
+    // Held keys are handled once per message and the pointer once more after
+    // them. The first request owns the pass, so the two never add up.
+    if (scroll_even.active && scroll_even.ping_time == gamelib_ping_time) {
+        return false;
+    }
+
+    // Diagonal steps follow the vertical distance to keep their exact slope.
+    step = abs(*dy != 0 ? *dy : *dx);
+    if (step == 0) {
+        return false;
+    }
+
+    now = SDL_GetTicksNS();
+    elapsed = now - scroll_even.time;
+    if (!scroll_even.active || scroll_even.direction != direction || elapsed > SCROLL_EVEN_IDLE_NS) {
+        elapsed = SCROLL_EVEN_FIRST_NS;
+        scroll_even.remainder = unit / 2;
+    }
+
+    scroll_even.active = true;
+    scroll_even.direction = direction;
+    scroll_even.ping_time = gamelib_ping_time;
+    scroll_even.time = now;
+
+    scroll_even.remainder += SDL_min(elapsed, SCROLL_EVEN_PASS_MAX_NS)
+        * (Uint64)(step * percent) * (Uint64)SDL_min(scroll_rate, SCROLL_EVEN_RATE_MAX);
+    fast = (int)(scroll_even.remainder / unit);
+    scroll_even.remainder %= unit;
+    if (fast == 0) {
+        return false;
+    }
+
+    *fast_dx = fast * *dx / step;
+    *fast_dy = fast * *dy / step;
+    fast = fast * 100 / percent;
+    *dx = fast * *dx / step;
+    *dy = fast * *dy / step;
+    return true;
+}
+
 // 0x40E0A0
 static void scroll_start_scaled(int direction, int percent)
 {
@@ -246,6 +324,9 @@ static void scroll_start_scaled(int direction, int percent)
 
     int dx;
     int dy;
+    int fast_dx;
+    int fast_dy;
+    bool even;
     tig_art_id_t art_id;
     TigArtFrameData art_frame_data;
     int distance;
@@ -259,8 +340,11 @@ static void scroll_start_scaled(int direction, int percent)
     int64_t viewport_center_loc;
     int rot;
 
+    // Custom scroll functions count native steps.
+    even = scroll_func == NULL && scroll_even_get();
+
     // In non-editor mode, enforce scroll rate limit.
-    if (!scroll_init_info.editor) {
+    if (!scroll_init_info.editor && !even) {
         if ((unsigned int)tig_timer_between(scroll_ping_time, gamelib_ping_time) < scroll_fps) {
             return;
         }
@@ -320,13 +404,19 @@ static void scroll_start_scaled(int direction, int percent)
     // Begin continuous scrolling.
     is_scrolling = true;
 
+    fast_dx = dx * percent / 100;
+    fast_dy = dy * percent / 100;
+    if (even && !scroll_even_step(direction, percent, &dx, &dy, &fast_dx, &fast_dy)) {
+        return;
+    }
+
     // Retrieve the effective scroll distance.
     distance = scroll_distance_get();
     if (distance == 0) {
         // No distance limit.
         tig_art_interface_id_create(direction + 679, 0, 0, 0, &art_id);
         scroll_cursor_art_set(art_id);
-        scroll_by_scaled(dx, dy, percent, 0, 0, 0);
+        scroll_by_scaled(dx, dy, fast_dx, fast_dy, 0, 0, 0);
         return;
     }
 
@@ -350,7 +440,7 @@ static void scroll_start_scaled(int direction, int percent)
     if (hor < 80 * distance && vert < 40 * distance) {
         tig_art_interface_id_create(direction + 679, 0, 0, 0, &art_id);
         scroll_cursor_art_set(art_id);
-        scroll_by_scaled(dx, dy, percent, viewport_center_x - (int)center_x, viewport_center_y - (int)center_y, distance);
+        scroll_by_scaled(dx, dy, fast_dx, fast_dy, viewport_center_x - (int)center_x, viewport_center_y - (int)center_y, distance);
         return;
     }
 
@@ -362,7 +452,7 @@ static void scroll_start_scaled(int direction, int percent)
         || rot == direction) {
         tig_art_interface_id_create(direction + 679, 0, 0, 0, &art_id);
         scroll_cursor_art_set(art_id);
-        scroll_by_scaled(dx, dy, percent, viewport_center_x - (int)center_x, viewport_center_y - (int)center_y, distance);
+        scroll_by_scaled(dx, dy, fast_dx, fast_dy, viewport_center_x - (int)center_x, viewport_center_y - (int)center_y, distance);
         return;
     }
 
@@ -373,7 +463,7 @@ static void scroll_start_scaled(int direction, int percent)
         switch (direction) {
         case SCROLL_DIRECTION_UP_RIGHT:
             direction = SCROLL_DIRECTION_UP;
-            dx += scroll_speed_x + SCROLL_DIAG_X;
+            dx = fast_dx = 0;
             break;
         case SCROLL_DIRECTION_RIGHT:
         case SCROLL_DIRECTION_LEFT:
@@ -381,15 +471,15 @@ static void scroll_start_scaled(int direction, int percent)
             break;
         case SCROLL_DIRECTION_DOWN_RIGHT:
             direction = SCROLL_DIRECTION_DOWN;
-            dx += scroll_speed_x + SCROLL_DIAG_X;
+            dx = fast_dx = 0;
             break;
         case SCROLL_DIRECTION_DOWN_LEFT:
             direction = SCROLL_DIRECTION_DOWN;
-            dx -= scroll_speed_x + SCROLL_DIAG_X;
+            dx = fast_dx = 0;
             break;
         case SCROLL_DIRECTION_UP_LEFT:
             direction = SCROLL_DIRECTION_UP;
-            dx -= scroll_speed_x + SCROLL_DIAG_X;
+            dx = fast_dx = 0;
             break;
         }
     }
@@ -403,19 +493,19 @@ static void scroll_start_scaled(int direction, int percent)
             break;
         case SCROLL_DIRECTION_UP_RIGHT:
             direction = SCROLL_DIRECTION_RIGHT;
-            dy -= scroll_speed_y + SCROLL_DIAG_Y;
+            dy = fast_dy = 0;
             break;
         case SCROLL_DIRECTION_DOWN_RIGHT:
             direction = SCROLL_DIRECTION_RIGHT;
-            dy += scroll_speed_y + SCROLL_DIAG_Y;
+            dy = fast_dy = 0;
             break;
         case SCROLL_DIRECTION_DOWN_LEFT:
             direction = SCROLL_DIRECTION_LEFT;
-            dy += scroll_speed_y + SCROLL_DIAG_Y;
+            dy = fast_dy = 0;
             break;
         case SCROLL_DIRECTION_UP_LEFT:
             direction = SCROLL_DIRECTION_LEFT;
-            dy -= scroll_speed_y + SCROLL_DIAG_Y;
+            dy = fast_dy = 0;
             break;
         }
     }
@@ -424,7 +514,7 @@ static void scroll_start_scaled(int direction, int percent)
     if (!blocked) {
         tig_art_interface_id_create(direction + 679, 0, 0, 0, &art_id);
         scroll_cursor_art_set(art_id);
-        scroll_by_scaled(dx, dy, percent, viewport_center_x - (int)center_x, viewport_center_y - (int)center_y, distance);
+        scroll_by_scaled(dx, dy, fast_dx, fast_dy, viewport_center_x - (int)center_x, viewport_center_y - (int)center_y, distance);
         return;
     }
 
@@ -489,12 +579,27 @@ int scroll_edge_speed_get(void)
 }
 
 /**
+ * Whether manual panning follows elapsed time instead of fixed steps. Off
+ * unless the setting is present.
+ */
+bool scroll_even_get(void)
+{
+    return settings_get_value(&settings, SCROLL_EVEN_KEY) == 1;
+}
+
+/**
  * Ends scrolling and resets the cursor.
  *
  * 0x40E610
  */
 void scroll_stop(void)
 {
+    // The pointer handler also stops scrolling in passes where a held key has
+    // just scrolled. Only a pass without any scrolling ends an even pan.
+    if (scroll_even.ping_time != gamelib_ping_time) {
+        scroll_even.active = false;
+    }
+
     if (is_scrolling) {
         ui_refresh_cursor();
         is_scrolling = false;
@@ -592,6 +697,7 @@ void scroll_fps_set(int fps)
     }
 
     scroll_fps = 1000 / fps;
+    scroll_rate = fps;
 }
 
 /**

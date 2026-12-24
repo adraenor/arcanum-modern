@@ -10,6 +10,9 @@
 #define SCROLL_EDGE_SPEED_MIN 100
 #define SCROLL_EDGE_SPEED_MAX 300
 
+// Set to 1 to pan by elapsed time; absent or 0 keeps the original fixed steps.
+#define SCROLL_EVEN_KEY "modern even manual scroll"
+
 typedef enum ScrollSpeed {
     SCROLL_SPEED_SLOW,
     SCROLL_SPEED_NORMAL,
@@ -40,6 +43,7 @@ ScrollSpeed scroll_speed_get(void);
 void scroll_start(int direction);
 void scroll_start_edge(int direction);
 int scroll_edge_speed_get(void);
+bool scroll_even_get(void);
 void scroll_stop(void);
 void scroll_by(int64_t dx, int64_t dy);
 void scroll_fps_set(int fps);

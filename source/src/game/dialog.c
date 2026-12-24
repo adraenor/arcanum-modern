@@ -11,6 +11,7 @@
 #include "game/critter.h"
 #include "game/gamelib.h"
 #include "game/modern_campaign_fixes.h"
+#include "game/modern_campaign_resource.h"
 #include "game/item.h"
 #include "game/magictech.h"
 #include "game/mes.h"
@@ -408,7 +409,8 @@ static const char* off_5A0750[DIALOG_ACTION_COUNT] = {
 };
 
 // 0x5D1224
-static char dialog_file_tmp_str[MAX_STRING];
+/* Also holds the complete French warden dialogue during its repair. */
+static char dialog_file_tmp_str[5120];
 
 // 0x5D19F4
 static mes_file_handle_t* dialog_mes_files;
@@ -471,6 +473,27 @@ void dialog_exit(void)
     }
 }
 
+/* A negative response runs a script. The Panarii acolyte has no script
+ * instruction 8. Both first-meeting replies lead to NPC line 8. */
+static void dialog_repair_acolyte(DialogFile* dialog)
+{
+    if (SDL_strcasecmp(dialog->path, "dlg\\02025panarii_acolyte.dlg") != 0
+        || dialog->entries_length != 21) {
+        return;
+    }
+    const char* module = gamelib_current_module_name_get();
+    DialogFileEntry* e = dialog->entries;
+    if (module && strcmp(module, "Arcanum") == 0
+        && e[1].num == 2 && e[1].iq == 5 && e[1].response_val == 8
+        && e[1].conditions && strcmp(e[1].conditions, "me 0") == 0 && !e[1].actions
+        && e[3].num == 4 && e[3].iq == -4 && e[3].response_val == -8
+        && e[3].conditions && strcmp(e[3].conditions, "me 0") == 0 && !e[3].actions
+        && e[7].num == 8 && e[7].iq == 0
+        && e[10].num == 11 && e[10].iq == -4 && e[10].response_val == 14) {
+        e[3].response_val = 8;
+    }
+}
+
 // 0x412E10
 bool dialog_load(const char* path, int* dlg_ptr)
 {
@@ -492,6 +515,7 @@ bool dialog_load(const char* path, int* dlg_ptr)
         dialog.entries_capacity = 0;
         dialog.entries = NULL;
         dialog_load_internal(&dialog);
+        dialog_repair_acolyte(&dialog);
 
         if (dialog.entries_length == 0) {
             return false;
@@ -2809,6 +2833,63 @@ bool find_dialog(const char* path, int* index_ptr)
     return false;
 }
 
+/* The original French DLG lacks an opening brace on line 58. Restore the
+ * last three fields before tokenization, retaining both texts and IQ.
+ * The native script opens Guido's cell at 2 and Jerrold's at 7. */
+static bool dialog_repair_warden(char* data, size_t capacity)
+{
+    static const struct {
+        const char* line;
+        const char* fields;
+    } repairs[] = {
+        { "\n{36}", "{gf2678 0, gf2679 1}{52}{}" },
+        { "\n{37}", "{gf2677 0, gf2680 1}{62}{}" },
+        { "\n{38}", "{gf2678 0, gf2679 1}{52}{}" },
+        { "\n{39}", "{gf2677 0, gf2680 1}{62}{}" },
+        { "\n{58}", "{}{-2}{$$-500, gf2678 1}" },
+        { "\n{59}", "{}{-2}{$$-500, gf2678 1}" },
+        { "\n{68}", "{}{-7}{$$-500, gf2677 1}" },
+        { "\n{69}", "{}{-7}{$$-500, gf2677 1}" },
+    };
+    for (size_t i = 0; i < sizeof(repairs) / sizeof(repairs[0]); ++i) {
+        char* field = strstr(data, repairs[i].line);
+        if (!field) return false;
+        char* end = strchr(field, '\r');
+        if (!end) return false;
+        for (int j = 0; j < 4; ++j) {
+            field = strchr(field, '}');
+            if (!field || field >= end) return false;
+            ++field;
+        }
+        size_t length = strlen(repairs[i].fields);
+        size_t tail = strlen(end) + 1;
+        if ((size_t)(field - data) + length + tail > capacity) return false;
+        memmove(field + length, end, tail);
+        memcpy(field, repairs[i].fields, length);
+    }
+    return true;
+}
+
+static void dialog_prepare_warden(TigFile* stream, const char* path)
+{
+    const size_t size = 4588;
+    if (SDL_strcasecmp(path, "dlg\\02900prison_warden.dlg") != 0
+        || tig_file_source(stream).kind != TIG_FILE_SOURCE_DATABASE
+        || tig_file_filelength(stream) != (int)size) {
+        return;
+    }
+    if (tig_file_fread(dialog_file_tmp_str, 1, size, stream) == size
+        && modern_campaign_resource_matches(gamelib_current_module_name_get(), dialog_file_tmp_str, size,
+            "f3a11587d72e495d43b2e1815f6b862d8c3fbd931148766a73ba1882a5acb949")) {
+        dialog_file_tmp_str[size] = '\0';
+        if (dialog_repair_warden(dialog_file_tmp_str, sizeof(dialog_file_tmp_str))) {
+            dialog_file_tmp_str_size = strlen(dialog_file_tmp_str);
+            return;
+        }
+    }
+    tig_file_rewind(stream);
+}
+
 // 0x417720
 void dialog_load_internal(DialogFile* dialog)
 {
@@ -2827,6 +2908,7 @@ void dialog_load_internal(DialogFile* dialog)
     if (stream == NULL) {
         return;
     }
+    dialog_prepare_warden(stream, dialog->path);
 
     tmp_entry.data.female_str = female_str;
     tmp_entry.conditions = conditions;

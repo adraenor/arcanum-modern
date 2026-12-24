@@ -123,6 +123,7 @@ static bool modern_ui_decode_legacy_resource_text(TigTextEncoding,const char*,ch
 
 ''' + (src/'ui/modern_encoding.h').read_text().replace('#include <SDL3/SDL.h>', '') + '\n' + function((src/'ui/modern_ui.c').read_text(), 'modern_ui_decode_legacy_resource_text') + '\n' + game[game.index('typedef struct DialogFileEntry'):game.index('static void dialog_state_init')] + r'''
 static DialogFile file, *dialog_files=&file;
+static void dialog_prepare_warden(TigFile* stream,const char* path){(void)stream;(void)path;}
 static void use_codec(void)
 {
     char out[8];

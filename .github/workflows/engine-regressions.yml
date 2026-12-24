@@ -24,6 +24,8 @@ jobs:
           sparse-checkout: |
             /source/src/
             /shared/world_updates_format.h
+            /shared/world_updates_codec.c
+            /shared/world_updates_codec.h
             /source/first_party/tig/src/database.c
             /source/first_party/tig/include/tig/database.h
             /source/first_party/tig/src/compat.c
@@ -50,6 +52,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python3 tests/test_ce_gameplay_parity.py
+          python3 tests/test_campaign_routes.py
           python3 tests/test_party_reaction.py
           python3 tests/test_follower_limit.py
           python3 tests/test_ce_combat_parity.py

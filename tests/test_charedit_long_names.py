@@ -32,6 +32,7 @@ lines = tech[start:end]
 start = tech.rindex('    snprintf(', 0, tech.index('tech_discipline_name_get'))
 heading = tech[start:tech.index('    sub_55B880(', start)]
 window = '' if 'tig_window_data' in lines else '    tig_window_data(charedit_tech_win, &window_data);\n'
+assert 'icon_font.width' not in heading or 'tig_font_measure(&icon_font)' in tech[:start]
 
 code = r"""
 #include <assert.h>
@@ -185,11 +186,14 @@ static void component_lines(void)
     }
 }
 
+static int icon_width = 18;
 static void heading_line(void)
 {
-    TigWindowData window_data;
-    TigRect text_rect;
     char str[7][2 * MAX_STRING + 8];
+    int max_width;
+    TigFont icon_font = { .width = icon_width };
+    (void)max_width;
+    (void)icon_font;
 """ + heading + r"""
     snprintf(drawn, sizeof(drawn), "%s", str[0]);
 }
@@ -244,9 +248,9 @@ static void heading(const char* a, const char* b, const char* expected)
     heading_line();
     assert(fonts == 0);
     assert(strcmp(drawn, expected) == 0);
-    /* Centered 118 pixels into the 250 pixel window. */
-    left = 118 - text_width(drawn) / 2;
-    assert(left >= 0 && left + text_width(drawn) <= 250);
+    /* It must not cover the icon on its left or the tech level on its right. */
+    left = 621 - text_width(drawn) / 2;
+    assert(left >= 520 + icon_width && left + text_width(drawn) <= 707);
 }
 
 static char* repeat(const char* letter, size_t bytes)
@@ -297,10 +301,14 @@ static void test_products(void)
 static void test_heading(void)
 {
     heading("Smithy", "Novice", "Smithy Novice");
-    heading(X20(ZH), ZH ZH, X20(ZH) " " ZH ZH);
-    /* 23 letters fit between the window edges. */
-    heading(X20(ZH), X5(ZH), X20(ZH) " " ZH ZH);
-    heading(X20(CLEF), X5(CLEF), X20(CLEF) " " CLEF CLEF);
+    heading(X5(ZH) X5(ZH), X5(ZH), X5(ZH) X5(ZH) " " X5(ZH));
+    /* 16 letters fit when the icon is nearer to the middle. */
+    heading(X5(ZH) X5(ZH), X20(ZH), X5(ZH) X5(ZH) " " X5(ZH));
+    heading(X5(CLEF) X5(CLEF), X20(CLEF), X5(CLEF) X5(CLEF) " " X5(CLEF));
+    /* 17 letters fit when the tech level is. */
+    icon_width = 10;
+    heading(X5(ZH) X5(ZH), X20(ZH), X5(ZH) X5(ZH) " " X5(ZH) ZH);
+    icon_width = 18;
 }
 
 /* Without UTF-8 text or its font, every byte is a letter. */
@@ -313,7 +321,7 @@ static void test_legacy(void)
         components(X20(NTILDE), X20(NTILDE), "[" X5(NTILDE) X5(NTILDE) X5(NTILDE) NTILDE NTILDE NTILDE NTILDE);
         /* An odd byte limit would show a trim by whole UTF-8 letters. */
         components(X20(ZH), X20(ZH), "[" X5(ZH) ZH ZH ZH ZH "\xd0");
-        heading(X20(NTILDE), X5(NTILDE), X20(NTILDE) " " NTILDE NTILDE);
+        heading(X5(NTILDE) X5(NTILDE), X20(NTILDE), X5(NTILDE) X5(NTILDE) " " X5(NTILDE));
         product_name(X20(NTILDE), X20(NTILDE));
         product_name(X20(NTILDE) NTILDE, X20(NTILDE));
         encoding = GAME_TEXT_UTF8;
@@ -345,7 +353,9 @@ int main(int argc, char** argv)
 {
     assert(argc == 2);
     for (int i = 0; i < 7; i++) stru_5C88C0[i].x = 549;
+    stru_5C8FC8[0].x = 520;
     stru_5C8FC8[1].x = -621;
+    stru_5C8FC8[2].x = 707;
     if (strcmp(argv[1], "names") == 0) test_names();
     else if (strcmp(argv[1], "components") == 0) test_components();
     else if (strcmp(argv[1], "products") == 0) test_products();

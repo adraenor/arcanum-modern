@@ -777,6 +777,7 @@ static void refresh_inventory_media(void)
 {
     int keep = 0;
     for (int i = 0; i < art_count; i++) {
+        if (!arts[i].texture) continue;
         if (art_can_use_inventory_png(arts[i].id)) {
             SDL_DestroyTexture(arts[i].texture);
         } else {
@@ -878,13 +879,15 @@ static SDL_Texture* art_inventory_png(tig_art_id_t id, int* width, int* height, 
 }
 
 /* A full inventory cache must not prevent a newly opened sheet from
- * loading its background and controls. Reuse the least recent slot. */
+ * loading its background and controls. Use a vacant slot, then a new one,
+ * then the least recent. */
 static ArtTexture* art_store(tig_art_id_t id,SDL_Texture* texture,int w,int h,bool replacement,Uint64 stamp)
 {
     if(!texture)return NULL;
-    ArtTexture* slot;
-    if(art_count<(int)SDL_arraysize(arts))slot=&arts[art_count++];
-    else {
+    ArtTexture* slot=NULL;
+    for(int i=0;i<art_count && !slot;i++)if(!arts[i].texture)slot=&arts[i];
+    if(!slot && art_count<(int)SDL_arraysize(arts))slot=&arts[art_count++];
+    if(!slot) {
         slot=&arts[0];
         for(int i=1;i<art_count;i++)if(arts[i].last_use<slot->last_use)slot=&arts[i];
         if(slot->replacement)art_png_bytes-=(size_t)slot->width*slot->height*4;
@@ -4438,7 +4441,7 @@ void modern_ui_exit(void)
     ui_translation_loaded = false;
     tig_video_set_overlay(NULL);tig_video_set_cursor_overlay(NULL);tig_message_set_native_filter(NULL);
     for(int i=0;i<FONT_COUNT;i++) {SDL_DestroyTexture(fonts[i].texture);fonts[i].texture=NULL;}
-    for(int i=0;i<art_count;i++) SDL_DestroyTexture(arts[i].texture);
+    for(int i=0;i<art_count;i++) if(arts[i].texture)SDL_DestroyTexture(arts[i].texture);
     art_count=0;
     art_png_bytes=0;
     SDL_DestroyTexture(wood_texture);SDL_DestroyTexture(paper_texture);

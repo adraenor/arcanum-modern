@@ -19,6 +19,8 @@ def between(start, end):
 struct = between("typedef struct ArtTexture {", "typedef struct Button {")
 state = between("static ArtTexture arts[", "static SDL_Texture *wood_texture")
 cache = between("static bool art_can_use_inventory_png(", "typedef enum {\n    ART_DRAW_SUBMITTED")
+leaving = between("void modern_ui_exit(void)\n{", "    SDL_DestroyTexture(wood_texture)")
+shutdown = leaving[leaving.index("    for(int i=0;i<art_count;i++)"):]
 overlay = re.search(r"^static void render_overlay\([^\n;]*\)\n\{.*?^\}", SOURCE, re.M | re.S).group(0)
 # The production frame boundary; without it nothing counts as off screen.
 frame_start = "art_frame++;" if "art_frame++;" in overlay else ""
@@ -138,10 +140,11 @@ static SDL_Texture* texture_create(int w, int h, bool hd, Uint32 mark)
     if (live_hd > peak_hd) peak_hd = live_hd;
     return texture;
 }
-/* SDL submits pending draws before destroying a texture they use. */
+/* SDL submits pending draws before destroying a texture they use, and reports
+ * an error for a null one. */
 static void SDL_DestroyTexture(SDL_Texture* texture)
 {
-    if (!texture) return;
+    assert(texture);
     if (texture->queued) {
         flushes++;
         flush();
@@ -292,9 +295,57 @@ static void hd_invalid(void)
     /* A smaller image releases the least recent entry only. */
     frame_begin();
     frame_begin();
-    assert(draw(INVENTORY + SMALL) && live_hd == BUDGET - 256 * 256 * 4 + 128 * 128 * 4);
+    int entries = art_count;
+    assert(draw(INVENTORY + SMALL) && art_count == entries && live_hd == BUDGET - 256 * 256 * 4 + 128 * 128 * 4);
     decoded = decodes;
     assert(draw_range(2, 63) == 63 && decodes == decoded);
+}
+static void hd_vacant(void)
+{
+    /* All 512 slots in use: a released icon leaves the slot for the new one. */
+    frame_begin();
+    assert(draw_range(1, 64) == 64);
+    for (int i = 1; i <= 448; i++) assert(!draw(i));
+    assert(art_count == 512 && live == 512);
+    frame_begin();
+    frame_begin();
+    assert(draw(INVENTORY + 65) && art_count == 512 && live == 512);
+    for (int i = 1; i <= 448; i++) assert(!draw(i));
+    assert(draw_range(2, 63) == 63 && live == 512);
+
+    /* One large icon releases four small ones; the spare slots take the next
+     * icons without evicting anything. */
+    refresh_inventory_media();
+    assert(art_count == 448 && live == 448);
+    frame_begin();
+    for (int i = 0; i < 60; i++) assert(draw(INVENTORY + 1 + i));
+    for (int i = 0; i < 4; i++) assert(draw(INVENTORY + SMALL + i));
+    assert(art_count == 512);
+    for (int i = 4; i < 16; i++) assert(draw(INVENTORY + SMALL + i));
+    frame_begin();
+    draw_range(1, 60);
+    frame_begin();
+    draw_range(1, 60);
+    int textures = live;
+    assert(draw(INVENTORY + 65));
+    assert(live == textures - 3 && art_count == 512);
+    for (int i = 0; i < 3; i++) assert(!draw(600 + i));
+    assert(live == textures && art_count == 512);
+
+    /* Refresh drops vacant slots; shutdown skips them. */
+    frame_begin();
+    frame_begin();
+    assert(draw(INVENTORY + 66));
+    media = false;
+    refresh_inventory_media();
+    assert(art_count == live && art_png_bytes == 0 && live_hd == 0);
+    media = true;
+    refresh_inventory_media();
+    frame_begin();
+    for (int i = 0; i < 256; i++) draw(INVENTORY + SMALL + i);
+    frame_begin();
+    frame_begin();
+    assert(draw(INVENTORY + 67) && live < art_count);
 }
 static void hd_toggle(void)
 {
@@ -318,11 +369,12 @@ int main(int argc, char** argv)
     else if (strcmp(argv[1], "hd_budget") == 0) hd_budget();
     else if (strcmp(argv[1], "hd_visible") == 0) hd_visible();
     else if (strcmp(argv[1], "hd_invalid") == 0) hd_invalid();
+    else if (strcmp(argv[1], "hd_vacant") == 0) hd_vacant();
     else if (strcmp(argv[1], "hd_toggle") == 0) hd_toggle();
     else assert(false);
     flush();
-    for (int i = 0; i < art_count; i++) SDL_DestroyTexture(arts[i].texture);
-    assert(live == 0 && live_hd == 0);
+    ''' + shutdown + r'''
+    assert(art_count == 0 && art_png_bytes == 0 && live == 0 && live_hd == 0);
     printf("PASS: interface art cache %s\n", argv[1]);
 }
 '''
@@ -333,6 +385,6 @@ with tempfile.TemporaryDirectory(prefix="arcanum-ui-icon-cache-") as directory:
     source.write_text(code)
     cc = shlex.split(os.environ.get("CC", "cc"))
     subprocess.run([*cc, "-std=c17", "-Wall", "-Wextra", str(source), "-o", str(executable)], check=True)
-    failed = [case for case in ("classic_slots", "hd_budget", "hd_visible", "hd_invalid", "hd_toggle")
+    failed = [case for case in ("classic_slots", "hd_budget", "hd_visible", "hd_invalid", "hd_vacant", "hd_toggle")
         if subprocess.run([str(executable), case]).returncode]
     assert not failed, failed

@@ -2154,8 +2154,12 @@ static void draw_character_menu(void)
         char count[32];snprintf(count,sizeof(count),"%d / %d",c.index,c.count);
         centered(0,count,left+lw/2,y+269,MUTED);
     }
-    char name[160];SDL_strlcpy(name,game_text(c.name),sizeof(name));
-    if(name_focused && !name_replace && (SDL_GetTicks()/500)%2==0)SDL_strlcat(name," |",sizeof(name));
+    const char* current_name=game_text(c.name);
+    bool valid=!c.editable || (*c.name && strcmp(current_name,menu_text(500))!=0);
+    char name[160];
+    SDL_strlcpy(name,name_focused && !valid ? "" : current_name,sizeof(name));
+    if(name_focused && (name_replace || !*name || (SDL_GetTicks()/500)%2==0))
+        SDL_strlcat(name,*name ? " |" : "|",sizeof(name));
     text_in_button((SDL_FRect){left,y+303,lw,58},522,name,name_focused,c.editable);
     if(c.editable) menu_button((SDL_FRect){left,y+267,lw,30},512,tr("Importer un portrait…","Import portrait…"),true);
     text_draw(0,character_text(5),left,y+386,MUTED);
@@ -2209,7 +2213,6 @@ static void draw_character_menu(void)
         text_draw(0,tr("Équipement impossible à ajouter : réduisez les quantités et réessayez.",
             "Could not add equipment: reduce quantities and try again."),right,y+683,GOLD);
     menu_button((SDL_FRect){left,y+716,280,54},501,menu_text(7002),true);
-    bool valid=!c.editable || (*c.name && strcmp(game_text(c.name),menu_text(500))!=0);
     menu_button((SDL_FRect){x+w-310,y+716,280,54},500,menu_text(7003),valid);
 }
 
@@ -2555,6 +2558,7 @@ static void menu_name_focus(bool focus)
     name_focused=focus;name_replace=focus;
     if(focus)SDL_StartTextInput(window);else SDL_StopTextInput(window);
 }
+
 static void menu_save_name_focus(void)
 {
     menu_name_focus(true);
@@ -2575,7 +2579,6 @@ static bool creation_menu_action(int action)
     }
     if(action!=522 && name_focused)menu_name_focus(false);
     if(action>=500 && action<=510) {
-        if(name_focused)menu_name_focus(false);
         description_scroll=0;
         if(type==MM_WINDOW_NEW_CHAR) {
             if(action==504 || action==505)description_tab=1;
@@ -2585,7 +2588,7 @@ static bool creation_menu_action(int action)
         modern_mainmenu_activate(action-500);button_count=0;return true;
     }
     if(action==522) {
-        if(type==MM_WINDOW_NEW_CHAR)menu_name_focus(!name_focused);
+        if(type==MM_WINDOW_NEW_CHAR)menu_character_name_focus();
         else if(type==MM_WINDOW_SAVE_GAME && sub_5496C0(type)->selected_index==0)menu_save_name_focus();
         return true;
     }

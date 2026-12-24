@@ -199,6 +199,49 @@ int main(void)
     equal(control[1],render("Un café  déjà",140,box,0));
     equal(control[2],render("El cañón está aquí",140,box,0));
     assert(floating_font_ready());
+    /* CR in a text field is not an atlas frame. CRLF is one LF; a lone CR
+     * is invisible, in both the raw bitmap and converted UTF-8 paths. */
+    static const char* const line_ends[][2] = {
+        { "prima\r\nseconda", "prima\nseconda" },
+        { "prima\r\n\r\nseconda", "prima\n\nseconda" },
+        { "\rprima\r seconda\r", "prima seconda" },
+        { "prima\rseconda", "primaseconda" },
+        { "\r", "" },
+        { "\r\nprima", "\nprima" },
+        { "caffè\r\nperché", "caffè\nperché" },
+        { "caffè\rperché\r", "caffèperché" },
+    };
+    for (size_t i=0;i<sizeof(line_ends)/sizeof(*line_ends);i++) {
+        for (int w=32;w<=140;w+=36) {
+            TigRect clip=box;clip.width=w;
+            equal(render(line_ends[i][0],w,clip,0),render(line_ends[i][1],w,clip,0));
+            equal(render(line_ends[i][0],0,clip,0),render(line_ends[i][1],0,clip,0));
+        }
+    }
+    /* The line boundary is still the offset of LF in the original text.
+     * Book pagination can temporarily terminate there, including the CR. */
+    char page[]="prima\r\nseconda";
+    int page_width=0, ordinary_width=0;
+    int boundary=sub_535C40(font.art_id,page,140,&page_width);
+    assert(boundary==6 && page[boundary]=='\n');
+    assert(sub_535C40(font.art_id,"prima\nseconda",140,&ordinary_width)==5);
+    assert(page_width==ordinary_width);
+    page[boundary]='\0';
+    equal(render(page,140,box,0),render("prima",140,box,0));
+    page[boundary]='\n';
+    assert(strcmp(page,"prima\r\nseconda")==0);
+    for (size_t j=0;j<sizeof(flags)/sizeof(*flags);j++) {
+        tig_font_pop();tig_font_destroy(handle);
+        font.flags=flags[j];tig_font_create(&font,&handle);tig_font_push(handle);
+        equal(render("prima\r\nseconda",140,box,flags[j]),render("prima\nseconda",140,box,flags[j]));
+        equal(render("\r",140,box,flags[j]),render("",140,box,flags[j]));
+    }
+    tig_font_pop();tig_font_destroy(handle);
+    font.flags=0;tig_font_create(&font,&handle);tig_font_push(handle);
+    game_encoding=GAME_TEXT_CP1252;
+    equal(render("caff\xe8\r\nperch\xe9",140,box,0),render("caff\xe8\nperch\xe9",140,box,0));
+    equal(render("caff\xe8\rperch\xe9\r",0,box,0),render("caff\xe8perch\xe9",0,box,0));
+    game_encoding=GAME_TEXT_UTF8;
     const char* letters=uk;
     while (*letters) {
         int c=floating_text_step(&letters);

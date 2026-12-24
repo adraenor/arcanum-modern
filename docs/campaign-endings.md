@@ -3,7 +3,7 @@
 Spoilers for Shrouded Hills and the Wheel Clan. These cases belong to
 [issue 127](https://github.com/adraenor/arcanum-modern/issues/127).
 Instruction numbers start at zero. The script fingerprints in
-[`script.c`](../source/src/game/script.c) cover the complete instruction
+[`campaign_scripts.c`](../source/src/game/campaign/campaign_scripts.c) cover the complete instruction
 array, excluding the file header. Both defects occur in the English and
 French campaigns, including UAP 2.0.2 with Race Mod and Hotfixes 1.2.0.
 

@@ -1,14 +1,9 @@
-#ifndef MODERN_CAMPAIGN_RESOURCE_H
-#define MODERN_CAMPAIGN_RESOURCE_H
+#include "campaign_resources.h"
 
-#include "../../../shared/world_updates_codec.h"
+#include "../../../../shared/world_updates_codec.h"
 #include <string.h>
 
-/* Private queue value, never serialized or used as a slide.mes index. */
-#define MODERN_SLIDE_SHROUDED_HILLS_UNRESOLVED (-2928)
-
-/* Restrict repairs to known campaign resources. Other modules can reuse IDs. */
-static inline bool modern_campaign_resource_matches(const char* module, const void* data,
+bool campaign_resource_matches(const char* module, const void* data,
     size_t size, const char* expected)
 {
     static const char hex[] = "0123456789abcdef";
@@ -24,5 +19,3 @@ static inline bool modern_campaign_resource_matches(const char* module, const vo
     }
     return true;
 }
-
-#endif

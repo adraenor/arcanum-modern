@@ -9,6 +9,7 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 src = root / 'source/src'
+campaign = src / 'game/campaign'
 
 
 def function(path, name):
@@ -17,13 +18,17 @@ def function(path, name):
 
 
 # Use a zeroed two-instruction fixture instead of shipping the original SCR.
-match = function('game/script.c', 'script_is_loghaire_resurrection')
-match = re.sub(r'[0-9a-f]{64}', hashlib.sha256(bytes(264)).hexdigest(), match)
+# Compile the complete campaign logic against the fixture's engine services.
+endings = (campaign / 'campaign_endings.c').read_text()
+endings = re.sub(r'(?m)^#include "game/.*$', '', endings)
+endings = re.sub(r'[0-9a-f]{64}', hashlib.sha256(bytes(264)).hexdigest(), endings, count=1)
 code = r'''
 #include <assert.h>
 #include <stdio.h>
 #include <strings.h>
-#include "modern_campaign_resource.h"
+#include <string.h>
+#include "campaign_repairs.h"
+#include "campaign_resources.h"
 
 enum { MAX_STRING=2000, SLIDE_UI_TYPE_END_GAME, SLIDE_UI_TYPE_CREDITS };
 typedef struct { int num; const char* str; } MesFileEntry;
@@ -65,7 +70,7 @@ static void check_slides(void) {
 
 typedef struct { int type; struct { struct { unsigned char data[16]; } g; } d; } ObjectID;
 typedef struct { int num; } Script;
-typedef struct { int flags, num_entries; unsigned char entries[2][132]; } ScriptFile;
+typedef struct ScriptFile { int flags, num_entries; unsigned char entries[2][132]; } ScriptFile;
 static ObjectID target_id = {2, {{{0,168,119,196,142,227,241,68,169,150,198,107,249,226,179,242}}}};
 static ScriptFile fixture = { .num_entries=2 };
 static int attached=3054, locks;
@@ -76,7 +81,6 @@ enum { OID_TYPE_GUID=2, SAP_RESURRECT=18 };
 #define obj_arrayfield_script_get(obj,key,event,s) (assert((event)==18),(s)->num=attached)
 #define script_lock(id) (assert((id)==3054),++locks,&fixture)
 #define script_unlock(id) (assert((id)==3054),--locks)
-''' + match + r'''
 
 typedef int tig_art_id_t;
 typedef struct { int target_obj, attacker_obj, dam_flags, dam[3]; } CombatContext;
@@ -91,7 +95,7 @@ static bool allowed_by_script;
 #define obj_type_is_critter(t) ((t)==OBJ_TYPE_NPC)
 #define obj_field_int32_get(o,k) ((k)==OBJ_F_TYPE ? OBJ_TYPE_NPC : traits)
 #define obj_field_int32_set(o,k,v) (traits=(v))
-#define critter_is_dead(o) (damage>=10)
+#define critter_is_dead(o) (assert((o)==1),damage>=10)
 #define object_hp_damage_get(o) damage
 #define object_hp_damage_set(o,d) (damage=(d))
 #define script_global_flag_get(i) (assert((i)==2690),dead_flag)
@@ -112,7 +116,7 @@ static bool allowed_by_script;
     'effect_remove_one_caused_by magictech_error_unressurectable combat_remove_blood_splotch '
     'ai_stop_fleeing object_flags_unset critter_decay_timeevent_cancel critter_fatigue_damage_set '
     'sub_459740 reaction_adj critter_leader_set anim_goal_get_up stat_base_set sub_4AD6E0 '
-    'ui_follower_update combat_recalc_reaction').split()) + '\n' + function('game/combat.c', 'combat_heal') + r'''
+    'ui_follower_update combat_recalc_reaction').split()) + '\n' + endings + '\n' + function('game/combat.c', 'combat_heal') + r'''
 
 static void cast(int flags, int forbidden, bool allowed, int initial, int expected, int remaining) {
     damage=12; dead_flag=initial; traits=forbidden; attempts=0; allowed_by_script=allowed;
@@ -151,5 +155,6 @@ with tempfile.TemporaryDirectory() as tmp:
     binary = Path(tmp) / 'endings'
     source.write_text(code)
     subprocess.run([*shlex.split(os.environ.get('CC', 'cc')), '-std=c17', '-Wall', '-Wextra',
-                    '-I', src / 'game', source, root / 'shared/world_updates_codec.c', '-o', binary], check=True)
+                    '-I', campaign, source, campaign / 'campaign_resources.c',
+                    root / 'shared/world_updates_codec.c', '-o', binary], check=True)
     subprocess.run([binary], check=True)

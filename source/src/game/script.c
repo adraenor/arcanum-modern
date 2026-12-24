@@ -1,5 +1,5 @@
 #include "game/modern_house.h"
-#include "game/script.h"
+#include "game/script_internal.h"
 
 #include <limits.h>
 
@@ -21,7 +21,7 @@
 #include "game/li.h"
 #include "game/location.h"
 #include "game/mes.h"
-#include "game/modern_campaign_resource.h"
+#include "game/campaign/campaign_repairs.h"
 #include "game/monstergen.h"
 #include "game/mp_utils.h"
 #include "game/multiplayer.h"
@@ -93,8 +93,6 @@ static void script_set_value(ScriptValueType type, int index, ScriptState* state
 static int sub_44BC60(ScriptState* state);
 static bool sub_44C140(Script* scr, unsigned int index, ScriptCondition* entry);
 static bool sub_44C1B0(ScriptFile* script_file, unsigned int index, ScriptCondition* entry);
-static ScriptFile* script_lock(int script_id);
-static void script_unlock(int script_id);
 static bool script_file_create(ScriptFile** script_file_ptr);
 static bool script_file_destroy(ScriptFile* script_file);
 static bool cache_add(int cache_entry_id, int script_id);
@@ -3439,73 +3437,6 @@ bool script_file_destroy(ScriptFile* script_file)
     return true;
 }
 
-/* Match the complete instruction array, independent of the localized header.
- * The UAP already repairs 1539, 1164 and 2922. Never migrate saved flags. */
-static void script_repair_campaign_code(int id, ScriptFile* file)
-{
-    static const struct {
-        int id;
-        int count;
-        int index;
-        int value;
-        const char* digest;
-    } repairs[] = {
-        /* Repeat bribe attempts must reach FLOAT_LINE 25, like script 1538. */
-        { 1537, 14, 3, 6, "4fa481e943ee31cd4634a33f3e925ecdaf43b095521ccb8eb28bac22cb71e3ca" },
-        { 1539, 19, 3, 6, "961cb187a894af1eeeaa4e4a4881c6b9d6ab12d38da57c903169cc1a4e462877" },
-        /* Alexander's death must not set Lianna's death flag (2685). */
-        { 1164, 3, 0, 2688, "2f2d4c440572bfc54b8ac3c5704dd140d35871da9b2384b4a1ab40cecb4a4a9d" },
-        /* The dwarven ending tests Magnus's discovery, not Brehgo (2642). */
-        { 2922, 20, 14, 2462, "2189296bed7dd701a5f2cce9beb109dcedaa3a264a31c1e7293fe6eb30e03da3" },
-        /* Only the unresolved bridge branch requests the second credits page. */
-        { 2928, 19, 8, MODERN_SLIDE_SHROUDED_HILLS_UNRESOLVED, "2eee8f7fbeae264b6277429d7e1afe019432359ae86c87d75f44f679e6d8b047" },
-    };
-
-    for (size_t i = 0; i < sizeof(repairs) / sizeof(repairs[0]); ++i) {
-        if (repairs[i].id == id && repairs[i].count == file->num_entries
-            && modern_campaign_resource_matches(gamelib_current_module_name_get(), file->entries,
-                file->num_entries * sizeof(*file->entries), repairs[i].digest)) {
-            ScriptCondition* entry = &file->entries[repairs[i].index];
-            if (id == 2922) {
-                entry->op_value[0] = repairs[i].value;
-            } else {
-                entry->action.op_value[0] = repairs[i].value;
-            }
-            return;
-        }
-    }
-}
-
-/* The exiled and royal instances share a prototype. Only the royal
- * instance has the broken death-flag reset on SAP_RESURRECT. */
-bool script_is_loghaire_resurrection(int64_t obj)
-{
-    static const unsigned char king[16] = {
-        0x00, 0xA8, 0x77, 0xC4, 0x8E, 0xE3, 0xF1, 0x44,
-        0xA9, 0x96, 0xC6, 0x6B, 0xF9, 0xE2, 0xB3, 0xF2,
-    };
-    ObjectID id = obj_get_id(obj);
-    if (id.type != OID_TYPE_GUID || memcmp(id.d.g.data, king, sizeof(king)) != 0) {
-        return false;
-    }
-
-    Script script;
-    obj_arrayfield_script_get(obj, OBJ_F_SCRIPTS_IDX, SAP_RESURRECT, &script);
-    if (script.num != 3054) {
-        return false;
-    }
-    ScriptFile* file = script_lock(script.num);
-    if (!file) {
-        return false;
-    }
-    bool matches = file->flags == 0 && file->num_entries == 2
-        && modern_campaign_resource_matches(gamelib_current_module_name_get(), file->entries,
-            file->num_entries * sizeof(*file->entries),
-            "1cc458473daa9e0163a12e2582e039be3e5b53a87a35096c1f833bd422ebc8f6");
-    script_unlock(script.num);
-    return matches;
-}
-
 // 0x44C4E0
 bool cache_add(int cache_entry_id, int script_id)
 {
@@ -3544,7 +3475,7 @@ bool cache_add(int cache_entry_id, int script_id)
 
     tig_file_fclose(stream);
 
-    script_repair_campaign_code(script_id, script_cache_entries[cache_entry_id].file);
+    campaign_repair_script(script_id, script_cache_entries[cache_entry_id].file);
     script_cache_entries[cache_entry_id].script_id = script_id;
     script_cache_entries[cache_entry_id].ref_count = 0;
 

@@ -1,6 +1,7 @@
 #include "game/modern_compat.h"
 #include "game/modern_weapons.h"
 #include "game/combat.h"
+#include "game/campaign/campaign_repairs.h"
 #include "ui/modern_ui.h"
 #include "ui/follower_ui.h"
 #include "game/modern_autosave.h"
@@ -2412,13 +2413,12 @@ void combat_acid_dmg(CombatContext* combat)
 // 0x4B58C0
 void combat_heal(CombatContext* combat)
 {
-    enum { LOGHAIRE_DEAD = 2690 };
     int type;
     int index;
     unsigned int critter_flags;
     bool unressurectable = false;
     bool resurrected = false;
-    bool revive_loghaire = false;
+    CampaignResurrection resurrection = { 0 };
     tig_art_id_t art_id;
 
     type = obj_field_int32_get(combat->target_obj, OBJ_F_TYPE);
@@ -2448,14 +2448,11 @@ void combat_heal(CombatContext* combat)
             unressurectable = true;
         }
 
-        /* Script 3054 writes 1 even on a failed attempt. Preserve the
-         * pre-cast state until the target actually has positive HP. */
-        revive_loghaire = type == OBJ_TYPE_NPC && script_is_loghaire_resurrection(combat->target_obj);
-        bool death_flag_was_clear = revive_loghaire && !script_global_flag_get(LOGHAIRE_DEAD);
-        bool allowed = object_script_execute(combat->attacker_obj, combat->target_obj, combat->weapon_obj, SAP_RESURRECT, 0);
-        if (death_flag_was_clear) {
-            script_global_flag_set(LOGHAIRE_DEAD, 0);
+        if (type == OBJ_TYPE_NPC) {
+            resurrection = campaign_resurrection_begin(combat->target_obj);
         }
+        bool allowed = object_script_execute(combat->attacker_obj, combat->target_obj, combat->weapon_obj, SAP_RESURRECT, 0);
+        campaign_resurrection_after_script(resurrection);
         if (!allowed || unressurectable) {
             magictech_error_unressurectable(combat->target_obj);
             return;
@@ -2596,9 +2593,8 @@ void combat_heal(CombatContext* combat)
         }
     }
 
-    if (revive_loghaire && (combat->dam_flags & CDF_REANIMATE) == 0
-        && !critter_is_dead(combat->target_obj)) {
-        script_global_flag_set(LOGHAIRE_DEAD, 0);
+    if (resurrection.active) {
+        campaign_resurrection_finish(resurrection, combat->target_obj, (combat->dam_flags & CDF_REANIMATE) != 0);
     }
 
     if (resurrected && type != OBJ_TYPE_PC) {

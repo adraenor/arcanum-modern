@@ -8,7 +8,7 @@
 #include "game/gsound.h"
 #include "game/hrp.h"
 #include "game/mes.h"
-#include "game/modern_campaign_resource.h"
+#include "game/campaign/campaign_repairs.h"
 #include "game/script.h"
 
 /**
@@ -379,11 +379,7 @@ bool slide_ui_get_assets(int slide, char* bmp_path, size_t bmp_path_maxlen, char
     char temp[MAX_STRING];
     char* tok;
 
-    /* A mod may already have supplied its own ending at 46. Keep that
-     * mapping and the normal credits queue untouched. */
-    bool bridge = slide == MODERN_SLIDE_SHROUDED_HILLS_UNRESOLVED
-        && slide_ui_type == SLIDE_UI_TYPE_END_GAME;
-    mes_file_entry.num = bridge ? 46 : slide;
+    mes_file_entry.num = slide_ui_type == SLIDE_UI_TYPE_END_GAME ? campaign_slide_index(slide) : slide;
     if (!mes_search(slide_ui_slide_mes_file, &mes_file_entry)) {
         return false;
     }
@@ -406,16 +402,8 @@ bool slide_ui_get_assets(int slide, char* bmp_path, size_t bmp_path_maxlen, char
     }
     snprintf(speech_path, speech_path_maxlen, "sound\\speech\\slide\\%s", tok);
 
-    if (bridge && SDL_strcasecmp(bmp_path, "slide\\Credits2.bmp") == 0
-        && SDL_strcasecmp(speech_path, "sound\\speech\\slide\\10second.mp3") == 0) {
-        /* Lukan hires someone else to destroy the materials. Slide 7
-         * depicts the same ruins but its narration blames the player. */
-        snprintf(bmp_path, bmp_path_maxlen, "slide\\ShroudedDeath.bmp");
-        snprintf(speech_path, speech_path_maxlen, "sound\\speech\\slide\\v42_m.mp3");
-        return tig_file_exists(bmp_path, NULL) && tig_file_exists(speech_path, NULL);
-    }
-
-    return true;
+    return slide_ui_type != SLIDE_UI_TYPE_END_GAME
+        || campaign_slide_assets(slide, bmp_path, bmp_path_maxlen, speech_path, speech_path_maxlen);
 }
 
 /**

@@ -166,6 +166,9 @@ jobs:
       - name: Check bounded main menu text copies
         if: ${{ !cancelled() }}
         run: python3 tests/test_mainmenu_text_copy.py
+      - name: Check that long Classic menu entries stay inside the panel
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_mainmenu_text_fit.py
       - name: Check long names on the Classic character sheet
         if: ${{ !cancelled() }}
         run: python3 tests/test_charedit_long_names.py

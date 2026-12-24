@@ -19,7 +19,7 @@ start = main.index("// 0x401F50\nvoid handle_mouse_scroll")
 handlers = main[start:main.index("void build_cmd_line", start)]
 location = (ROOT / "source/src/game/location.c").read_text()
 bounds = ""
-for name in ("bool location_at(", "void location_origin_scroll("):
+for name in ("bool location_at(", "bool location_origin_can_scroll(", "void location_origin_scroll("):
     start = location.index(name + "int64_t")
     bounds += location[start:location.index("\n}\n", start) + 3]
 

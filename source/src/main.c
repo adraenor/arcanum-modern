@@ -483,6 +483,7 @@ void main_loop(void)
         gamelib_ping();
         modern_autosave_tick();
         modern_follow_camera_tick();
+        modern_free_camera_tick();
         iso_redraw();
         tig_window_display();
 

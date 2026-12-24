@@ -135,6 +135,7 @@ void slide_ui_start(int type)
     int index;
 
     slide_ui_active = true;
+    modern_free_camera_tick(); // Cancel an interrupted glide before the blocking slideshow.
     slide_ui_type = type;
 
     // Remove all enqeueued slides.

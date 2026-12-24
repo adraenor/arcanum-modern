@@ -1658,6 +1658,7 @@ bool modern_ui_menu_suspend(bool suspend)
     bool previous=menu_suspended;
     if(suspend) modern_graphics_cancel();
     menu_suspended=suspend;
+    if (suspend) modern_free_camera_tick();
     return previous;
 }
 

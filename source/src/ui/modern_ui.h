@@ -76,6 +76,7 @@ bool modern_gamepad_pointer_parked(void);
 void modern_follow_camera_tick(void);
 void modern_follow_actor_render_offset(int64_t obj, int* dx, int* dy);
 void modern_free_camera_keep_visible(int64_t actor);
+void modern_free_camera_tick(void);
 void modern_item_spell_activate(int64_t actor,int64_t item,int spell);
 bool modern_hotkey_assign(int index,int type,int data,int64_t item_obj);
 bool modern_world_resize(int width,int height,float anchor_x,float anchor_y);

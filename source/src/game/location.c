@@ -236,8 +236,7 @@ void location_origin_get(int64_t* sx, int64_t* sy)
     *sy = location_origin_y;
 }
 
-// 0x4B8B30
-void location_origin_scroll(int64_t dx, int64_t dy)
+bool location_origin_can_scroll(int64_t dx, int64_t dy)
 {
     int64_t tmp;
 
@@ -245,24 +244,34 @@ void location_origin_scroll(int64_t dx, int64_t dy)
         if (dx + location_origin_x > location_screen_center_x) {
             if (dy + location_origin_y + qword_5FC2D8 > location_screen_center_y) {
                 if (!location_at(-dx, -dy, &tmp)) {
-                    return;
+                    return false;
                 }
 
                 if (!location_at(-dx, location_iso_content_rect.height - dy, &tmp)) {
-                    return;
+                    return false;
                 }
             }
         } else {
             if (dy + location_origin_y + qword_5FC2D8 > location_screen_center_y) {
                 if (!location_at(location_iso_content_rect.width - dx, -dy, &tmp)) {
-                    return;
+                    return false;
                 }
 
                 if (!location_at(location_iso_content_rect.width - dx, location_iso_content_rect.height - dy, &tmp)) {
-                    return;
+                    return false;
                 }
             }
         }
+    }
+
+    return true;
+}
+
+// 0x4B8B30
+void location_origin_scroll(int64_t dx, int64_t dy)
+{
+    if (!location_origin_can_scroll(dx, dy)) {
+        return;
     }
 
     location_origin_x += dx;

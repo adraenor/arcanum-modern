@@ -47,6 +47,17 @@ interface resources. Keep game archives, executables, saves, generated captures,
 logs, and personal settings excluded. Inspect the exact staged list before any
 commit. Do not commit unless requested.
 
+Always merge pull requests locally with Git, including in language packs and
+forks. Never merge through GitHub's web UI, API, connectors, `gh pr merge`,
+auto-merge or a merge queue. Server-side merges can expose a personal email
+even when the local Git identity is correct.
+
+Before creating any commit or annotated tag, run `git var GIT_AUTHOR_IDENT`
+and `git var GIT_COMMITTER_IDENT` in the actual checkout. Both must use
+`adraenor <8959036+adraenor@users.noreply.github.com>`. Before pushing, verify
+the author, committer and tagger of all outgoing changes. Preserve other
+contributors' identities. Stop if any new project-owner identity differs.
+
 Batch requested changes and finish local validation before release preflight.
 Validate complete packages before creating the release tag, as described below.
 Publish one release for the completed set of changes.

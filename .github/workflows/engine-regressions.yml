@@ -27,6 +27,9 @@ jobs:
             /shared/world_updates_codec.c
             /shared/world_updates_codec.h
             /source/first_party/tig/src/database.c
+            /source/first_party/tig/src/art.c
+            /source/first_party/tig/include/tig/art.h
+            /source/first_party/tig/include/tig/types.h
             /source/first_party/tig/include/tig/database.h
             /source/first_party/tig/src/compat.c
             /source/first_party/tig/src/file.c
@@ -100,6 +103,9 @@ jobs:
       - name: Check bounded diagnostic logs
         if: ${{ !cancelled() }}
         run: python3 tests/test_diagnostic_log_rotation.py
+      - name: Check miscellaneous art-ID encoding
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_misc_art_id.py
       - name: Check missing-art cache placement
         if: ${{ !cancelled() }}
         run: python3 tests/test_missing_art_cache.py

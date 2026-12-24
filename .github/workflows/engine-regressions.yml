@@ -30,6 +30,7 @@ jobs:
             /source/first_party/tig/include/tig/database.h
             /source/first_party/tig/src/compat.c
             /source/first_party/tig/src/file.c
+            /source/first_party/tig/src/find_file.c
             /source/first_party/tig/src/font.c
             /source/first_party/tig/src/core.c
             /source/first_party/tig/src/message.c
@@ -97,6 +98,9 @@ jobs:
       - name: Check bounded diagnostic logs
         if: ${{ !cancelled() }}
         run: python3 tests/test_diagnostic_log_rotation.py
+      - name: Check empty file glob cleanup
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_find_file.py
       - name: Check missing-art cache placement
         if: ${{ !cancelled() }}
         run: python3 tests/test_missing_art_cache.py

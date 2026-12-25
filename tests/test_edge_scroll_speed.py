@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure edge scrolling through the real input handlers, scroll.c and settings.c.
+"""Measure manual scrolling through the real input handlers, scroll.c and settings.c.
 
 Pass another scroll.c / main.c checkout with ARC_EDGE_SCROLL_BASE to print the
 native trace of that revision (it must match the default trace printed here).
@@ -44,6 +44,11 @@ STUB = r'''
 #include <string.h>
 #include <strings.h>
 #include <ctype.h>
+typedef uint64_t Uint64;
+#define SDL_NS_PER_SECOND 1000000000LL
+#define SDL_NS_PER_MS 1000000
+#define SDL_min(a, b) (((a) < (b)) ? (a) : (b))
+Uint64 SDL_GetTicksNS(void);
 #define BENCH_BEGIN(a, b)
 #define BENCH_END(a)
 #define BENCH_DO(a, b) b
@@ -111,6 +116,8 @@ CODE = r'''
 
 Settings settings;
 unsigned gamelib_ping_time;
+static uint64_t clock_ns; /* The engine reads milliseconds once per pass; both show the same time. */
+Uint64 SDL_GetTicksNS(void) { return clock_ns; }
 static int64_t location_origin_x, location_origin_y;
 static int64_t location_screen_center_x, location_screen_center_y, qword_5FC2D8;
 static bool location_editor;
@@ -195,9 +202,14 @@ static void percent(const char* value)
     settings_init(&settings, "arcanum.cfg");
     if (value) settings_set_str_value(&settings, "modern edge scroll speed", value);
 }
+static void tick(uint64_t ns)
+{
+    clock_ns += ns;
+    gamelib_ping_time = (unsigned)(clock_ns / 1000000);
+}
 static void reset(void)
 {
-    gamelib_ping_time += 10000; /* Leave the previous rate slot. */
+    tick(UINT64_C(10000000000)); /* Leave the previous rate slot. */
     location_screen_center_x = width / 2;
     location_screen_center_y = height / 2;
     location_limit_x = location_limit_y = tiles;
@@ -218,20 +230,202 @@ static void edge(int direction)
     mouse.x = sx[direction] < 0 ? 0 : sx[direction] > 0 ? width - 1 : width / 2;
     mouse.y = sy[direction] < 0 ? 0 : sy[direction] > 0 ? height - 1 : height / 2;
 }
+/* The input half of one main_loop turn. Keys are polled once per message. */
+static int messages = 1;
+static void pass(void)
+{
+    for (int i = 0; i < messages; ++i) handle_keyboard_scroll();
+    handle_mouse_scroll();
+}
 /* One main_loop turn per frame: clock, keyboard, then mouse. */
 static void run(int fps, int frames)
 {
-    unsigned began = gamelib_ping_time;
+    clock_ns = (uint64_t)gamelib_ping_time * 1000000; /* Whole milliseconds, as the limiter expects. */
+    uint64_t began = clock_ns;
     for (int i = 0; i < frames; ++i) {
-        gamelib_ping_time = began + (unsigned)((int64_t)i * 1000 / fps);
-        handle_keyboard_scroll();
-        handle_mouse_scroll();
+        clock_ns = began + (uint64_t)i * 1000000000 / fps;
+        gamelib_ping_time = (unsigned)(clock_ns / 1000000);
+        pass();
     }
 }
 __attribute__((unused)) static int64_t moved_x(void) { return llabs(location_origin_x - start_x); }
 __attribute__((unused)) static int64_t moved_y(void) { return llabs(location_origin_y - start_y); }
 
 #ifndef BASE
+static void even(const char* value) { settings_set_str_value(&settings, SCROLL_EVEN_KEY, value); }
+static void hold(int direction, bool by_key)
+{
+    static const int key[8][2] = { { 0, 0 }, { 0, 3 }, { 3, 3 }, { 2, 3 }, { 2, 2 }, { 2, 1 }, { 1, 1 }, { 0, 1 } };
+    memset(keys, 0, sizeof(keys));
+    mouse = (TigMouseState) { width / 2, height / 2 };
+    if (by_key) keys[key[direction][0]] = keys[key[direction][1]] = true;
+    else edge(direction);
+}
+
+/* Panning by elapsed time. The speed is the configured step times the configured
+ * rate, so 20 pixels at 35 per second are 700 pixels per second on any display. */
+static void check_even(void)
+{
+    static const int rates[] = { 60, 75, 90, 144 };
+    static const char* const speeds[] = { "100", "150", "200", "250", "300" };
+    static const struct { ScrollSpeed level; int x, y; } levels[] = {
+        { SCROLL_SPEED_SLOW, 8, 4 }, { SCROLL_SPEED_NORMAL, 20, 10 },
+        { SCROLL_SPEED_FAST, 28, 14 }, { SCROLL_SPEED_VERY_FAST, 56, 28 },
+    };
+    static const int configured[] = { 30, 35, 60 };
+
+    /* Absent, 0 and junk are the original path. */
+    static const char* const off[] = { NULL, "0", "junk", "2" };
+    for (unsigned i = 0; i < 4; ++i) {
+        percent(NULL);
+        if (off[i]) even(off[i]);
+        assert(!scroll_even_get());
+        reset(); hold(SCROLL_DIRECTION_RIGHT, false); run(60, 600);
+        assert(moved_x() == 6000 && moves == 300);
+    }
+
+    /* Same speed on every display, in every direction, for edges and keys. */
+    for (unsigned c = 0; c < 3; ++c) for (unsigned l = 0; l < 4; ++l) for (unsigned s = 0; s < 5; ++s) {
+        scroll_fps_set(configured[c]);
+        scroll_speed_set(levels[l].level);
+        percent(speeds[s]); even("1");
+        for (unsigned r = 0; r < 4; ++r) for (int d = 0; d < 8; ++d) for (int by_key = 0; by_key < 2; ++by_key) {
+            int scale = by_key ? 100 : atoi(speeds[s]);
+            bool diagonal = d % 2 != 0;
+            int64_t want_x = d % 4 == 0 ? 0 : (int64_t)(levels[l].x + (diagonal ? 4 : 0)) * configured[c] * scale / 10;
+            int64_t want_y = d % 4 == 2 ? 0 : (int64_t)(levels[l].y + (diagonal ? 2 : 0)) * configured[c] * scale / 10;
+            messages = by_key ? 3 : 1;
+            reset(); hold(d, by_key); run(rates[r], rates[r] * 10);
+            assert(llabs(moved_x() - want_x) * 50 <= want_x && llabs(moved_y() - want_y) * 50 <= want_y);
+            if (diagonal) assert(moved_x() == 2 * moved_y());
+        }
+    }
+    messages = 1;
+    scroll_speed_set(SCROLL_SPEED_NORMAL);
+
+    /* Every pass moves by the same distance, give or take the pixel that rounds. */
+    scroll_fps_set(35); percent(NULL); even("1");
+    for (unsigned r = 0; r < 4; ++r) {
+        reset(); hold(SCROLL_DIRECTION_RIGHT, false);
+        for (int i = 0; i < 600; ++i) {
+            int64_t before = moved_x();
+            tick(UINT64_C(1000000000) / rates[r]); pass();
+            int64_t step = moved_x() - before;
+            if (i == 0) assert(step == 12); /* A pan starts with one 60 Hz pass. */
+            else assert(step == 700 / rates[r] || step == 700 / rates[r] + 1);
+        }
+    }
+
+    /* A held key and the pointer at an edge share one pass: the key's speed, never the sum. */
+    percent("300"); even("1");
+    for (messages = 1; messages <= 4; messages += 3) {
+        reset(); hold(SCROLL_DIRECTION_RIGHT, false); keys[SDL_SCANCODE_RIGHT] = true; run(60, 600);
+        assert(llabs(moved_x() - 7000) <= 1);
+        reset(); hold(SCROLL_DIRECTION_LEFT, false); keys[SDL_SCANCODE_RIGHT] = true; run(60, 600);
+        assert(location_origin_x < start_x && llabs(moved_x() - 7000) <= 1);
+    }
+    messages = 1;
+
+    /* Speed holds down to 20 passes per second. A longer pass counts for 50 ms. */
+    percent(NULL); even("1");
+    reset(); hold(SCROLL_DIRECTION_RIGHT, false); run(20, 200);
+    assert(llabs(moved_x() - 7000) <= 35);
+    static const int stall[] = { 51, 200, 250, 251, 500, 60000 };
+    for (unsigned i = 0; i < 6; ++i) {
+        reset(); hold(SCROLL_DIRECTION_RIGHT, false); run(60, 60);
+        int64_t before = moved_x();
+        tick((uint64_t)stall[i] * 1000000); pass();
+        int64_t step = moved_x() - before;
+        /* Beyond 250 ms it is a new pan and starts with one 60 Hz pass. */
+        assert(stall[i] <= 250 ? step == 35 || step == 36 : step == 12);
+    }
+
+    /* Release, a new direction and every camera guard drop the elapsed time and the
+     * remainder: the next pan starts exactly like a first one. */
+    bool* guards[] = { NULL, &follow, &combat, &parked };
+    for (int by_key = 0; by_key < 2; ++by_key) {
+        for (int g = 0; g < 4; ++g) {
+            if (by_key && g == 3) continue; /* A parked pointer does not concern keys. */
+            for (int warm = 1; warm <= 5; ++warm) {
+                reset(); hold(SCROLL_DIRECTION_RIGHT, by_key); run(144, warm);
+                if (g) *guards[g] = true; else hold(0, true), keys[0] = false;
+                int64_t before = moved_x();
+                tick(40000000); pass();
+                assert(moved_x() == before);
+                if (g) *guards[g] = false;
+                hold(SCROLL_DIRECTION_RIGHT, by_key);
+                tick(40000000); pass();
+                assert(moved_x() - before == 12);
+            }
+        }
+        for (int warm = 1; warm <= 5; ++warm) {
+            reset(); hold(SCROLL_DIRECTION_RIGHT, by_key); run(144, warm);
+            int64_t before = moved_x();
+            hold(SCROLL_DIRECTION_DOWN, by_key); tick(40000000); pass();
+            assert(moved_x() == before && moved_y() == 6);
+        }
+    }
+
+    /* World map scrolling and the editor count native steps. */
+    void world_map(int direction);
+    scroll_set_scroll_func(world_map);
+    reset(); hold(SCROLL_DIRECTION_RIGHT, false); run(60, 600);
+    assert(world_map_calls == 300 && moved_x() == 0);
+    scroll_set_scroll_func(NULL);
+    GameInitInfo init = { .editor = true, .iso_window_handle = 1, .invalidate_rect_func = invalidate, .draw_func = draw };
+    assert(scroll_init(&init));
+    reset(); scroll_start(SCROLL_DIRECTION_RIGHT); scroll_start(SCROLL_DIRECTION_RIGHT);
+    assert(moved_x() == 40);
+    init.editor = false;
+    assert(scroll_init(&init));
+
+    /* Perception limit and map edge: never crossed, reached within one native step
+     * of the original path, never pushed back, and never a trap. */
+    for (int map = 0; map < 2; ++map) for (perception = 1; perception <= 20; ++perception) {
+        scroll_distance_set(map ? 0 : 10);
+        tiles = map ? 60 + perception : 1000000;
+        int limit_x = 80 * (perception / 2 + 3), limit_y = limit_x / 2;
+        for (int d = 0; d < 8; ++d) {
+            if (map && d >= SCROLL_DIRECTION_DOWN_RIGHT && d <= SCROLL_DIRECTION_DOWN_LEFT) continue;
+            percent(NULL); reset(); hold(d, false); run(60, 600);
+            int64_t end_x = moved_x(), end_y = moved_y();
+            for (unsigned r = 0; r < 4; ++r) for (unsigned s = 0; s < 5; ++s) {
+                percent(speeds[s]); even("1"); reset(); hold(d, false);
+                int64_t far_x = 0, far_y = 0;
+                for (int i = 0; i < rates[r] * 5; ++i) {
+                    tick(UINT64_C(1000000000) / rates[r]); pass();
+                    assert(moved_x() >= far_x && moved_y() >= far_y);
+                    far_x = moved_x(); far_y = moved_y();
+                }
+                if (map) {
+                    int64_t loc;
+                    assert(location_at(0, 0, &loc) && location_at(width, 0, &loc)
+                        && location_at(0, height, &loc) && location_at(width, height, &loc));
+                } else {
+                    assert(far_x < limit_x && far_y < limit_y);
+                }
+                assert(llabs(far_x - end_x) <= 24 && llabs(far_y - end_y) <= 24);
+                hold((d + 4) % 8, false);
+                for (int i = 0; i < 4; ++i) { tick(UINT64_C(1000000000) / rates[r]); pass(); }
+                assert(moved_x() + moved_y() < far_x + far_y);
+            }
+        }
+    }
+
+    /* One axis at its limit: a diagonal pan slides along it without moving that axis. */
+    perception = 20; tiles = 1000000; scroll_distance_set(10);
+    for (int d = 1; d < 8; d += 2) for (int side = -1; side <= 1; side += 2) {
+        percent("300"); even("1"); reset();
+        hold((d + side + 8) % 8, false); run(60, 300);
+        int64_t x = location_origin_x, y = location_origin_y;
+        bool vertical = (d + side) % 4 == 0; /* The axis already at its limit. */
+        hold(d, false); run(60, 10);
+        if (vertical) assert(location_origin_y == y && llabs(location_origin_x - x) > 100);
+        else assert(location_origin_x == x && llabs(location_origin_y - y) > 50);
+    }
+    perception = 8; scroll_distance_set(0); percent(NULL);
+}
+
 enum {
 ''' + edge_action_enum + r'''
     MM_WINDOW_OPTIONS
@@ -353,13 +547,15 @@ int main(void)
                     /* Whole multiples stop on exactly the native pixel. */
                     if (s % 2 == 0 && d % 2 == 0) assert(far_x == end_x && far_y == end_y);
                     /* Coming back is not trapped. */
-                    gamelib_ping_time += 100; edge((d + 4) % 8); run(60, 4);
+                    tick(100000000); edge((d + 4) % 8); run(60, 4);
                     assert(moved_x() + moved_y() < far_x + far_y);
                 }
             }
         }
     }
     perception = 8; tiles = 1000000; scroll_distance_set(0);
+
+    check_even();
 
     /* Persistence through the real settings file. */
     remove("arcanum.cfg");
@@ -404,7 +600,7 @@ int main(void)
     }
     settings_exit(&settings);
 #endif
-    puts("PASS: edge speed by frame rate and zoom, isolation, limits, guards and persistence");
+    puts("PASS: edge speed by frame rate and zoom, even panning, isolation, limits, guards and persistence");
 }
 void world_map(int direction) { (void)direction; ++world_map_calls; }
 '''

@@ -1690,6 +1690,7 @@ bool mainmenu_ui_handle(void)
     broadcast_ui_close();
 
     while (mainmenu_ui_active) {
+        modern_free_camera_tick(); // Cancel an interrupted glide in the blocking menu loop.
         modern_ui_menu_tick();
         if (!mainmenu_ui_active) break;
         tig_ping();

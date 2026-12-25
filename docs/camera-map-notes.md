@@ -1,19 +1,30 @@
 # Free camera and local-map annotation diagnostics
 
 In free camera mode, a moving controlled actor approaching the viewport edge
-triggers one immediate, broad camera advance. There is no interpolated translation.
-The destination places the actor on the opposite side of the center to leave
-space ahead, then the view stays still until the next edge crossing. Both useful
-axes advance together for diagonal movement. Margin and advance distance scale
-with the viewport. The selected companion is the anchor while directly controlled.
-A stationary actor does not undo manual pans. Follow camera, tactical camera and
-modal interfaces retain their own behavior.
+triggers a broad camera advance over 250 ms, eased from the current logical
+camera origin. The destination places the actor on the opposite side of the
+center to leave space ahead. Both useful axes advance together for diagonal
+movement; margins and advance distance scale with the viewport. The selected
+companion is the anchor while directly controlled. A crossing during a glide
+changes the destination and restarts the 250 ms interval from the current camera
+position; the camera need not rest at the previous destination. The trigger is
+measured against the active destination, not the interpolated position. There
+is no queue. If the proposed translation is a whole viewport or more on either
+axis, it happens immediately. Several crossings in one frame may therefore
+move the logical camera repeatedly, without drawing intermediate positions.
+These owned moves do not trigger the manual-pan hold. Refused destinations
+leave an active glide alone.
+An external pan ends the glide and holds the camera until the controlled actor
+is inside the margins again; a new controlled actor clears that hold. Follow
+camera, tactical camera and modal interfaces retain their own behavior.
 
-`ArcanumModern/free-camera.log` records each jump, viewport dimensions, relative
-actor position, requested advance and resulting relative position. `frames=1`
-and `duration_ms=0` identify the immediate behavior. It excludes absolute world
-positions and names. It rotates at 1 MiB to `free-camera.previous.log` and is
-limited to 20 records per second.
+`ArcanumModern/free-camera.log` records a completed glide, a replaced glide
+(`glide_retargeted`), a cancelled glide, an immediate jump or a refused advance,
+with viewport dimensions, relative actor position, requested advance and resulting
+relative position. Replaced and cancelled glides report the frames and elapsed
+milliseconds actually run; immediate jumps use `frames=1 duration_ms=0`.
+It excludes absolute world positions and names. It rotates at 1 MiB to
+`free-camera.previous.log` and is limited to 20 records per second.
 
 Local-map annotations use one in-memory collection owned by a town-map ID. A
 change of owner saves the old collection before loading the requested city's
@@ -37,9 +48,9 @@ engine does not remove all automatic annotations to conceal the corruption.
 
 Verification:
 
-- `python3 tests/test_free_camera.py`: production edge trigger, immediate broad advances without repeated
-  edge nudges, diagonal lookahead, actor selection, viewport scaling, context
-  isolation and log rotation.
+- `python3 tests/test_free_camera.py`: production edge trigger, zero-duration parity, bounded glides and retargets,
+  diagonal lookahead, actor selection, viewport scaling, manual hold, context
+  isolation, refused endpoints and log rotation.
 - `python3 tests/test_map_notes.py`: production marking and serialization,
   A/B/A switching, matching coordinates, unsaved personal annotations,
   same-city session reload, sparse IDs, resource cleanup, failed reads/writes,

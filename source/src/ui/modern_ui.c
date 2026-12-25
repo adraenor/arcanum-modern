@@ -1684,7 +1684,7 @@ static void draw_hud(void)
     draw_top_bar(controls_enabled);
     int64_t pc=combat_input_actor();
     if(!pc)pc=player_get_local_pc_obj();
-    draw_bottom_bar(pc,controls_enabled,false);
+    draw_bottom_bar(pc,controls_enabled,false,pc);
 }
 
 static bool visible(void)

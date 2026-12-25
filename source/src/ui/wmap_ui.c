@@ -1306,7 +1306,8 @@ void wmap_ui_open_internal(void)
         return;
     }
 
-    sub_424070(player_get_local_pc_obj(), 4, false, true);
+    int64_t mover = wmap_ui_townmap != TOWNMAP_NONE ? combat_input_actor() : pc_obj;
+    if (mover) sub_424070(mover, 4, false, true);
 
     if (!wmap_ui_create()) {
         wmap_ui_close();
@@ -1472,7 +1473,8 @@ void sub_560EE0(void)
 void sub_560EF0(void)
 {
     dword_66D880 = 0;
-    wmap_ui_townmap = townmap_get(sector_id_from_loc(obj_field_int64_get(player_get_local_pc_obj(), OBJ_F_LOCATION)));
+    int64_t actor = combat_input_actor();
+    wmap_ui_townmap = actor ? townmap_get(sector_id_from_loc(obj_field_int64_get(actor, OBJ_F_LOCATION))) : TOWNMAP_NONE;
     if (map_current_map() == dword_66D87C) {
         if (wmap_ui_townmap == TOWNMAP_NONE) {
             dword_66D880 = 1;
@@ -2761,8 +2763,10 @@ bool wmap_load_townmap_info(void)
         return false;
     }
 
+    int64_t actor = combat_input_actor();
+    if (!actor) return false;
     townmap_loc_to_coords(&wmap_ui_tmi,
-        obj_field_int64_get(player_get_local_pc_obj(), OBJ_F_LOCATION),
+        obj_field_int64_get(actor, OBJ_F_LOCATION),
         &x,
         &y);
 

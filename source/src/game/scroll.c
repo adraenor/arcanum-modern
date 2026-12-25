@@ -501,12 +501,9 @@ void scroll_stop(void)
     }
 }
 
-/**
- * Scrolls the game view by the specified offsets.
- *
- * 0x40E630
- */
-void scroll_by(int64_t dx, int64_t dy)
+/* Scrolls the picture together with the view. The caller chooses how the origin
+ * moves: with location_origin_scroll the map edge can refuse the step. */
+void scroll_view_by(int64_t dx, int64_t dy, void (*move)(int64_t dx, int64_t dy))
 {
     int64_t old_origin_x;
     int64_t old_origin_y;
@@ -519,7 +516,7 @@ void scroll_by(int64_t dx, int64_t dy)
 
     // Update the view origin and check for actual movement.
     location_origin_get(&old_origin_x, &old_origin_y);
-    location_origin_scroll(dx, dy);
+    move(dx, dy);
     location_origin_get(&new_origin_x, &new_origin_y);
 
     // Exit if no actual movement occurred (at map edges).
@@ -577,6 +574,16 @@ void scroll_by(int64_t dx, int64_t dy)
             scroll_origin = loc;
         }
     }
+}
+
+/**
+ * Scrolls the game view by the specified offsets.
+ *
+ * 0x40E630
+ */
+void scroll_by(int64_t dx, int64_t dy)
+{
+    scroll_view_by(dx, dy, location_origin_scroll);
 }
 
 /**

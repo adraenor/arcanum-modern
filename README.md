@@ -11,6 +11,8 @@ Magick Obscura**, based on
 
 [Discord](https://discord.gg/QNAjr6fHVf)
 
+**What’s next?** See the [Arcanum Renaissance roadmap](https://github.com/adraenor/arcanum-modern/blob/main/ROADMAP.md).
+
 ## Windows Quick start
 
 Download the [installer](https://github.com/adraenor/arcanum-modern/releases/latest/download/ArcanumModern-windows-x64-setup.exe), select your Arcanum folder, and launch the game from the "Arcanum Renaissance" desktop shortcut. Check the Installation guide for more details and operating systems. Windows SmartScreen may warn that Arcanum Renaissance is from an unknown publisher because its executables are not yet digitally signed

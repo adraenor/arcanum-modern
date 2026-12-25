@@ -106,7 +106,9 @@ typedef struct ArtTexture {
     SDL_Texture* texture;
     int width, height;
     Uint64 last_use;
+    Uint64 last_frame;
     bool replacement;
+    size_t png_deferred; /* HD bytes refused by the budget; retry when they fit. */
 } ArtTexture;
 
 typedef struct Button {
@@ -139,6 +141,7 @@ static size_t book_font_size;
 static ArtTexture arts[512];
 static int art_count;
 static size_t art_png_bytes;
+static Uint64 art_frame;
 static SDL_Texture *wood_texture, *paper_texture;
 static SDL_Texture* menu_background;
 static SDL_Texture* main_menu_texture;
@@ -774,6 +777,7 @@ static void refresh_inventory_media(void)
 {
     int keep = 0;
     for (int i = 0; i < art_count; i++) {
+        if (!arts[i].texture) continue;
         if (art_can_use_inventory_png(arts[i].id)) {
             SDL_DestroyTexture(arts[i].texture);
         } else {
@@ -784,9 +788,41 @@ static void refresh_inventory_media(void)
     art_png_bytes = 0;
 }
 
-/* PNG replacements keep the inventory ART palette and frame identity. */
-static SDL_Texture* art_inventory_png(tig_art_id_t id, int* width, int* height)
+/* Entries drawn in this frame or the previous one stay resident: replacing a
+ * visible icon would make it reload, and so on, every frame. */
+static bool art_png_releasable(const ArtTexture* art)
 {
+    return art->replacement && art->last_frame + 1 < art_frame;
+}
+
+static bool art_png_room(size_t bytes)
+{
+    size_t used = art_png_bytes;
+    for (int i = 0; i < art_count; i++) {
+        if (art_png_releasable(&arts[i])) used -= (size_t)arts[i].width * arts[i].height * 4;
+    }
+    return used + bytes <= 16 * 1024 * 1024;
+}
+
+/* Empty the least recent slots in place, so other entries never move. */
+static void art_png_release(size_t bytes)
+{
+    while (art_png_bytes + bytes > 16 * 1024 * 1024) {
+        ArtTexture* oldest = NULL;
+        for (int i = 0; i < art_count; i++) {
+            if (art_png_releasable(&arts[i]) && (!oldest || arts[i].last_use < oldest->last_use)) oldest = &arts[i];
+        }
+        if (!oldest) return;
+        art_png_bytes -= (size_t)oldest->width * oldest->height * 4;
+        SDL_DestroyTexture(oldest->texture);
+        *oldest = (ArtTexture){0};
+    }
+}
+
+/* PNG replacements keep the inventory ART palette and frame identity. */
+static SDL_Texture* art_inventory_png(tig_art_id_t id, int* width, int* height, size_t* deferred)
+{
+    *deferred = 0;
     if (!art_can_use_inventory_png(id) || !modern_media_enabled()) {
         return NULL;
     }
@@ -818,12 +854,14 @@ static SDL_Texture* art_inventory_png(tig_art_id_t id, int* width, int* height)
     if (size >= sizeof(png_signature) && size <= 1024 * 1024
         && SDL_memcmp(bytes, png_signature, sizeof(png_signature)) == 0
         && stbi_info_from_memory(bytes, (int)size, width, height, &channels)
-        && *width > 0 && *height > 0 && *width <= 256 && *height <= 256
-        && art_png_bytes + (size_t)*width * *height * 4 <= 16 * 1024 * 1024) {
-        pixels = stbi_load_from_memory(bytes, (int)size, width, height, &channels, 4);
+        && *width > 0 && *height > 0 && *width <= 256 && *height <= 256) {
+        size_t needed = (size_t)*width * *height * 4;
+        if (art_png_room(needed)) pixels = stbi_load_from_memory(bytes, (int)size, width, height, &channels, 4);
+        else *deferred = needed;
     }
     SDL_free(bytes);
     if (!pixels) return NULL;
+    art_png_release((size_t)*width * *height * 4);
 
     SDL_Texture* texture = NULL;
     SDL_Surface* surface = SDL_CreateSurfaceFrom(*width, *height, SDL_PIXELFORMAT_RGBA32, pixels, *width * 4);
@@ -841,19 +879,21 @@ static SDL_Texture* art_inventory_png(tig_art_id_t id, int* width, int* height)
 }
 
 /* A full inventory cache must not prevent a newly opened sheet from
- * loading its background and controls. Reuse the least recent slot. */
+ * loading its background and controls. Use a vacant slot, then a new one,
+ * then the least recent. */
 static ArtTexture* art_store(tig_art_id_t id,SDL_Texture* texture,int w,int h,bool replacement,Uint64 stamp)
 {
     if(!texture)return NULL;
-    ArtTexture* slot;
-    if(art_count<(int)SDL_arraysize(arts))slot=&arts[art_count++];
-    else {
+    ArtTexture* slot=NULL;
+    for(int i=0;i<art_count && !slot;i++)if(!arts[i].texture)slot=&arts[i];
+    if(!slot && art_count<(int)SDL_arraysize(arts))slot=&arts[art_count++];
+    if(!slot) {
         slot=&arts[0];
         for(int i=1;i<art_count;i++)if(arts[i].last_use<slot->last_use)slot=&arts[i];
         if(slot->replacement)art_png_bytes-=(size_t)slot->width*slot->height*4;
         SDL_DestroyTexture(slot->texture);
     }
-    *slot=(ArtTexture){id,texture,w,h,stamp,replacement};
+    *slot=(ArtTexture){id,texture,w,h,stamp,art_frame,replacement,0};
     return slot;
 }
 
@@ -861,14 +901,25 @@ static ArtTexture* art_get(tig_art_id_t id)
 {
     static Uint64 stamp;
     stamp++;
-    for(int i=0;i<art_count;i++)if(arts[i].id==id) {
-        arts[i].last_use=stamp;
-        return &arts[i];
+    int png_width, png_height;
+    size_t deferred;
+    for(int i=0;i<art_count;i++)if(arts[i].texture && arts[i].id==id) {
+        ArtTexture* art=&arts[i];
+        if(art->png_deferred && art->last_frame!=art_frame && art_png_room(art->png_deferred)) {
+            SDL_Texture* png=art_inventory_png(id,&png_width,&png_height,&deferred);
+            art->png_deferred=deferred;
+            if(png) {
+                SDL_DestroyTexture(art->texture);
+                *art=(ArtTexture){id,png,png_width,png_height,stamp,art_frame,true,0};
+            }
+        }
+        art->last_use=stamp;
+        art->last_frame=art_frame;
+        return art;
     }
     TigArtFrameData fd;
     if (tig_art_frame_data(id,&fd)!=TIG_OK || fd.width<=0 || fd.height<=0) return NULL;
-    int png_width, png_height;
-    SDL_Texture* png = art_inventory_png(id, &png_width, &png_height);
+    SDL_Texture* png = art_inventory_png(id, &png_width, &png_height, &deferred);
     if(png)return art_store(id,png,png_width,png_height,true,stamp);
 
     TigVideoBufferCreateInfo ci = {0};
@@ -891,7 +942,9 @@ static ArtTexture* art_get(tig_art_id_t id)
     }
     SDL_Texture* texture=rgba_texture(fd.width,fd.height,pixels);
     free(pixels);tig_video_buffer_unlock(vb);tig_video_buffer_destroy(vb);
-    return art_store(id,texture,fd.width,fd.height,false,stamp);
+    ArtTexture* art=art_store(id,texture,fd.width,fd.height,false,stamp);
+    if(art)art->png_deferred=deferred;
+    return art;
 }
 
 typedef enum {
@@ -1631,7 +1684,7 @@ static void draw_hud(void)
     draw_top_bar(controls_enabled);
     int64_t pc=combat_input_actor();
     if(!pc)pc=player_get_local_pc_obj();
-    draw_bottom_bar(pc,controls_enabled,false);
+    draw_bottom_bar(pc,controls_enabled,false,pc);
 }
 
 static bool visible(void)
@@ -3325,6 +3378,7 @@ static void render_overlay(SDL_Renderer* target)
     bool menu=native_menu();
     if(!menu && !native_panel() && (!visible() || (!hud && !journal))) return;
     renderer=target;
+    art_frame++;
     if(journal && !capturing && !captured && SDL_getenv("ARCANUM_UI_CAPTURE_DIR")) capture_reviews();
     update_geometry();
     int ww,wh;
@@ -4387,7 +4441,7 @@ void modern_ui_exit(void)
     ui_translation_loaded = false;
     tig_video_set_overlay(NULL);tig_video_set_cursor_overlay(NULL);tig_message_set_native_filter(NULL);
     for(int i=0;i<FONT_COUNT;i++) {SDL_DestroyTexture(fonts[i].texture);fonts[i].texture=NULL;}
-    for(int i=0;i<art_count;i++) SDL_DestroyTexture(arts[i].texture);
+    for(int i=0;i<art_count;i++) if(arts[i].texture)SDL_DestroyTexture(arts[i].texture);
     art_count=0;
     art_png_bytes=0;
     SDL_DestroyTexture(wood_texture);SDL_DestroyTexture(paper_texture);

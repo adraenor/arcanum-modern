@@ -3544,7 +3544,10 @@ void combat_turn_based_end(void)
 
     if (combat_turn_based_active) {
         combat_turn_based_active = false;
-        if (!in_combat_reset && combat_turn_based) modern_autosave_after_combat();
+        if (!in_combat_reset && combat_turn_based) {
+            combat_log_control(OBJ_HANDLE_NULL, combat_input_actor(), "return_to_exploration");
+            modern_autosave_after_combat();
+        }
 
         sub_423FE0(NULL);
 

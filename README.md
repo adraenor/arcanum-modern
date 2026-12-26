@@ -9,6 +9,23 @@ An unofficial interface and gameplay mod for **Arcanum: Of Steamworks and
 Magick Obscura**, based on
 [Arcanum Community Edition](https://github.com/alexbatalov/arcanum-ce).
 
+## Our goal
+
+**The best possible original Arcanum experience in 2027 — in your language, on your platform.**
+
+Renaissance is for players who want to experience Troika Games' Arcanum on modern hardware, not replace its original campaign with a collection of unrelated mods.
+
+Our guiding principles:
+
+- **Preserve the original.** Keep Troika's world, story, atmosphere and gameplay identity at the center. Fix bugs and consider restoring unfinished content only where supported by the original game or documented Troika material. Keep new, non-original additions optional and separate from the core experience.
+- **Modern presentation.** Improve widescreen support, resolution, HD artwork and visual quality while respecting the original art direction and building on the existing engine.
+- **Play in your language.** Aim for high-quality, complete localization; contributions from translators and native speakers are welcome.
+- **Modern quality of life.** Adopt useful RPG interface and control conventions without changing the original adventure; give players control over enhancements and aim to keep a classic experience available.
+- **Play on your platform.** Aim for Windows, Linux, Steam Deck, and macOS (Intel and Apple Silicon), with keyboard, mouse and controller support.
+- **Easy to get started.** Aim for a simple launcher-based installation for the player's own Steam or GOG copy, with clear options for installing, configuring and removing enhancements.
+
+These principles describe the project's direction; see the features, installation instructions and language-pack documentation below for current availability.
+
 [Discord](https://discord.gg/QNAjr6fHVf)
 
 ## Windows Quick start

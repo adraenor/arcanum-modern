@@ -29,6 +29,10 @@ static bool inventory_quick_release;
 static int inventory_quick_x,inventory_quick_y;
 static SDL_FRect inventory_quick_region;
 static int64_t inventory_quick_item;
+static SDL_FRect inventory_face;
+static bool inventory_can_switch_member(const ModernInventory* inv);
+static bool inventory_switch_member(bool next,bool temporary);
+static void inventory_member_tick(int panel);
 static void inventory_search_focus(bool on)
 {
     inventory_searching=on;if(on)SDL_StartTextInput(window);else SDL_StopTextInput(window);
@@ -248,6 +252,9 @@ static bool inventory_search_event(SDL_Event* event)
         inventory_search_focus(false);
         return binding_event(event);
     }
+    /* Tab leaves the field and still changes character. */
+    if(inventory_searching && event->type==SDL_EVENT_KEY_DOWN && event->key.scancode==SDL_SCANCODE_TAB)
+        inventory_search_focus(false);
     if(inventory_searching && event->type==SDL_EVENT_MOUSE_BUTTON_DOWN
         && hit(mouse_x,mouse_y)!=2400)inventory_search_focus(false);
     if(inventory_searching){
@@ -568,6 +575,12 @@ static SDL_FRect inventory_identity(const ModernInventory* inv,SDL_FRect r,bool 
         if(!intgame_examine_portrait(inv->pc,obj,&number))draw_art(number,face,true);
         else if(single)draw_portrait(number,face);
     }
+    inventory_face=(SDL_FRect){0};
+    if(single && inventory_can_switch_member(inv)) {
+        inventory_face=face;
+        if(inside(face,mouse_x,mouse_y))outline(face,GOLD);
+        if(button_count<MAX_BUTTONS)buttons[button_count++]=(Button){face,2410,true};
+    }
     /* Leave the brass scrollwork clear of the speed and gold counters. */
     float tx=face.x+pw+9,tw=r.x+r.w-fmaxf(30,r.w*.08f)-tx;
     if(inv->merchant)inventory_counter(obj,0,(SDL_FRect){tx+tw-112,r.y+8,112,37});
@@ -827,6 +840,8 @@ static void draw_inventory(void)
     }
     if(mainmenu_ui_is_active())menu_button((SDL_FRect){left,y+footer,220,48},737,menu_text(7002),true);
     menu_button((SDL_FRect){x+w-275,y+footer,240,48},730,menu_text(260),true);
+    if(inventory_face.w>0 && inside(inventory_face,mouse_x,mouse_y))
+        hud_control_hint(tr("Personnage suivant (Tab)","Next character (Tab)"),inventory_face,inventory_face.x+inventory_face.w/2,360);
     if(inv.merchant && inside(sale_button,mouse_x,mouse_y))
         hud_control_hint(tr("« ! » signifie que le marchand manque d’or.","“!” means the merchant is short on gold."),sale_button,sale_button.x+sale_button.w/2,510);
     /* NPC service quotes share the engine feedback used by barter. */
@@ -1675,6 +1690,10 @@ static bool panels_action(int action)
         inventory_detail_object=0;memset(&inventory_details,0,sizeof(inventory_details));
         return true;
     }
+    if(p==2 && (action==2410 || action==2411)){
+        inventory_switch_member(action==2410,true);
+        return true;
+    }
     if(p==2 && action==2409){
         inventory_search_focus(false);
         modern_inventory_toggle_sales();
@@ -1746,6 +1765,7 @@ static bool panels_action(int action)
 static void panels_tick(void)
 {
     int p=native_panel();
+    inventory_member_tick(p);
     if(portrait_editor.active && portrait_editor.in_game && !portrait_editor_target_valid())portrait_editor_close();
     if(p!=panel_previous) {
         panel_lens=(SDL_FRect){0};panel_lens_pressed=false;
@@ -1941,6 +1961,8 @@ static bool panels_event(SDL_Event* event)
             if(p==9 && modern_written_is_book() && (event->key.scancode==SDL_SCANCODE_LEFT || event->key.scancode==SDL_SCANCODE_RIGHT))pending_action=event->key.scancode==SDL_SCANCODE_LEFT?991:992;
             if(p==2 && key_is(KB_INVENTORY,event->key.scancode,event->key.mod) && !mainmenu_ui_is_active()
                 && intgame_mode_get()!=INTGAME_MODE_QUANTITY)pending_action=730;
+            else if(p==2 && event->key.scancode==SDL_SCANCODE_TAB && !(event->key.mod&(SDL_KMOD_CTRL|SDL_KMOD_ALT|SDL_KMOD_GUI)))
+                pending_action=event->key.mod&SDL_KMOD_SHIFT?2411:2410;
             if(p==5 && (key_is(KB_SPELLS,event->key.scancode,event->key.mod) || key_is(KB_SKILLS,event->key.scancode,event->key.mod))) {
                 int next=key_is(KB_SPELLS,event->key.scancode,event->key.mod)?1:2;
                 selector=selector==next?0:next;

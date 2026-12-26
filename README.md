@@ -223,6 +223,7 @@ Choose an AZERTY or QWERTY preset or customize controls in **Options → Key bin
 | Use a quick slot | 1–0 |
 | Assign a quick slot | Hover over an item, spell or skill and press 1–0, or drag it to the bar |
 | Second quick-slot bar | Hold Shift while using or assigning a slot |
+| Next / previous character in the inventory | Tab / Shift + Tab, or click the portrait |
 | Sort inventory / transfer a stack | Middle-click / Shift-click |
 | Interact with scenery / attack it | Left-click / Alt + left-click |
 | Close panel | Escape or Space |
@@ -233,6 +234,9 @@ shortcuts reactivate when you restock. **Transfer all** moves bag contents to
 or from a companion or container, leaving equipped and immovable items in place.
 When trading, select **Sellable** to see which items the merchant accepts.
 Items marked **!** cost more gold than the merchant has.
+Outside combat, press Tab or click the portrait to go through your party's
+inventories. The search and filter stay in place. Put down any item you are
+holding first. Closing the panel returns control to the character you had selected.
 
 **Companions.** Click a portrait to control a companion during exploration
 and real-time combat. A grouped companion leads the party, including your

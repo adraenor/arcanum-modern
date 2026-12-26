@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Exercise persisted bindings and character-separated notes using production C."""
 from pathlib import Path
-import os, subprocess, tempfile
+import os, shlex, subprocess, tempfile
 root=Path(__file__).resolve().parents[1]/'source/src/ui'
 keys=(root/'modern_keys.inc').read_text()
 notes=(root/'modern_notebook.inc').read_text()
@@ -183,5 +183,5 @@ int main(void){
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-preferences-') as d:
     p=Path(d);(p/'test.c').write_text(code)
-    subprocess.run([os.environ.get('CC','cc'),'-std=c17','-Wall','-Wextra','-Wno-unused-variable',str(p/'test.c'),'-o',str(p/'test')],check=True)
+    subprocess.run([*shlex.split(os.environ.get('CC','cc')),'-std=c17','-Wall','-Wextra','-Wno-unused-variable',str(p/'test.c'),'-o',str(p/'test')],check=True)
     subprocess.run([str(p/'test')],cwd=p,check=True)

@@ -2,6 +2,7 @@
 """Exercise keyboard and L3 party cycling with a synthetic hero and companions."""
 from pathlib import Path
 import os
+import shlex
 import subprocess
 import tempfile
 
@@ -138,6 +139,6 @@ int main(void)
 with tempfile.TemporaryDirectory(prefix='arcanum-party-cycle-') as directory:
     path = Path(directory)
     (path / 'test.c').write_text(code, encoding='utf-8')
-    subprocess.run([os.environ.get('CC', 'cc'), '-std=c17', '-Wall', '-Wextra', '-Werror',
+    subprocess.run([*shlex.split(os.environ.get('CC', 'cc')), '-std=c17', '-Wall', '-Wextra', '-Werror',
                     str(path / 'test.c'), '-o', str(path / 'test')], check=True)
     subprocess.run([str(path / 'test')], check=True)

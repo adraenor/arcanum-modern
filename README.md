@@ -13,6 +13,8 @@ Magick Obscura**, based on
 
 **The best possible original Arcanum experience in 2027 — in your language, on your platform.**
 
+We love the original game. We want to play Arcanum the way we remember it from our childhood — on the devices we use today.
+
 Renaissance is for players who want to experience Troika Games' Arcanum on modern hardware, not replace its original campaign with a collection of unrelated mods.
 
 Our guiding principles:

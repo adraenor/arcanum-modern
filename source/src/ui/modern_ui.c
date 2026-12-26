@@ -224,7 +224,7 @@ static void hotbar_event(const SDL_Event* event)
 }
 
 static bool skip_map_generation;
-static bool prepare_maps(const char* executable, bool manual);
+static void prepare_maps_manual(const ModernMap* target);
 static void save_settings(void);
 static void load_settings(void);
 static bool settings_loaded;
@@ -3065,11 +3065,7 @@ void modern_ui_menu_tick(void)
     case 409: if(!modern_graphics.deadline && modern_options_select(2))options_tab=2;break;
     case 446:
         if(type==MM_WINDOW_OPTIONS && !modern_graphics.deadline) {
-            char* executable=modern_maps_executable(NULL);
-            bool proceed=prepare_maps(executable,true);
-            SDL_free(executable);
-            pressed_action=-1;click_captured=false;button_count=0;
-            if(!proceed){SDL_Event quit={0};quit.type=SDL_EVENT_QUIT;SDL_PushEvent(&quit);}
+            prepare_maps_manual(NULL);
         }
         break;
     case 410: modern_graphics_mode(-1); break;

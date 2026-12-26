@@ -14,6 +14,11 @@ D-pad or arrow keys to select a choice and Confirm or Enter to accept it.
 During generation, choose **Play now** or press Escape to stop. You can resume
 from **Options → Graphics → HD maps**. Completed tiles are reused.
 
+To prepare just the location you are viewing, open its local map and choose
+**Convert to HD** next to **Back**. Choose **Cancel** or press Escape to stop.
+Select **Convert to HD** again to resume. When the button reads **HD map ready**,
+the map is already displayed in HD. This leaves your startup preference unchanged.
+
 The cache is stored in `modern-ui/local-maps/` inside the game folder, with a
 subfolder for each module, such as `Arcanum`. Allow approximately **8 GB** for
 Arcanum and Vormantown, plus temporary working space. Actual size depends on the
@@ -22,6 +27,12 @@ release packages.
 
 Deleting the cache restores the original maps. If preparation fails, check
 the error code on screen and `modern-ui/.map-work/generation.log`.
+
+## Planning a route
+
+Left-click to add a destination. Right-click anywhere on the local map to undo
+the last destination and its automatic waypoints. Repeat to undo earlier
+destinations, or choose **Cancel** to clear the whole route.
 
 ## Map content and display
 

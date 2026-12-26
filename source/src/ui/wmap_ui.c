@@ -197,7 +197,7 @@ typedef struct WmapInfo {
 } WmapInfo;
 
 typedef struct WmapRouteWaypoint {
-    /* 0000 */ int field_0;
+    /* 0000 */ int automatic; // Intermediate point added by the local route planner.
     /* 0004 */ int field_4;
     /* 0008 */ WmapCoords coords;
     /* 0010 */ int64_t loc;
@@ -3849,7 +3849,7 @@ bool sub_5643E0(WmapCoords* coords)
 
     wp->steps = steps;
     wp->start = start;
-    wp->field_0 = 0;
+    wp->automatic = 0;
     wp->coords = *coords;
     wp->loc = to;
     wp->field_4 = -1;
@@ -5264,27 +5264,40 @@ const char* modern_map_local_note(int x,int y,int radius)
     return text;
 }
 
+static void modern_town_route_truncate(int length)
+{
+    wmap_ui_routes[WMAP_ROUTE_TYPE_TOWN].length=length;
+    dword_5C9AD8=-1;
+    if(!length)dword_65E968=0;
+    sub_5649C0();
+    wmap_ui_mode_info[wmap_ui_mode].refresh();
+}
+
 void modern_map_local_mouse(int x,int y,int event,int radius)
 {
     if(!wmap_ui_created || wmap_ui_mode!=WMAP_UI_MODE_TOWN
         || wmap_ui_state!=WMAP_UI_STATE_NORMAL)return;
     WmapInfo* info=&wmap_ui_mode_info[wmap_ui_mode];
     if(x<0 || y<0 || x>=info->map_width || y>=info->map_height)return;
-    WmapCoords coords={x,y};
     WmapRoute* route=&wmap_ui_routes[WMAP_ROUTE_TYPE_TOWN];
-    int selected=-1;
+    if(event==TIG_MESSAGE_MOUSE_RIGHT_BUTTON_UP && route->length>0) {
+        /* Undo one placement, including the detours needed to reach it. */
+        int last=route->length-1;
+        while(last>0 && route->waypoints[last-1].automatic)last--;
+        modern_town_route_truncate(last);
+        return;
+    }
+    if(event!=TIG_MESSAGE_MOUSE_LEFT_BUTTON_UP)return;
     for(int i=route->length-1;i>=0;i--) {
         int64_t dx=(int64_t)x-route->waypoints[i].coords.x,dy=(int64_t)y-route->waypoints[i].coords.y;
-        if(dx*dx+dy*dy<=(int64_t)radius*radius){selected=i;break;}
+        if(dx*dx+dy*dy<=(int64_t)radius*radius) {
+            dword_5C9AD8=i;
+            sub_5649D0(route->waypoints[i].field_4);
+            return;
+        }
     }
-    if(event==TIG_MESSAGE_MOUSE_LEFT_BUTTON_UP) {
-        if(selected>=0) {
-            dword_5C9AD8=selected;
-            sub_5649D0(route->waypoints[selected].field_4);
-        } else sub_5643E0(&coords);
-    } else if(event==TIG_MESSAGE_MOUSE_RIGHT_BUTTON_UP && selected>=0) {
-        sub_564840(selected);dword_5C9AD8=-1;
-    }
+    WmapCoords coords={x,y};
+    sub_5643E0(&coords);
 }
 
 void modern_map_route_clear(void)
@@ -5292,9 +5305,7 @@ void modern_map_route_clear(void)
     if(!wmap_ui_created || wmap_ui_mode!=WMAP_UI_MODE_TOWN)return;
     if(wmap_ui_state==WMAP_UI_STATE_MOVING)wmap_ui_state_set(WMAP_UI_STATE_NORMAL);
     if(wmap_ui_state!=WMAP_UI_STATE_NORMAL)return;
-    wmap_ui_routes[WMAP_ROUTE_TYPE_TOWN].length=0;
-    dword_5C9AD8=-1;dword_65E968=0;
-    sub_5649C0();wmap_ui_mode_info[wmap_ui_mode].refresh();
+    modern_town_route_truncate(0);
 }
 
 void* modern_map_local_tile(int index)
@@ -5385,6 +5396,9 @@ void modern_map_travel_mouse(int x, int y, int event)
     ModernTravelMap map;
     if (!modern_map_travel_state(&map) || x < 0 || y < 0 || x >= map.width || y >= map.height) return;
     WmapInfo* info = &wmap_ui_mode_info[WMAP_UI_MODE_WORLD];
+    /* Let the native handler undo the last stop even when an older one is selected. */
+    if (event == TIG_MESSAGE_MOUSE_RIGHT_BUTTON_UP && wmap_ui_state == WMAP_UI_STATE_NORMAL)
+        dword_5C9AD8 = -1;
     if (event == TIG_MESSAGE_MOUSE_LEFT_BUTTON_DOWN && !wmap_ui_selecting
         && wmap_ui_state == WMAP_UI_STATE_NORMAL && dword_66D880) {
         WmapCoords target = { x, y };

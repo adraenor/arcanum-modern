@@ -1357,11 +1357,14 @@ static void draw_map(void)
         button((SDL_FRect){x+w-136,y+78,48,48},749,"-",-1,false,map_camera_active && map_camera.scale>map_camera.min_scale+0.001f);
         button((SDL_FRect){x+w-78,y+78,48,48},750,"+",-1,false,map_camera_active && map_camera.scale<map_camera.max_scale-0.001f);
     }
+    float footer_scale=local?fminf(1,(w-105)/(230+280+220+320)):1;
+    SDL_FRect navigation={x+w-30-320*footer_scale,y+741,320*footer_scale,50};
+    menu_button((SDL_FRect){x+30,y+741,230*footer_scale,50},740,menu_text(4003),true);
     if(local) {
-        menu_button((SDL_FRect){x+w-585,y+741,220,50},748,menu_text(54),map_local.count>0);
+        if(map.townmap>0)menu_button((SDL_FRect){x+45+230*footer_scale,y+741,280*footer_scale,50},751,
+            hd?tr("Carte HD prête","HD map ready"):tr("Convertir en HD","Convert to HD"),!hd && !map.moving);
+        menu_button((SDL_FRect){navigation.x-15-220*footer_scale,y+741,220*footer_scale,50},748,menu_text(54),map_local.count>0);
     }
-    menu_button((SDL_FRect){x+30,y+741,230,50},740,menu_text(4003),true);
-    SDL_FRect navigation={x+w-350,y+741,320,50};
     text_in_button(navigation,743,tr(game_text(modern_map_text(512)),"Follow the plotted route"),false,map.mode!=1);
     if(memo_placing)button_label(0,tr("Cliquez sur la carte pour placer la note.","Click the map to place your note."),(SDL_FRect){x+35,y+673,w-70,30},false,GOLD);
     else if(*message_text && SDL_GetTicks()-message_time<12000)button_label(0,message_text,(SDL_FRect){x+35,y+673,w-70,30},false,GOLD);
@@ -1756,6 +1759,12 @@ static bool panels_action(int action)
         else modern_inventory_action(action-730);
         return true;
     }
+    if(p==3 && action==751) {
+        ModernMap map;
+        if(memo_edit<0 && modern_map_state(&map) && map.townmap>0 && !map.moving
+            && modern_map_local_state(&map_local) && !map_cache_prepare(&map))prepare_maps_manual(&map);
+        return true;
+    }
     if(p==3 && action==748){modern_map_route_clear();map_texture_time=0;return true;}
     if(p==3 && (action==749 || action==750)){map_zoom(action==749?0.8f:1.25f,map_destination.x+map_destination.w/2,map_destination.y+map_destination.h/2);return true;}
     if(action>=740 && action<=747 && p==3){
@@ -1906,7 +1915,7 @@ static bool panels_event(SDL_Event* event)
     if(p==3 && memo_event(event))return true;
     if(p==3 && memo_edit<0 && (event->type==SDL_EVENT_MOUSE_BUTTON_DOWN || event->type==SDL_EVENT_MOUSE_BUTTON_UP)) {
         int action=hit(mouse_x,mouse_y);
-        if(action>=2200 && action<2264){
+        if(action>=2200 && action<2264 && event->button.button==SDL_BUTTON_LEFT){
             if(event->type==SDL_EVENT_MOUSE_BUTTON_DOWN)pressed_action=action;
             else if(pressed_action==action){pending_action=action;pressed_action=-1;}
             return true;

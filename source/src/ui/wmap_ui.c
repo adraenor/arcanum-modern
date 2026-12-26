@@ -1,6 +1,7 @@
 #include "game/modern_house.h"
 #include "game/modern_progression.h"
 #include "ui/wmap_ui.h"
+#include "game/modern_diagnostic_log.h"
 
 #include "ui/modern_ui.h"
 
@@ -318,6 +319,8 @@ static void sub_565230(void);
 static void sub_5656B0(int x, int y, WmapCoords* coords);
 static void wmap_world_refresh_rect(TigRect* rect);
 static int wmap_visible_tile_end(int offset, int size, int tile_size, int count);
+static void wmap_world_tiles_log(const TigRect* view, int offset_x, int offset_y, int tile_width, int tile_height,
+    int columns, int rows, const WmapInfo* info);
 static bool sub_565CF0(WmapNote* note);
 static void sub_565D00(WmapNote* note, TigRect* a2, TigRect* a3);
 static void wmap_note_vbid_lock(WmapNote* note);
@@ -4485,6 +4488,8 @@ void wmap_world_refresh_rect(TigRect* rect)
     // edge (Modern's larger map views show it while the map scrolls).
     max_x = wmap_visible_tile_end(offset_x, tmp_rect.width, v2->rect.width, wmap_info->num_hor_tiles);
     max_y = wmap_visible_tile_end(offset_y, tmp_rect.height, v2->rect.height, wmap_info->num_vert_tiles);
+    wmap_world_tiles_log(&tmp_rect, offset_x, offset_y, v2->rect.width, v2->rect.height,
+        max_x - min_x, max_y - min_y, wmap_info);
 
     for (y = min_y; y < max_y; y++) {
         for (x = min_x; x < max_x; x++) {
@@ -5539,6 +5544,50 @@ int modern_map_travel_markers(ModernMapMarker* markers, int capacity)
 
 // Returns one past the last tile index that intersects the span
 // [offset, offset + size) of a row or column of `count` tiles.
+/* ArcanumModern/world-map.log, shared with the modern travel labels. Counts,
+ * sizes and zoom only; at most 20 records per second, rotating at 1 MiB. */
+void modern_world_map_log(const char* line)
+{
+    static Uint64 window;
+    static int entries;
+    Uint64 now = SDL_GetTicks();
+    if (now - window >= 1000) {
+        window = now;
+        entries = 0;
+    }
+    if (entries++ >= 20) {
+        return;
+    }
+    char record[256];
+    snprintf(record, sizeof(record), "ticks_ms=%llu %s", (unsigned long long)now, line);
+    modern_diagnostic_log_append("ArcanumModern/world-map.log", "ArcanumModern/world-map.previous.log", record);
+}
+
+/* Record the drawn tile range when the view size, the range or its coverage
+ * changes: covered=0 means the range stops short of the view's right or bottom
+ * edge inside the map, which used to show as a black band. */
+static void wmap_world_tiles_log(const TigRect* view, int offset_x, int offset_y, int tile_width, int tile_height,
+    int columns, int rows, const WmapInfo* info)
+{
+    static int last[5] = { -1, -1, -1, -1, -1 };
+    static Uint64 last_ms;
+    if (tile_width <= 0 || tile_height <= 0) return;
+    int first_x = offset_x > 0 ? offset_x / tile_width : 0;
+    int first_y = offset_y > 0 ? offset_y / tile_height : 0;
+    bool right = (first_x + columns) * tile_width - offset_x >= view->width || first_x + columns >= info->num_hor_tiles;
+    bool bottom = (first_y + rows) * tile_height - offset_y >= view->height || first_y + rows >= info->num_vert_tiles;
+    int now[5] = { view->width, view->height, columns, rows, right && bottom };
+    if (!memcmp(now, last, sizeof(now))) return;
+    Uint64 ms = SDL_GetTicks();
+    if (last[0] >= 0 && now[4] && ms - last_ms < 1000) return;
+    memcpy(last, now, sizeof(now));
+    last_ms = ms;
+    char line[160];
+    snprintf(line, sizeof(line), "event=tiles view=%dx%d tile=%dx%d columns=%d rows=%d covered=%d",
+        view->width, view->height, tile_width, tile_height, columns, rows, now[4]);
+    modern_world_map_log(line);
+}
+
 static int wmap_visible_tile_end(int offset, int size, int tile_size, int count)
 {
     int end;

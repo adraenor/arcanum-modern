@@ -82,3 +82,15 @@ at most once per second. Occasional records during zoom are expected.
 Both logs contain no names or positions and rotate at 1 MiB to a `.previous.log`
 segment. `tests/test_light_sector_lists.py` and `tests/test_art_stretch_bounds.py`
 check the records, rate limits and rotation.
+
+## World map diagnostics
+
+`ArcanumModern/world-map.log` records `tiles` when the world map view size or
+its drawn tile range changes, with `covered=0` if the range stops short of the
+view's edge inside the map (seen as a black band while scrolling). `labels`
+summarizes travel-label placement at the current zoom: visible, placed, moved to
+another row, put on the marker's other side, and hidden for lack of space. Both
+are recorded on change at most once per second, the log holds at most 20
+records per second, contains no names or positions, and rotates at 1 MiB.
+`tests/test_world_map_tile_columns.py` and `tests/test_world_map_label_offsets.py`
+check the records and limits.

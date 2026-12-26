@@ -237,6 +237,11 @@ jobs:
       - name: Check that town map notes and crosses cover the whole camera view
         if: ${{ !cancelled() }}
         run: python3 tests/test_town_map_markers.py
+      - name: Check that town maps without HD tiles load within a frame budget and stay capped
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tests/test_local_map_tile_budget.py
+          python3 tests/test_map_fog.py
       - name: Check startup dialog layout and keyboard choices
         if: ${{ !cancelled() }}
         run: python3 tests/test_startup_dialogs.py

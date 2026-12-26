@@ -2797,7 +2797,7 @@ typedef struct FollowEase {
     bool far;         /* The goal moved away at once: no limit until the ease is within it. */
     bool refused;     /* The map refused the actor in the last frame. */
     bool slow;        /* The last frame was very long too: no menu, keep up. */
-    int width, height; /* The viewport of the last frame. */
+    int64_t zoom_x, zoom_y; /* Exact centre-relative resize compensation since the last frame. */
 } FollowEase;
 
 static FollowEase follow_ease;
@@ -2837,21 +2837,22 @@ static void follow_camera_ease(FollowEase* ease, Uint64 now, double smoothing, d
     }
 }
 
-/* How far the view was moved since the last frame, other than by the ease. Returns
- * false if that was not a zoom, which moves the center by at most half of the
- * change in size: something else placed the view. */
+/* Record only the movement made by the resize itself, not other camera moves. */
+static void follow_zoom_shift(int64_t x, int64_t y)
+{
+    if (follow_ease.time) {
+        follow_ease.zoom_x += x;
+        follow_ease.zoom_y += y;
+    }
+}
+
 static bool follow_view_shift(const FollowEase* ease, int64_t* shift_x, int64_t* shift_y)
 {
-    int width=hrp_iso_window_width_get(),height=hrp_iso_window_height_get();
-    int64_t x,y,slack_x=0,slack_y=0;
-    location_origin_get(&x,&y);
-    *shift_x=x-width/2-llround(ease->x);
-    *shift_y=y-height/2-llround(ease->y);
-    if (width!=ease->width || height!=ease->height) {
-        slack_x=abs(width-ease->width)/2+2;
-        slack_y=abs(height-ease->height)/2+2;
-    }
-    return llabs(*shift_x)<=slack_x && llabs(*shift_y)<=slack_y;
+    int64_t x, y;
+    location_origin_get(&x, &y);
+    *shift_x = x - hrp_iso_window_width_get() / 2 - llround(ease->x);
+    *shift_y = y - hrp_iso_window_height_get() / 2 - llround(ease->y);
+    return *shift_x == ease->zoom_x && *shift_y == ease->zoom_y;
 }
 
 /* Another camera takes over. It must not start at a place that the map refuses,
@@ -2999,7 +3000,7 @@ void modern_follow_camera_tick(void)
     } else {
         ease->slow=false;
     }
-    ease->width=hrp_iso_window_width_get();ease->height=hrp_iso_window_height_get();
+    ease->zoom_x = ease->zoom_y = 0;
     follow_camera_target(&motion,now,raw_x,raw_y,&target_x,&target_y);
     int64_t want_x=llround(target_x)-view_x;
     int64_t want_y=llround(target_y)-view_y;
@@ -3080,6 +3081,19 @@ void modern_follow_camera_tick(void)
     follow_last_drawn_rect = post_rect;
 }
 
+/* Measure the resize separately from any other camera movement in this frame. */
+static bool follow_world_resize(int width, int height, float ax, float ay)
+{
+    int old_width = hrp_iso_window_width_get(), old_height = hrp_iso_window_height_get();
+    int64_t before_x, before_y, after_x, after_y;
+    location_origin_get(&before_x, &before_y);
+    bool resized = modern_world_resize(width, height, ax, ay);
+    location_origin_get(&after_x, &after_y);
+    if (resized) follow_zoom_shift(after_x - before_x - (hrp_iso_window_width_get() / 2 - old_width / 2),
+        after_y - before_y - (hrp_iso_window_height_get() / 2 - old_height / 2));
+    return resized;
+}
+
 static void world_zoom_log(int width,int height,bool resized)
 {
     /* A held trigger can resize every frame. Sample at most twice a second
@@ -3123,7 +3137,7 @@ static void world_zoom_sync(void)
     int width=(int)lroundf(zoom_base_width/zoom),height=(int)lroundf(zoom_base_height/zoom);
     if(width==hrp_iso_window_width_get() && height==hrp_iso_window_height_get()) {zoom_pending=false;return;}
     float ax=active && zoom_pending?zoom_anchor_x:.5f,ay=active && zoom_pending?zoom_anchor_y:.5f;
-    bool resized=modern_world_resize(width,height,ax,ay);
+    bool resized=follow_world_resize(width,height,ax,ay);
     world_zoom_log(width,height,resized);
     if(!resized) {
         world_zoom=(float)zoom_base_width/hrp_iso_window_width_get();

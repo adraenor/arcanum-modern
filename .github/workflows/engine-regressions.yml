@@ -87,6 +87,7 @@ jobs:
           python3 tests/test_backstab.py
           python3 tests/test_dodge.py
           python3 tests/test_gamepad_target.py
+          python3 tests/test_portrait_target.py
           python3 tests/test_combat_exit.py
           python3 tests/test_companion_movement.py
           python3 tests/test_combat_diagnostics.py

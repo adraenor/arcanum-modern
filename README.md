@@ -243,7 +243,9 @@ also right-click the ground. Right-click a familiar’s portrait to give orders
 or dismiss it permanently.
 
 **Combat** starts in turn-based mode. Use the initiative bar to switch between
-allies with consecutive turns and action points left. **End turn** affects only the
+allies with consecutive turns and action points left. In a crowd, click an
+enemy’s portrait there to mark them with a red ring, then click it again to attack
+them or use the selected spell, skill or item. **End turn** affects only the
 selected character. Choose **Auto allies** or **Manual allies** beside the combat
 log. In real time, the other companions act on their own. Press **Space** to
 switch modes. Returning to turn-based combat resumes the round with the same

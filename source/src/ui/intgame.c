@@ -4911,6 +4911,8 @@ void sub_551910(TigMessage* msg)
         if (!map_is_clearing_objects()) {
             if (target_pick_at_screen_xy_ex(msg->data.mouse.x, msg->data.mouse.y, &td, qword_5C7280, intgame_fullscreen)) {
                 if (!td.is_loc) {
+                    int64_t chosen = modern_portrait_target();
+                    if (chosen != OBJ_HANDLE_NULL) td.obj = chosen;
                     sub_57CCF0(combat_input_actor(), td.obj);
                     object_hover_obj_set(td.obj);
                 }
@@ -6331,6 +6333,8 @@ void sub_553A70(TigMessage* msg)
     }
 
     if (target_pick_at_screen_xy_ex(msg->data.mouse.x, msg->data.mouse.y, &td, qword_5C7280, intgame_fullscreen)) {
+        int64_t chosen = modern_portrait_target();
+        if (chosen != OBJ_HANDLE_NULL) td.obj = chosen;
         if (obj != td.obj) {
             sub_57CCF0(player_get_local_pc_obj(), td.obj);
             object_hover_obj_set(td.obj);

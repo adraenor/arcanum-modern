@@ -29,6 +29,7 @@
 #include "../../third_party/stb/stb_truetype.h"
 #include "modern_portrait_image.inc"
 
+#include "game/ai.h"
 #include "game/anim.h"
 #include "game/background.h"
 #include "game/critter.h"
@@ -204,6 +205,14 @@ static bool pad_options_action(int action);
 static bool pad_world_ready(void);
 static bool pad_target_locked(void);
 static bool pad_combat_preview(ModernCombatPreview* preview);
+static void pad_draw_silhouette(int64_t obj,TigRect rect,float sx,float sy,SDL_Color tint);
+static int64_t portrait_target;
+static void portrait_target_clear(void);
+static void portrait_target_sync(void);
+static bool portrait_target_selected(void);
+static bool portrait_target_preview(ModernCombatPreview* preview);
+static bool portrait_target_click(int64_t obj);
+static void draw_portrait_target(void);
 /* The selected page is transient; deferred actions carry an absolute slot. */
 static SDL_Keymod hotbar_mods;
 static int hotbar_offset(void) { return (hotbar_mods & SDL_KMOD_SHIFT) ? 10 : 0; }
@@ -3091,6 +3100,7 @@ void modern_ui_menu_tick(void)
 #include "modern_panels.inc"
 #include "modern_floating_health.inc"
 #include "modern_combat.inc"
+#include "modern_portrait_target.inc"
 #include "modern_party.inc"
 #include "modern_gamepad_ui.inc"
 #include "modern_confirmation.inc"
@@ -3661,6 +3671,7 @@ static bool handle_ui_event(SDL_Event* event)
     if(event->type==SDL_EVENT_MOUSE_BUTTON_DOWN || event->type==SDL_EVENT_MOUSE_BUTTON_UP) {
         mouse_x=event->button.x*canvas_w/ww;mouse_y=event->button.y*canvas_h/wh;
         bool over=menu || journal || (hud && hud_region(mouse_x,mouse_y));
+        if(event->button.down && !over && event->button.button==SDL_BUTTON_LEFT)portrait_target_clear();
         if(event->button.down && over) {
             tactical_pressed_actor=combat_input_actor();
             click_captured=true;pressed_action=event->button.button==SDL_BUTTON_LEFT?hit(mouse_x,mouse_y):-1;

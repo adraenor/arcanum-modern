@@ -25,6 +25,8 @@ static int64_t modern_hover_object,picked=2;
 static int mode,formats,lookups,health=90,kind=1;
 static bool clearing,world=true,valid=true;
 static Uint64 ticks;
+static int64_t chosen;
+static int64_t modern_portrait_target(void){return chosen;}
 static Uint64 SDL_GetTicks(void){return ticks;}
 static bool map_is_clearing_objects(void){return clearing;}
 static int intgame_mode_get(void){return mode;}
@@ -40,7 +42,7 @@ static bool obj_type_is_critter(int type){return type==1;}
 static void object_examine(int64_t o,int64_t viewer,char* name){assert(viewer==1);snprintf(name,MAX_STRING,"Character %lld",(long long)o);}
 #define object_examine_display(obj,viewer,out,size) object_examine(obj,viewer,out)
 static void intgame_examine_critter(int64_t viewer,int64_t o,char* name){
-    assert(viewer==1&&o==picked&&modern_details_capture&&!modern_details_passthrough);formats++;
+    assert(viewer==1&&o==(chosen?chosen:picked)&&modern_details_capture&&!modern_details_passthrough);formats++;
     ModernDetails* d=modern_details_capture;d->portrait=7;d->count=1;
     snprintf(d->lines[0],2000,"%s health %d",name,health);
 }
@@ -55,6 +57,9 @@ int main(void){
     health=70;ticks=100;d=modern_combat_hover_details(1);assert(strstr(d->lines[0],"70")&&formats==2);
     picked=3;d=modern_combat_hover_details(1);assert(!strcmp(d->title,"Character 3")&&formats==3);
     picked=1;assert(modern_combat_hover_details(1)); /* Self is inspectable too. */
+    /* A target chosen in the initiative bar wins over whoever is under the pointer, even over the HUD. */
+    chosen=5;world=false;d=modern_combat_hover_details(1);assert(d&&!strcmp(d->title,"Character 5"));
+    chosen=0;world=true;d=modern_combat_hover_details(1);assert(d&&!strcmp(d->title,"Character 1"));
     picked=0;assert(!modern_combat_hover_details(1));
     picked=2;assert(modern_combat_hover_details(1));
     valid=false;assert(!modern_combat_hover_details(1));valid=true;

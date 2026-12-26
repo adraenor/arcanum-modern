@@ -6,12 +6,13 @@ static const ModernDetails* modern_combat_hover_details(int64_t viewer)
     static int64_t previous_object,previous_viewer;
     static Uint64 refreshed;
     TigMouseState mouse;
-    TargetDescriptor target;
+    /* An opponent chosen in the initiative bar stays described until it is dropped. */
+    TargetDescriptor target={.obj=modern_portrait_target(),.is_loc=false};
     if(modern_details_capture || map_is_clearing_objects()
         || intgame_mode_get()==INTGAME_MODE_DIALOG
-        || tig_mouse_get_state(&mouse)!=TIG_OK || !sub_5518C0(mouse.x,mouse.y)
-        || !target_pick_at_screen_xy_ex(mouse.x,mouse.y,&target,
-            TGT_OBJECT | TGT_OBJ_NO_T_WALL,intgame_fullscreen)
+        || (!target.obj && (tig_mouse_get_state(&mouse)!=TIG_OK || !sub_5518C0(mouse.x,mouse.y)
+            || !target_pick_at_screen_xy_ex(mouse.x,mouse.y,&target,
+                TGT_OBJECT | TGT_OBJ_NO_T_WALL,intgame_fullscreen)))
         || target.is_loc || !target.obj || !obj_handle_is_valid(target.obj)) {
         previous_object=OBJ_HANDLE_NULL;
         return NULL;

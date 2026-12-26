@@ -48,6 +48,7 @@ typedef uint64_t Uint64;
 #define SDL_NS_PER_SECOND 1000000000LL
 #define SDL_NS_PER_MS 1000000
 #define SDL_min(a, b) (((a) < (b)) ? (a) : (b))
+#define SDL_max(a, b) (((a) > (b)) ? (a) : (b))
 Uint64 SDL_GetTicksNS(void);
 #define BENCH_BEGIN(a, b)
 #define BENCH_END(a)
@@ -63,7 +64,7 @@ Uint64 SDL_GetTicksNS(void);
 #define SDL_clamp(x, a, b) (((x) < (a)) ? (a) : (((x) > (b)) ? (b) : (x)))
 #define OBJ_HANDLE_NULL 0
 #define OID_TYPE_NULL 0
-enum { OBJ_F_LOCATION = 1, STAT_PERCEPTION = 2 };
+enum { OBJ_F_LOCATION = 1, STAT_PERCEPTION = 2, OBJ_F_OFFSET_X = 3, OBJ_F_OFFSET_Y = 4 };
 enum { VIEW_TYPE_ISOMETRIC, VIEW_TYPE_TOP_DOWN };
 typedef struct { int type; } ObjectID;
 typedef int TigFindFileData;
@@ -101,6 +102,7 @@ void gsound_listener_set(int64_t loc);
 int64_t modern_party_selected(void);
 int64_t player_get_local_pc_obj(void);
 int64_t obj_field_int64_get(int64_t obj, int field);
+int obj_field_int32_get(int64_t obj, int field);
 int stat_level_get(int64_t obj, int stat);
 void location_xy(int64_t loc, int64_t* x, int64_t* y);
 bool location_at(int64_t x, int64_t y, int64_t* loc);
@@ -129,6 +131,9 @@ static int width = 1720, height = 720, perception = 8;
 static bool active = true, follow, combat, parked, keys[8];
 static TigMouseState mouse;
 static int moves, world_map_calls;
+/* World pixels from the start: 1 is the hero, 2 a companion. The engine keeps a tile and an offset inside it. */
+static int64_t actor_x[3], actor_y[3], selected;
+static int64_t tile_of(int64_t v, int size) { return (v >= 0 ? v + size / 2 : v - size / 2) / size * size; }
 
 ''' + bounds + r'''
 void location_origin_get(int64_t* x, int64_t* y) { *x = location_origin_x; *y = location_origin_y; }
@@ -136,15 +141,16 @@ void location_origin_significant_change_callback_set(void (*func)(int64_t)) { (v
 /* scroll.c adds 40, 20 to reach the tile center. */
 void location_xy(int64_t loc, int64_t* x, int64_t* y)
 {
-    (void)loc;
-    *x = width / 2 + location_origin_x - start_x - 40;
-    *y = height / 2 + location_origin_y - start_y - 20;
+    int who = loc == 8 ? 2 : 1;
+    *x = width / 2 + location_origin_x - start_x - 40 + tile_of(actor_x[who], 80);
+    *y = height / 2 + location_origin_y - start_y - 20 + tile_of(actor_y[who], 40);
 }
 /* Direction from the view to the hero, in ScrollDirection order. */
 int location_rot(int64_t from, int64_t to)
 {
-    (void)from; (void)to;
-    int64_t dx = location_origin_x - start_x, dy = location_origin_y - start_y;
+    (void)from;
+    int who = to == 8 ? 2 : 1;
+    int64_t dx = location_origin_x - start_x + tile_of(actor_x[who], 80), dy = location_origin_y - start_y + tile_of(actor_y[who], 40);
     static const int table[3][3] = { { 7, 0, 1 }, { 6, -9, 2 }, { 5, 4, 3 } };
     return table[(dy > 0) - (dy < 0) + 1][(dx > 0) - (dx < 0) + 1];
 }
@@ -176,9 +182,13 @@ void tig_window_scroll(int window, int dx, int dy) { (void)window; (void)dx; (vo
 void ui_refresh_cursor(void) { cursor = 0; }
 void tc_scroll(int dx, int dy) { (void)dx; (void)dy; }
 void gsound_listener_set(int64_t loc) { (void)loc; }
-int64_t modern_party_selected(void) { return 0; }
+int64_t modern_party_selected(void) { return selected; }
 int64_t player_get_local_pc_obj(void) { return 1; }
-int64_t obj_field_int64_get(int64_t obj, int field) { (void)obj; (void)field; return 7; }
+int64_t obj_field_int64_get(int64_t obj, int field) { (void)field; return obj == 2 ? 8 : 7; }
+int obj_field_int32_get(int64_t obj, int field)
+{
+    return field == OBJ_F_OFFSET_X ? (int)(actor_x[obj] - tile_of(actor_x[obj], 80)) : (int)(actor_y[obj] - tile_of(actor_y[obj], 40));
+}
 int stat_level_get(int64_t obj, int stat) { (void)obj; assert(stat == STAT_PERCEPTION); return perception; }
 static void invalidate(TigRect* rect) { (void)rect; }
 static void draw(void) { }
@@ -223,6 +233,9 @@ static void reset(void)
     memset(keys, 0, sizeof(keys));
     mouse = (TigMouseState) { width / 2, height / 2 };
     moves = world_map_calls = 0;
+    memset(actor_x, 0, sizeof(actor_x));
+    memset(actor_y, 0, sizeof(actor_y));
+    selected = 0;
 }
 static void edge(int direction)
 {
@@ -426,6 +439,139 @@ static void check_even(void)
     perception = 8; scroll_distance_set(0); percent(NULL);
 }
 
+/* An actor walks in poses, 20 a second, and the pan is held at the perception limit. */
+static const int way_x[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, way_y[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
+static int64_t view_x(void) { return start_x - location_origin_x; }
+static int64_t view_y(void) { return start_y - location_origin_y; }
+static uint64_t pose_ns;
+static void walk(int rate, int direction, int step_x, int step_y)
+{
+    uint64_t ns = UINT64_C(1000000000) / rate;
+    for (pose_ns += ns; pose_ns >= 50000000; pose_ns -= 50000000) {
+        actor_x[selected ? 2 : 1] += way_x[direction] * step_x;
+        actor_y[selected ? 2 : 1] += way_y[direction] * step_y;
+    }
+    tick(ns);
+    pass();
+}
+static void at_limit(const char* speed, int direction, int rate)
+{
+    percent(speed); even("1"); reset(); pose_ns = 0; hold(direction, false);
+    for (int i = 0; i < rate * 3; ++i) { tick(UINT64_C(1000000000) / rate); pass(); }
+}
+static void check_running(bool stops_only)
+{
+    static const int rates[] = { 60, 75, 90, 144 };
+    static const char* const speeds[] = { "100", "150", "300" };
+    perception = 8; tiles = 1000000; scroll_distance_set(10); scroll_fps_set(35);
+    for (unsigned s = 0; s < 3; ++s) for (unsigned r = 0; r < 4; ++r) for (int d = 0; d < 8; ++d) {
+        int step_x = d % 2 ? 16 : 14, step_y = d % 2 ? 8 : 10, still = 0;
+        at_limit(speeds[s], d, rates[r]);
+        for (int i = 0; i < rates[r] * 6; ++i) {
+            int64_t x = view_x(), y = view_y();
+            walk(rates[r], d, step_x, step_y);
+            x = llabs(view_x() - x); y = llabs(view_y() - y);
+            still = x + y ? 0 : still + 1;
+            if (i < rates[r] / 2) continue; /* The first poses set the rhythm. */
+            assert(still <= 1);
+            if (stops_only) continue;
+            assert(x <= 1000 / rates[r] && y <= 1000 / rates[r]); /* The hero's speed, no bursts. */
+            assert(cursor == (unsigned)(d + 679));
+            /* Within one pose of the actor's exact position, plus the frame in which that pose is seen. */
+            assert(d % 4 == 0 || llabs(llabs(view_x() - actor_x[1]) - 559) <= step_x + step_x * 20 / rates[r] + 1);
+            assert(d % 4 == 2 || llabs(llabs(view_y() - actor_y[1]) - 279) <= step_y + step_y * 20 / rates[r] + 1);
+        }
+    }
+}
+static void check_limit(void)
+{
+    check_running(false);
+    /* The actor stops: the view rests within 150 ms, one pixel inside the limit. The cursor follows after 250 ms. */
+    for (int d = 0; d < 8; ++d) {
+        at_limit("100", d, 60);
+        assert(d % 4 == 0 || llabs(view_x()) == 559);
+        assert(d % 4 == 2 || llabs(view_y()) == 279);
+        assert(cursor == 678);
+        for (int i = 0; i < 120; ++i) walk(60, d, d % 2 ? 16 : 14, d % 2 ? 8 : 10);
+        for (int i = 0; i < 9; ++i) { tick(16666667); pass(); }
+        int64_t x = view_x(), y = view_y();
+        assert(d % 4 == 0 || llabs(x - actor_x[1]) == 559);
+        assert(d % 4 == 2 || llabs(y - actor_y[1]) == 279);
+        assert(cursor == (unsigned)(d + 679));
+        for (int i = 0; i < 20; ++i) { tick(16666667); pass(); }
+        assert(view_x() == x && view_y() == y && cursor == 678);
+        /* He turns back: nothing pulls the view, outward is closed, toward him is open at full speed. */
+        for (int i = 0; i < 60; ++i) { walk(60, (d + 4) % 8, 14, 8); assert(view_x() == x && view_y() == y); }
+        hold((d + 4) % 8, false);
+        for (int i = 0; i < 60; ++i) { tick(16666667); pass(); }
+        assert(d % 4 == 0 || llabs(llabs(view_x() - x) - (d % 2 ? 840 : 700)) <= 14);
+        assert(d % 4 == 2 || llabs(llabs(view_y() - y) - (d % 2 ? 420 : 350)) <= 7);
+    }
+    /* One axis at the limit: the other keeps its full step, and nothing is carried over from what was cut. */
+    at_limit("100", SCROLL_DIRECTION_LEFT, 60);
+    hold(SCROLL_DIRECTION_UP_LEFT, false);
+    for (int i = 0; i < 30; ++i) {
+        int64_t y = view_y();
+        tick(16666667); pass();
+        assert(view_x() == -559 && llabs(view_y() - y) >= 6 && llabs(view_y() - y) <= 8);
+    }
+    assert(cursor == SCROLL_DIRECTION_UP + 679);
+    /* A teleport and a change of the controlled actor in mid-pan do not glide. */
+    at_limit("100", SCROLL_DIRECTION_LEFT, 60);
+    actor_x[1] -= 200;
+    int64_t before = view_x();
+    tick(16666667); pass(); tick(16666667); pass();
+    assert(before - view_x() >= 22 && before - view_x() <= 24);
+    at_limit("100", SCROLL_DIRECTION_LEFT, 60);
+    actor_x[2] = 47; selected = 2;
+    for (int i = 0; i < 60; ++i) { tick(16666667); pass(); assert(view_x() == -559); }
+    actor_x[2] = 0; tick(16666667); pass();
+    for (int i = 0; i < 30; ++i) walk(60, SCROLL_DIRECTION_LEFT, 14, 0);
+    assert(view_x() < -640 && actor_x[1] == 0);
+    selected = 0;
+    /* A floating actor bobs in place: the view settles. */
+    at_limit("100", SCROLL_DIRECTION_UP, 60);
+    for (int i = 0; i < 240; ++i) {
+        actor_y[1] = (i / 6 % 4 == 1) * 3 - (i / 6 % 4 == 3) * 3;
+        tick(16666667); pass();
+        if (i == 60) before = view_y();
+        if (i > 60) assert(view_y() == before);
+    }
+    /* A zoom step in mid-pan keeps the view where it is. */
+    at_limit("100", SCROLL_DIRECTION_LEFT, 60);
+    before = view_x();
+    int old_width = width;
+    width = 1200; location_origin_x += (width - old_width) / 2; start_x += (width - old_width) / 2;
+    location_iso_content_rect.width = width; location_screen_center_x = width / 2;
+    GameResizeInfo resize = { .window_handle = 1, .content_rect = location_iso_content_rect };
+    scroll_resize(&resize); hold(SCROLL_DIRECTION_LEFT, false);
+    for (int i = 0; i < 30; ++i) { tick(16666667); pass(); assert(view_x() == before); }
+    width = old_width;
+    /* A blocked stretch leaves no debt. */
+    at_limit("300", SCROLL_DIRECTION_LEFT, 60);
+    for (int i = 0; i < 60; ++i) { tick(16666667); pass(); }
+    actor_x[1] -= 14;
+    int64_t from = view_x();
+    for (int i = 0; i < 12; ++i) { tick(16666667); pass(); }
+    assert(from - view_x() == 14);
+    /* The map edge holds with a walking actor. */
+    tiles = 70; perception = 20;
+    at_limit("300", SCROLL_DIRECTION_UP, 60);
+    for (int i = 0; i < 120; ++i) {
+        int64_t loc;
+        walk(60, SCROLL_DIRECTION_UP, 0, 10);
+        assert(location_at(0, 0, &loc) && location_at(width, 0, &loc));
+    }
+    /* Switched off, the steps are the original ones: whole, by tile. */
+    tiles = 1000000; perception = 8; percent(NULL); reset(); pose_ns = 0; hold(SCROLL_DIRECTION_LEFT, false);
+    for (int i = 0; i < 180; ++i) { tick(16666667); pass(); }
+    for (int i = 0; i < 360; ++i) {
+        before = view_x(); walk(60, SCROLL_DIRECTION_LEFT, 14, 0);
+        assert(view_x() == before || before - view_x() == 20);
+    }
+    perception = 8; scroll_distance_set(0); percent(NULL); reset();
+}
+
 enum {
 ''' + edge_action_enum + r'''
     MM_WINDOW_OPTIONS
@@ -448,12 +594,16 @@ static void select_edge_speed(int action, int type)
 }
 #endif
 
-int main(void)
+int main(int argc, char** argv)
 {
+    (void)argc; (void)argv;
     GameInitInfo init = { .iso_window_handle = 1, .invalidate_rect_func = invalidate, .draw_func = draw };
     assert(scroll_init(&init));
     scroll_fps_set(35); /* highres_config default: one step per 28 ms */
     scroll_distance_set(0);
+#ifndef BASE
+    if (argc > 1) { check_running(true); return 0; }
+#endif
 
     /* Default trace, also printed for the base revision. */
     static const int rates[] = { 25, 30, 40, 50, 60, 90, 120, 144, 240 };
@@ -556,6 +706,7 @@ int main(void)
     perception = 8; tiles = 1000000; scroll_distance_set(0);
 
     check_even();
+    check_limit();
 
     /* Persistence through the real settings file. */
     remove("arcanum.cfg");
@@ -617,9 +768,28 @@ with tempfile.TemporaryDirectory() as directory:
         header.write('#include "game/settings.h"\nextern Settings settings;\n')
     (path / "stub.h").write_text(STUB)
     (path / "test.c").write_text(CODE)
-    subprocess.run([*shlex.split(os.environ.get("CC", "cc")), "-std=gnu17", "-Wall", "-Werror",
-                    *(["-DBASE"] if BASE else []), "-I", str(path), "-I", str(SOURCE), "test.c",
-                    str(SOURCE / "game/scroll.c"), str(ROOT / "source/src/game/settings.c"),
-                    "-o", "test"], cwd=path, check=True)
+    def build(scroll, output):
+        subprocess.run([*shlex.split(os.environ.get("CC", "cc")), "-std=gnu17", "-Wall", "-Werror",
+                        *(["-DBASE"] if BASE else []), "-I", str(path), "-I", str(SOURCE), "test.c",
+                        str(scroll), str(ROOT / "source/src/game/settings.c"),
+                        "-o", output], cwd=path, check=True)
+
+    build(SOURCE / "game/scroll.c", "test")
     result = subprocess.run(["./test"], cwd=path, check=True, stdout=subprocess.PIPE, text=True).stdout
     print(result if BASE or os.environ.get("ARC_EDGE_SCROLL_TRACE") else result.splitlines()[-1])
+
+    if not BASE:
+        # Each part of the moving limit is needed: without any one of them the pan stands still again.
+        source = (SOURCE / "game/scroll.c").read_text()
+        parts = {
+            "tile": (" + obj_field_int32_get(actor, OBJ_F_OFFSET_X)", ""),
+            "pose": ("scroll_anchor.duration > 0\n        ? SDL_min(", "false\n        ? SDL_min("),
+            "whole": ("return SDL_clamp(step, -room, room);", "return abs(step) <= room ? step : 0;"),
+        }
+        for name, (old, new) in parts.items():
+            assert source.count(old) == 1, name
+            (path / f"{name}.c").write_text(source.replace(old, new))
+            build(path / f"{name}.c", name)
+            broken = subprocess.run([f"./{name}", "running"], cwd=path, stderr=subprocess.PIPE, text=True)
+            assert broken.returncode and "still <= 1" in broken.stderr, (name, broken)
+        print("PASS: the limit follows a running actor; tile, pose and whole-step variants fail")

@@ -5222,6 +5222,10 @@ bool intgame_mode_supports_scrolling(IntgameMode mode)
     return intgame_mode_scrolling[mode];
 }
 
+/* What an ordinary attack click can hit: nobody in the party. */
+#define INTGAME_ATTACK_TGT (TGT_OBJECT | TGT_OBJ_NO_SELF | TGT_OBJ_NO_ST_CRITTER_DEAD \
+    | TGT_OBJ_NO_T_WALL | TGT_NON_PARTY_CRITTERS)
+
 // 0x551F80
 void sub_551F80(void)
 {
@@ -5239,8 +5243,8 @@ void sub_551F80(void)
                 target_flags_set(TGT_OBJECT | TGT_OBJ_NO_SELF | TGT_OBJ_NO_T_WALL | TGT_TILE);
                 qword_5C7280 = TGT_OBJECT | TGT_OBJ_NO_SELF | TGT_OBJ_NO_T_WALL;
             } else {
-                target_flags_set(TGT_OBJECT | TGT_OBJ_NO_SELF | TGT_OBJ_NO_ST_CRITTER_DEAD | TGT_OBJ_NO_T_WALL | TGT_TILE | TGT_NON_PARTY_CRITTERS);
-                qword_5C7280 = TGT_OBJECT | TGT_OBJ_NO_SELF | TGT_OBJ_NO_ST_CRITTER_DEAD | TGT_OBJ_NO_T_WALL | TGT_NON_PARTY_CRITTERS;
+                target_flags_set(INTGAME_ATTACK_TGT | TGT_TILE);
+                qword_5C7280 = INTGAME_ATTACK_TGT;
             }
             return;
         }
@@ -5248,6 +5252,26 @@ void sub_551F80(void)
 
     target_flags_set(TGT_OBJECT | TGT_OBJ_NO_T_WALL | TGT_TILE);
     qword_5C7280 = TGT_OBJECT;
+}
+
+/* Attack clicks pass through the party to the opponent behind. Describe that
+ * opponent too; without one, inspect whoever is under the pointer. */
+static bool intgame_combat_pick(int x, int y, TargetDescriptor* td, uint64_t inspect_tgt)
+{
+    int64_t pc_obj = player_get_local_pc_obj();
+
+    if (intgame_mode_get() == INTGAME_MODE_MAIN
+        && pc_obj != OBJ_HANDLE_NULL
+        && combat_critter_is_combat_mode_active(pc_obj)
+        && !tig_kb_get_modifier(SDL_KMOD_ALT)
+        && target_pick_at_screen_xy_ex(x, y, td, INTGAME_ATTACK_TGT, intgame_fullscreen)
+        && !td->is_loc
+        && obj_type_is_critter(obj_field_int32_get(td->obj, OBJ_F_TYPE))
+        && !critter_is_dead(td->obj)) {
+        return true;
+    }
+
+    return target_pick_at_screen_xy_ex(x, y, td, inspect_tgt, intgame_fullscreen);
 }
 
 // 0x552050
@@ -9189,7 +9213,7 @@ bool modern_combat_preview_at(ModernCombatPreview* p,int x,int y,int64_t target)
     if(target && obj_handle_is_valid(target))td=(TargetDescriptor){.obj=target,.is_loc=false};
     else {
         if (!sub_5518C0(x,y)) return false;
-        if (!target_pick_at_screen_xy_ex(x,y,&td,TGT_OBJECT|TGT_OBJ_NO_T_WALL|TGT_TILE,intgame_fullscreen)) return false;
+        if (!intgame_combat_pick(x,y,&td,TGT_OBJECT|TGT_OBJ_NO_T_WALL|TGT_TILE)) return false;
     }
     p->target = td.is_loc ? OBJ_HANDLE_NULL : td.obj;
     if (p->target == p->actor && intgame_mode_get() == INTGAME_MODE_MAIN) return false;

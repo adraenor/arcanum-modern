@@ -3412,11 +3412,16 @@ bool mainmenu_ui_save_game_execute(int btn)
         return false;
     }
 
+    char saved[512];
     mes_file_entry.num = 5002; // "Game Saved Successfully."
     mes_get_msg(mainmenu_ui_mainmenu_mes_file, &mes_file_entry);
 
     ui_message.type = UI_MSG_TYPE_EXCLAMATION;
     ui_message.str = mes_file_entry.str;
+    if (gamelib_last_save_copy()) {
+        snprintf(saved, sizeof(saved), "%s [%s]", mes_file_entry.str, gamelib_last_save_copy());
+        ui_message.str = saved;
+    }
     ui_display_msg(&ui_message);
     sub_5412D0();
     mainmenu_ui_textedit_buffer[0] = '\0';
@@ -6342,6 +6347,11 @@ void mainmenu_ui_feedback(int num)
         mes_get_msg(mainmenu_ui_mainmenu_mes_file, &mes_file_entry);
         ui_message.type = UI_MSG_TYPE_FEEDBACK;
         ui_message.str = mes_file_entry.str;
+        char saved[512];
+        if (num == 5062 && gamelib_last_save_copy()) {
+            snprintf(saved, sizeof(saved), "%s [%s]", mes_file_entry.str, gamelib_last_save_copy());
+            ui_message.str = saved;
+        }
         intgame_message_window_display_msg(&ui_message);
         tig_window_display();
     }

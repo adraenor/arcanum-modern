@@ -32,12 +32,23 @@ define = re.search(r'#define MAP_LABEL_LEFT_OFFSET .*', panels)
 assert define, 'missing MAP_LABEL_LEFT_OFFSET'
 
 search_start = body.index('        x=fmaxf(dest.x+4,fminf(x,dest.x+dest.w-width-4));\n') + len('        x=fmaxf(dest.x+4,fminf(x,dest.x+dest.w-width-4));\n')
-search = body[search_start:body.index('        if(!placed)continue;')]
+search = body[search_start:body.index('        if(!placed){hidden++;continue;}')]
+assert 'travel_labels_log(scale,visible,moved,flipped,hidden);' in body, 'label placement must be logged'
+log_start = panels.index('static void travel_labels_log(float scale,int visible,int moved,int flipped,int hidden)\n{')
+log_fn = panels[log_start:panels.index('\n}\n', log_start) + 3]
 
 code = r'''
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <stdint.h>
+#include <string.h>
+typedef uint64_t Uint64;
+static Uint64 now_ms = 3000;
+static Uint64 SDL_GetTicks(void) { return now_ms; }
+static char last_line[160]; static int log_lines;
+static void modern_world_map_log(const char* line) { snprintf(last_line, sizeof(last_line), "%s", line); log_lines++; }
+LOG
 typedef struct { float x, y, w, h; } SDL_FRect;
 typedef struct { int offset_x, offset_y; } ModernMapLabel;
 DEFINE
@@ -76,6 +87,16 @@ SEARCH
 int main(void)
 {
     if (check_other_side()) return 1;
+    /* Placement summary: logged on change, at most once per second. */
+    travel_labels_log(0.25f, 40, 6, 3, 2);
+    if (log_lines != 1 || strcmp(last_line, "event=labels scale_milli=250 visible=40 placed=38 moved=6 other_side=3 hidden=2")) {
+        fprintf(stderr, "unexpected label record: %s\n", last_line); return 1;
+    }
+    travel_labels_log(0.25f, 40, 6, 3, 2);
+    now_ms += 200; travel_labels_log(0.5f, 30, 1, 1, 0);
+    if (log_lines != 1) { fprintf(stderr, "label records must be deduplicated and limited to one per second\n"); return 1; }
+    now_ms += 1000; travel_labels_log(0.5f, 30, 1, 1, 0);
+    if (log_lines != 2 || !strstr(last_line, "scale_milli=500")) { fprintf(stderr, "changed placement must be logged\n"); return 1; }
     const int offsets[][2] = { { -140, 0 }, { -120, -15 }, { -80, 10 }, { -60, 10 }, { -40, -15 }, { -5, 15 }, { 0, 0 }, { 0, -15 } };
     for (unsigned i = 0; i < sizeof(offsets) / sizeof(offsets[0]); i++)
         for (float scale = 0.5f; scale <= 4.0f; scale += 0.5f)
@@ -83,7 +104,7 @@ int main(void)
     puts("PASS: world map labels stay next to their markers at every zoom and use the free side before moving rows");
     return 0;
 }
-'''.replace('DEFINE', define.group(0)).replace('PLACE', place).replace('SEARCH', search)
+'''.replace('LOG', log_fn).replace('DEFINE', define.group(0)).replace('PLACE', place).replace('SEARCH', search)
 
 with tempfile.TemporaryDirectory() as tmp:
     src = Path(tmp) / 'labels.c'

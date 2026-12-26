@@ -1169,17 +1169,34 @@ static void map_label_target(int* x,int* y)
 }
 /* Original label offsets at or past this place the name left of its marker. */
 #define MAP_LABEL_LEFT_OFFSET -20
+/* Label placement summary for world-map.log when it changes, at most once
+ * per second: no names or positions. */
+static void travel_labels_log(float scale,int visible,int moved,int flipped,int hidden)
+{
+    static int last[5]={-1,-1,-1,-1,-1};static Uint64 last_ms;
+    int now[5]={(int)lroundf(scale*1000),visible,moved,flipped,hidden};
+    if(!memcmp(now,last,sizeof(now)))return;
+    Uint64 ms=SDL_GetTicks();
+    if(last[0]>=0 && ms-last_ms<1000)return;
+    memcpy(last,now,sizeof(now));last_ms=ms;
+    char line[128];
+    snprintf(line,sizeof(line),"event=labels scale_milli=%d visible=%d placed=%d moved=%d other_side=%d hidden=%d",
+        now[0],visible,visible-hidden,moved,flipped,hidden);
+    modern_world_map_log(line);
+}
 static void draw_travel_labels(const ModernMap* map,SDL_FRect dest,float scale)
 {
     ModernMapLabel labels[200];
     int count=modern_map_travel_labels(labels,SDL_arraysize(labels));
     map_label_count=0;
+    int visible=0,moved=0,flipped=0,hidden=0;
     float height=fonts[0].size+6;
     for(int i=0;i<count;i++) {
         ModernMapLabel* label=&labels[i];
         float px=dest.x+(label->x-map->offset_x)*scale;
         float py=dest.y+(label->y-map->offset_y)*scale;
         if(!inside(dest,px,py))continue;
+        visible++;
         char readable[3*250];
         const char* name=game_text(label->typed
             ?modern_ui_player_text(label->text,PLAYER_NOTE_LIMIT,readable,sizeof(readable)):label->text);
@@ -1217,7 +1234,9 @@ static void draw_travel_labels(const ModernMap* map,SDL_FRect dest,float scale)
                     && rect.y<other.y+other.h+2 && rect.y+rect.h+2>other.y){placed=false;break;}
             }
         }
-        if(!placed)continue;
+        if(!placed){hidden++;continue;}
+        if(fabsf(rect.y-y)>2)moved++;
+        if(rect.x!=x)flipped++;
         map_label_x[map_label_count]=label->x;map_label_y[map_label_count]=label->y;
         map_label_rects[map_label_count++]=rect;
         if(fabsf(rect.y-y)>2) {
@@ -1229,6 +1248,7 @@ static void draw_travel_labels(const ModernMap* map,SDL_FRect dest,float scale)
             if(dx||dy)text_compact(name,rect.x+dx,rect.y+dy,width,false,shadow);
         text_compact(name,rect.x,rect.y,width,false,ink);
     }
+    travel_labels_log(scale,visible,moved,flipped,hidden);
 }
 static void draw_map(void)
 {

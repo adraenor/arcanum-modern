@@ -53,6 +53,7 @@ typedef struct ModernMapLabel {
     bool typed; /* By the player, not an area name. */
 } ModernMapLabel;
 int modern_map_travel_labels(ModernMapLabel* labels,int capacity);
+void modern_world_map_log(const char* line);
 typedef struct ModernMapMarker {
     int x,y;
     tig_art_id_t art_id;

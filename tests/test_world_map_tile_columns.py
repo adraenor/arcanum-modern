@@ -31,8 +31,27 @@ assert 'max_x = wmap_visible_tile_end(offset_x, tmp_rect.width, v2->rect.width, 
 assert 'max_y = wmap_visible_tile_end(offset_y, tmp_rect.height, v2->rect.height, wmap_info->num_vert_tiles);' in refresh, \
     'rows must come from the visible span'
 
+assert 'wmap_world_tiles_log(&tmp_rect, offset_x, offset_y, v2->rect.width, v2->rect.height,' in refresh, \
+    'the drawn tile range must be logged'
+
 code = r'''
+#include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <string.h>
+typedef uint64_t Uint64;
+typedef struct { int x, y, width, height; } TigRect;
+typedef struct { int num_hor_tiles, num_vert_tiles; } WmapInfo;
+static Uint64 now_ms = 2000;
+static Uint64 SDL_GetTicks(void) { return now_ms; }
+static char last_line[256], last_path[64], last_previous[80]; static int log_lines;
+static void modern_diagnostic_log_append(const char* path, const char* previous, const char* line)
+{
+    snprintf(last_path, sizeof(last_path), "%s", path); snprintf(last_previous, sizeof(last_previous), "%s", previous);
+    snprintf(last_line, sizeof(last_line), "%s", line); log_lines++;
+}
+SHARED
+TILES
 HELPER
 static int brute(int offset, int size, int tile, int count)
 {
@@ -43,8 +62,33 @@ static int brute(int offset, int size, int tile, int count)
     }
     return end;
 }
+static int check_log(void)
+{
+    WmapInfo info = { 40, 30 };
+    TigRect view = { 0, 0, 1000, 600 };
+    /* 1000 px from offset 100 over 256 px tiles touches columns 0..4. */
+    wmap_world_tiles_log(&view, 100, 0, 256, 256, 5, 3, &info);
+    if (log_lines != 1 || strcmp(last_path, "ArcanumModern/world-map.log") || strcmp(last_previous, "ArcanumModern/world-map.previous.log")
+        || strcmp(last_line, "ticks_ms=2000 event=tiles view=1000x600 tile=256x256 columns=5 rows=3 covered=1")) {
+        fprintf(stderr, "unexpected tile record: %s\n", last_line); return 1;
+    }
+    wmap_world_tiles_log(&view, 120, 0, 256, 256, 5, 3, &info);
+    if (log_lines != 1) { fprintf(stderr, "an unchanged range must not be logged\n"); return 1; }
+    /* The old count (one column short) leaves the right edge uncovered: logged at once. */
+    wmap_world_tiles_log(&view, 100, 0, 256, 256, 4, 3, &info);
+    if (log_lines != 2 || !strstr(last_line, "columns=4 rows=3 covered=0")) { fprintf(stderr, "a short range must be logged: %s\n", last_line); return 1; }
+    /* Covered changes within a second are dropped. */
+    wmap_world_tiles_log(&view, 100, 0, 256, 256, 5, 3, &info);
+    if (log_lines != 2) { fprintf(stderr, "covered records must be limited to one per second\n"); return 1; }
+    /* The shared log keeps at most 20 records per second. */
+    now_ms += 5000;
+    for (int i = 0; i < 40; i++) modern_world_map_log("event=test");
+    if (log_lines != 22) { fprintf(stderr, "world-map.log must hold at most 20 records per second\n"); return 1; }
+    return 0;
+}
 int main(void)
 {
+    if (check_log()) return 1;
     long cases = 0;
     for (int tile = 1; tile <= 64; tile += 7)
         for (int count = 1; count <= 12; count++)
@@ -65,7 +109,8 @@ int main(void)
     printf("PASS: world map draws every tile its view touches (%ld spans)\n", cases);
     return 0;
 }
-'''.replace('HELPER', 'static ' + fn('static int wmap_visible_tile_end(int offset, int size, int tile_size, int count)').replace('static static', 'static'))
+'''.replace('SHARED', fn('void modern_world_map_log(const char* line)')) \
+   .replace('TILES', 'static ' + fn('static void wmap_world_tiles_log(const TigRect* view, int offset_x, int offset_y, int tile_width, int tile_height,\n    int columns, int rows, const WmapInfo* info)')).replace('HELPER', 'static ' + fn('static int wmap_visible_tile_end(int offset, int size, int tile_size, int count)').replace('static static', 'static'))
 
 with tempfile.TemporaryDirectory() as tmp:
     src = Path(tmp) / 'tiles.c'

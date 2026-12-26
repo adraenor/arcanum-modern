@@ -1,3 +1,33 @@
+/* The party member after or before this one: the hero, then the companions in
+ * portrait order, and around. Skips those who cannot be controlled. Returns null
+ * when there is nobody else. */
+static int64_t party_member_step(int64_t current, bool next, int* slot, int* count)
+{
+    int64_t hero = player_get_local_pc_obj();
+    if (!hero || !obj_handle_is_valid(hero)) return OBJ_HANDLE_NULL;
+    int64_t members[128];
+    *count = modern_followers_get(members, 128);
+    int total = *count + 1, from = 0;
+    if (current != hero) {
+        while (from < *count && members[from] != current) from++;
+        if (from++ == *count) return OBJ_HANDLE_NULL;
+    }
+    int step_dir = next ? 1 : total - 1;
+    for (int step = 1; step < total; step++) {
+        *slot = (from + step * step_dir) % total;
+        int64_t cand = *slot == 0 ? hero : members[*slot - 1];
+        if (!cand || !obj_handle_is_valid(cand) || critter_is_dead(cand)) continue;
+        if (*slot > 0) {
+            if (!critter_is_active(cand)
+                || (obj_field_int32_get(cand, OBJ_F_CRITTER_FLAGS) & (OCF_FLEEING | OCF_SPELL_FLEE | OCF_SURRENDERED))
+                || ((obj_field_int32_get(cand, OBJ_F_SPELL_FLAGS) & OSF_MIND_CONTROLLED) && !critter_can_command_familiar(cand)))
+                continue;
+        }
+        return cand;
+    }
+    return OBJ_HANDLE_NULL;
+}
+
 /* Look through the party's inventories without closing the panel. Tab and the
  * portrait only borrow control: closing gives it back to whoever had it. */
 static bool inventory_member_return;
@@ -17,36 +47,9 @@ static bool inventory_switch_member(bool next, bool temporary)
     if (!modern_inventory_state(&inv) || inv.mode != INVEN_UI_MODE_INVENTORY) return false;
     if (intgame_mode_get() == INTGAME_MODE_QUANTITY || inven_ui_drag_item_obj_get()) return true;
     if (combat_turn_based_is_active() || combat_realtime_active()) return true;
-    int64_t hero = player_get_local_pc_obj();
-    if (!hero || !obj_handle_is_valid(hero)) return true;
-    int64_t members[128];
-    int count = modern_followers_get(members, 128);
-    if (count <= 0) return true;
-    int total = count + 1;
-    int slot = 0;
-    if (inv.pc != hero) {
-        for (int i = 0; i < count; i++) {
-            if (members[i] == inv.pc) { slot = i + 1; break; }
-        }
-    }
-    int target_slot = slot;
-    int64_t target_obj = inv.pc;
-    int step_dir = next ? 1 : total - 1;
-    for (int step = 1; step < total; step++) {
-        int cand_slot = (slot + step * step_dir) % total;
-        int64_t cand = cand_slot == 0 ? hero : members[cand_slot - 1];
-        if (!cand || !obj_handle_is_valid(cand) || critter_is_dead(cand)) continue;
-        if (cand_slot > 0) {
-            if (!critter_is_active(cand)
-                || (obj_field_int32_get(cand, OBJ_F_CRITTER_FLAGS) & (OCF_FLEEING | OCF_SPELL_FLEE | OCF_SURRENDERED))
-                || ((obj_field_int32_get(cand, OBJ_F_SPELL_FLAGS) & OSF_MIND_CONTROLLED) && !critter_can_command_familiar(cand)))
-                continue;
-        }
-        target_slot = cand_slot;
-        target_obj = cand;
-        break;
-    }
-    if (target_slot == slot || !target_obj) return true;
+    int target_slot, count;
+    int64_t target_obj = party_member_step(inv.pc, next, &target_slot, &count);
+    if (!target_obj) return true;
     int64_t prev_selected = modern_party_selected();
     int64_t prev_actor = inv.pc;
     inventory_search_focus(false);

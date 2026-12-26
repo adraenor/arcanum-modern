@@ -33,6 +33,8 @@ static SDL_FRect inventory_face;
 static bool inventory_can_switch_member(const ModernInventory* inv);
 static bool inventory_switch_member(bool next,bool temporary);
 static void inventory_member_tick(int panel);
+static void sheet_switch_member(bool next);
+static void sheet_member_tick(int panel);
 static void inventory_search_focus(bool on)
 {
     inventory_searching=on;if(on)SDL_StartTextInput(window);else SDL_StopTextInput(window);
@@ -1694,6 +1696,10 @@ static bool panels_action(int action)
         inventory_switch_member(action==2410,true);
         return true;
     }
+    if(p==1 && (action==2410 || action==2411)){
+        sheet_switch_member(action==2410);
+        return true;
+    }
     if(p==2 && action==2409){
         inventory_search_focus(false);
         modern_inventory_toggle_sales();
@@ -1766,6 +1772,7 @@ static void panels_tick(void)
 {
     int p=native_panel();
     inventory_member_tick(p);
+    sheet_member_tick(p);
     if(portrait_editor.active && portrait_editor.in_game && !portrait_editor_target_valid())portrait_editor_close();
     if(p!=panel_previous) {
         panel_lens=(SDL_FRect){0};panel_lens_pressed=false;
@@ -1961,7 +1968,7 @@ static bool panels_event(SDL_Event* event)
             if(p==9 && modern_written_is_book() && (event->key.scancode==SDL_SCANCODE_LEFT || event->key.scancode==SDL_SCANCODE_RIGHT))pending_action=event->key.scancode==SDL_SCANCODE_LEFT?991:992;
             if(p==2 && key_is(KB_INVENTORY,event->key.scancode,event->key.mod) && !mainmenu_ui_is_active()
                 && intgame_mode_get()!=INTGAME_MODE_QUANTITY)pending_action=730;
-            else if(p==2 && event->key.scancode==SDL_SCANCODE_TAB && !(event->key.mod&(SDL_KMOD_CTRL|SDL_KMOD_ALT|SDL_KMOD_GUI)))
+            else if((p==1 || p==2) && event->key.scancode==SDL_SCANCODE_TAB && !(event->key.mod&(SDL_KMOD_CTRL|SDL_KMOD_ALT|SDL_KMOD_GUI)))
                 pending_action=event->key.mod&SDL_KMOD_SHIFT?2411:2410;
             if(p==5 && (key_is(KB_SPELLS,event->key.scancode,event->key.mod) || key_is(KB_SKILLS,event->key.scancode,event->key.mod))) {
                 int next=key_is(KB_SPELLS,event->key.scancode,event->key.mod)?1:2;

@@ -78,6 +78,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python3 tests/test_follow_input.py
+          python3 tests/test_follow_camera.py
           python3 tests/test_hud_transitions.py
       - name: Check mouse scrolling at fullscreen display edges
         if: ${{ !cancelled() }}

@@ -2753,30 +2753,7 @@ static int64_t follow_control_actor(void)
 
 #include "modern_free_camera.inc"
 
-typedef struct CameraMotion {
-    Uint64 sample_time;
-    int64_t x, y;
-    double from_x, from_y, duration;
-} CameraMotion;
-
-static void follow_camera_target(CameraMotion* motion, Uint64 now, int64_t x, int64_t y,
-    double* target_x, double* target_y)
-{
-    double elapsed=(now-motion->sample_time)*1e-9;
-    if (!motion->sample_time || llabs(x-motion->x)>48 || llabs(y-motion->y)>48) {
-        *motion=(CameraMotion){now,x,y,(double)x,(double)y,0};
-    }
-    double phase=motion->duration>0 ? fmin(1.0,elapsed/motion->duration) : 1.0;
-    *target_x=motion->from_x+(motion->x-motion->from_x)*phase;
-    *target_y=motion->from_y+(motion->y-motion->from_y)*phase;
-    if (x==motion->x && y==motion->y) return;
-
-    // Spread a confirmed animation step over one pose interval. Start where
-    // the previous segment actually reached, even if this pose arrived early.
-    double interval=fmin(0.12,fmax(0.025,elapsed));
-    double duration=motion->duration>0 && elapsed<0.2 ? (motion->duration+interval)*0.5 : interval;
-    *motion=(CameraMotion){now,x,y,*target_x,*target_y,duration};
-}
+#include "modern_follow_camera.inc"
 
 static int64_t follow_render_actor;
 static int follow_render_dx, follow_render_dy;
@@ -2849,8 +2826,9 @@ void modern_follow_camera_tick(void)
         motion=(CameraMotion){0};
         return;
     }
-    if (follow_render_actor && follow_render_actor != pc) {
+    if (follow_render_actor != pc) {
         follow_render_clear();
+        motion=(CameraMotion){0};
     }
     TigRect pre_rect = {0};
     object_get_rect(pc, 0x7, &pre_rect);
@@ -2880,6 +2858,7 @@ void modern_follow_camera_tick(void)
     }
     int64_t raw_x=dx+origin_x-center_x;
     int64_t raw_y=dy+origin_y-center_y;
+    Uint64 previous=motion.frame_time;
     follow_camera_target(&motion,now,raw_x,raw_y,&target_x,&target_y);
     int64_t cam_x=llround(target_x);
     int64_t cam_y=llround(target_y);
@@ -2899,8 +2878,12 @@ void modern_follow_camera_tick(void)
     location_origin_get(&after_x,&after_y);
     int64_t actual_dx=after_x-origin_x;
     int64_t actual_dy=after_y-origin_y;
-    int new_dx=(large_jump || (step_x && !actual_dx)) ? 0 : (int)SDL_clamp(raw_x-cam_x,-48,48);
-    int new_dy=(large_jump || (step_y && !actual_dy)) ? 0 : (int)SDL_clamp(raw_y-cam_y,-48,48);
+    /* Fast runs can span more than 48 pixels across two poses. Keep the
+     * sprite centred up to a full tile without moving its simulation. */
+    int new_dx=(large_jump || (step_x && !actual_dx)) ? 0 : (int)SDL_clamp(raw_x-cam_x,-80,80);
+    int new_dy=(large_jump || (step_y && !actual_dy)) ? 0 : (int)SDL_clamp(raw_y-cam_y,-80,80);
+    follow_camera_log(now,previous,motion.pose_time==now,actual_dx,actual_dy,new_dx,new_dy,
+        actual_dx!=step_x || actual_dy!=step_y);
     int prev_dx=follow_render_dx;
     int prev_dy=follow_render_dy;
     int64_t prev_actor=follow_render_actor;

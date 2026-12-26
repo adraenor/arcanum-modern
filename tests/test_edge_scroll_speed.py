@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""Measure manual scrolling through the real input handlers, scroll.c and settings.c.
-
-Pass another scroll.c / main.c checkout with ARC_EDGE_SCROLL_BASE to print the
-native trace of that revision (it must match the default trace printed here).
-"""
+"""Measure manual scrolling through the real input handlers, scroll.c and settings.c."""
 import os
 from pathlib import Path
 import shlex
@@ -11,8 +7,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = os.environ.get("ARC_EDGE_SCROLL_BASE")
-SOURCE = Path(BASE) if BASE else ROOT / "source/src"
+SOURCE = ROOT / "source/src"
 
 main = (SOURCE / "main.c").read_text()
 start = main.index("// 0x401F50\nvoid handle_mouse_scroll")
@@ -261,11 +256,9 @@ static void run(int fps, int frames)
         pass();
     }
 }
-__attribute__((unused)) static int64_t moved_x(void) { return llabs(location_origin_x - start_x); }
-__attribute__((unused)) static int64_t moved_y(void) { return llabs(location_origin_y - start_y); }
+static int64_t moved_x(void) { return llabs(location_origin_x - start_x); }
+static int64_t moved_y(void) { return llabs(location_origin_y - start_y); }
 
-#ifndef BASE
-static void even(const char* value) { settings_set_str_value(&settings, SCROLL_EVEN_KEY, value); }
 static void hold(int direction, bool by_key)
 {
     static const int key[8][2] = { { 0, 0 }, { 0, 3 }, { 3, 3 }, { 2, 3 }, { 2, 2 }, { 2, 1 }, { 1, 1 }, { 0, 1 } };
@@ -275,8 +268,8 @@ static void hold(int direction, bool by_key)
     else edge(direction);
 }
 
-/* Panning by elapsed time. The speed is the configured step times the configured
- * rate, so 20 pixels at 35 per second are 700 pixels per second on any display. */
+/* Panning by elapsed time. The original limiter gave 30 steps of 20 pixels per second
+ * at 60 Hz; the speed is those 600 pixels per second on any display. */
 static void check_even(void)
 {
     static const int rates[] = { 60, 75, 90, 144 };
@@ -285,28 +278,18 @@ static void check_even(void)
         { SCROLL_SPEED_SLOW, 8, 4 }, { SCROLL_SPEED_NORMAL, 20, 10 },
         { SCROLL_SPEED_FAST, 28, 14 }, { SCROLL_SPEED_VERY_FAST, 56, 28 },
     };
-    static const int configured[] = { 30, 35, 60 };
-
-    /* Absent, 0 and junk are the original path. */
-    static const char* const off[] = { NULL, "0", "junk", "2" };
-    for (unsigned i = 0; i < 4; ++i) {
-        percent(NULL);
-        if (off[i]) even(off[i]);
-        assert(!scroll_even_get());
-        reset(); hold(SCROLL_DIRECTION_RIGHT, false); run(60, 600);
-        assert(moved_x() == 6000 && moves == 300);
-    }
+    static const struct { int set, rate; } configured[] = { { 30, 30 }, { 35, 30 }, { 60, 60 }, { 20, 20 }, { 100000, 60 } };
 
     /* Same speed on every display, in every direction, for edges and keys. */
-    for (unsigned c = 0; c < 3; ++c) for (unsigned l = 0; l < 4; ++l) for (unsigned s = 0; s < 5; ++s) {
-        scroll_fps_set(configured[c]);
+    for (unsigned c = 0; c < 5; ++c) for (unsigned l = 0; l < 4; ++l) for (unsigned s = 0; s < 5; ++s) {
+        scroll_fps_set(configured[c].set);
         scroll_speed_set(levels[l].level);
-        percent(speeds[s]); even("1");
+        percent(speeds[s]);
         for (unsigned r = 0; r < 4; ++r) for (int d = 0; d < 8; ++d) for (int by_key = 0; by_key < 2; ++by_key) {
             int scale = by_key ? 100 : atoi(speeds[s]);
             bool diagonal = d % 2 != 0;
-            int64_t want_x = d % 4 == 0 ? 0 : (int64_t)(levels[l].x + (diagonal ? 4 : 0)) * configured[c] * scale / 10;
-            int64_t want_y = d % 4 == 2 ? 0 : (int64_t)(levels[l].y + (diagonal ? 2 : 0)) * configured[c] * scale / 10;
+            int64_t want_x = d % 4 == 0 ? 0 : (int64_t)(levels[l].x + (diagonal ? 4 : 0)) * configured[c].rate * scale / 10;
+            int64_t want_y = d % 4 == 2 ? 0 : (int64_t)(levels[l].y + (diagonal ? 2 : 0)) * configured[c].rate * scale / 10;
             messages = by_key ? 3 : 1;
             reset(); hold(d, by_key); run(rates[r], rates[r] * 10);
             assert(llabs(moved_x() - want_x) * 50 <= want_x && llabs(moved_y() - want_y) * 50 <= want_y);
@@ -317,32 +300,32 @@ static void check_even(void)
     scroll_speed_set(SCROLL_SPEED_NORMAL);
 
     /* Every pass moves by the same distance, give or take the pixel that rounds. */
-    scroll_fps_set(35); percent(NULL); even("1");
+    scroll_fps_set(35); percent(NULL);
     for (unsigned r = 0; r < 4; ++r) {
         reset(); hold(SCROLL_DIRECTION_RIGHT, false);
         for (int i = 0; i < 600; ++i) {
             int64_t before = moved_x();
             tick(UINT64_C(1000000000) / rates[r]); pass();
             int64_t step = moved_x() - before;
-            if (i == 0) assert(step == 12); /* A pan starts with one 60 Hz pass. */
-            else assert(step == 700 / rates[r] || step == 700 / rates[r] + 1);
+            if (i == 0) assert(step == 10); /* A pan starts with one 60 Hz pass. */
+            else assert(step == 600 / rates[r] || step == 600 / rates[r] + 1);
         }
     }
 
     /* A held key and the pointer at an edge share one pass: the key's speed, never the sum. */
-    percent("300"); even("1");
+    percent("300");
     for (messages = 1; messages <= 4; messages += 3) {
         reset(); hold(SCROLL_DIRECTION_RIGHT, false); keys[SDL_SCANCODE_RIGHT] = true; run(60, 600);
-        assert(llabs(moved_x() - 7000) <= 1);
+        assert(llabs(moved_x() - 6000) <= 1);
         reset(); hold(SCROLL_DIRECTION_LEFT, false); keys[SDL_SCANCODE_RIGHT] = true; run(60, 600);
-        assert(location_origin_x < start_x && llabs(moved_x() - 7000) <= 1);
+        assert(location_origin_x < start_x && llabs(moved_x() - 6000) <= 1);
     }
     messages = 1;
 
     /* Speed holds down to 20 passes per second. A longer pass counts for 50 ms. */
-    percent(NULL); even("1");
+    percent(NULL);
     reset(); hold(SCROLL_DIRECTION_RIGHT, false); run(20, 200);
-    assert(llabs(moved_x() - 7000) <= 35);
+    assert(llabs(moved_x() - 6000) <= 30);
     static const int stall[] = { 51, 200, 250, 251, 500, 60000 };
     for (unsigned i = 0; i < 6; ++i) {
         reset(); hold(SCROLL_DIRECTION_RIGHT, false); run(60, 60);
@@ -350,7 +333,7 @@ static void check_even(void)
         tick((uint64_t)stall[i] * 1000000); pass();
         int64_t step = moved_x() - before;
         /* Beyond 250 ms it is a new pan and starts with one 60 Hz pass. */
-        assert(stall[i] <= 250 ? step == 35 || step == 36 : step == 12);
+        assert(stall[i] <= 250 ? step == 30 || step == 31 : step == 10);
     }
 
     /* Release, a new direction and every camera guard drop the elapsed time and the
@@ -368,14 +351,14 @@ static void check_even(void)
                 if (g) *guards[g] = false;
                 hold(SCROLL_DIRECTION_RIGHT, by_key);
                 tick(40000000); pass();
-                assert(moved_x() - before == 12);
+                assert(moved_x() - before == 10);
             }
         }
         for (int warm = 1; warm <= 5; ++warm) {
             reset(); hold(SCROLL_DIRECTION_RIGHT, by_key); run(144, warm);
             int64_t before = moved_x();
             hold(SCROLL_DIRECTION_DOWN, by_key); tick(40000000); pass();
-            assert(moved_x() == before && moved_y() == 6);
+            assert(moved_x() == before && moved_y() == 5);
         }
     }
 
@@ -392,8 +375,8 @@ static void check_even(void)
     init.editor = false;
     assert(scroll_init(&init));
 
-    /* Perception limit and map edge: never crossed, reached within one native step
-     * of the original path, never pushed back, and never a trap. */
+    /* Perception limit and map edge: never crossed, always reached, never pushed
+     * back, and never a trap. */
     for (int map = 0; map < 2; ++map) for (perception = 1; perception <= 20; ++perception) {
         scroll_distance_set(map ? 0 : 10);
         tiles = map ? 60 + perception : 1000000;
@@ -402,8 +385,9 @@ static void check_even(void)
             if (map && d >= SCROLL_DIRECTION_DOWN_RIGHT && d <= SCROLL_DIRECTION_DOWN_LEFT) continue;
             percent(NULL); reset(); hold(d, false); run(60, 600);
             int64_t end_x = moved_x(), end_y = moved_y();
+            if (!map) assert(end_x == (d % 4 ? limit_x - 1 : 0) && end_y == (d % 4 == 2 ? 0 : limit_y - 1));
             for (unsigned r = 0; r < 4; ++r) for (unsigned s = 0; s < 5; ++s) {
-                percent(speeds[s]); even("1"); reset(); hold(d, false);
+                percent(speeds[s]); reset(); hold(d, false);
                 int64_t far_x = 0, far_y = 0;
                 for (int i = 0; i < rates[r] * 5; ++i) {
                     tick(UINT64_C(1000000000) / rates[r]); pass();
@@ -415,7 +399,7 @@ static void check_even(void)
                     assert(location_at(0, 0, &loc) && location_at(width, 0, &loc)
                         && location_at(0, height, &loc) && location_at(width, height, &loc));
                 } else {
-                    assert(far_x < limit_x && far_y < limit_y);
+                    assert(far_x == end_x && far_y == end_y);
                 }
                 assert(llabs(far_x - end_x) <= 24 && llabs(far_y - end_y) <= 24);
                 hold((d + 4) % 8, false);
@@ -428,7 +412,7 @@ static void check_even(void)
     /* One axis at its limit: a diagonal pan slides along it without moving that axis. */
     perception = 20; tiles = 1000000; scroll_distance_set(10);
     for (int d = 1; d < 8; d += 2) for (int side = -1; side <= 1; side += 2) {
-        percent("300"); even("1"); reset();
+        percent("300"); reset();
         hold((d + side + 8) % 8, false); run(60, 300);
         int64_t x = location_origin_x, y = location_origin_y;
         bool vertical = (d + side) % 4 == 0; /* The axis already at its limit. */
@@ -473,7 +457,7 @@ static void rest(int frames)
 }
 static void at_limit(const char* speed, int direction, int rate)
 {
-    percent(speed); even("1"); reset(); hold(direction, false);
+    percent(speed); reset(); hold(direction, false);
     pose_ns = 0; pose_index = 0; pose_shape = 0; pose_late = late_poses = false; pose_length = 50000000;
     for (int i = 0; i < rate * 3; ++i) { tick(UINT64_C(1000000000) / rate); pass(); }
 }
@@ -549,8 +533,8 @@ static void check_limit(void)
         for (int i = 0; i < 60; ++i) { walk(60, (d + 4) % 8); assert(view_x() == x && view_y() == y); }
         hold((d + 4) % 8, false);
         rest(60);
-        assert(d % 4 == 0 || llabs(llabs(view_x() - x) - (d % 2 ? 1260 : 1050)) <= 20);
-        assert(d % 4 == 2 || llabs(llabs(view_y() - y) - (d % 2 ? 630 : 525)) <= 10);
+        assert(d % 4 == 0 || llabs(llabs(view_x() - x) - (d % 2 ? 1080 : 900)) <= 20);
+        assert(d % 4 == 2 || llabs(llabs(view_y() - y) - (d % 2 ? 540 : 450)) <= 10);
     }
     /* He turns round in mid-run: his exact position closes the way out while the mean still moves on. */
     for (int d = 0; d < 8; ++d) for (int first = 0; first < 5; ++first) {
@@ -570,7 +554,7 @@ static void check_limit(void)
     for (int i = 0; i < 30; ++i) {
         int64_t y = view_y();
         tick(16666667); pass();
-        assert(view_x() == -559 && llabs(view_y() - y) >= 6 && llabs(view_y() - y) <= 8);
+        assert(view_x() == -559 && llabs(view_y() - y) >= 5 && llabs(view_y() - y) <= 7);
     }
     assert(cursor == SCROLL_DIRECTION_UP + 679);
     /* A teleport and a change of the controlled actor in mid-pan do not glide. */
@@ -578,7 +562,7 @@ static void check_limit(void)
     actor_x[1] -= 200;
     int64_t before = view_x();
     tick(16666667); pass(); tick(16666667); pass();
-    assert(before - view_x() >= 22 && before - view_x() <= 24);
+    assert(before - view_x() >= 19 && before - view_x() <= 21);
     at_limit("100", SCROLL_DIRECTION_LEFT, 60);
     actor_x[2] = 47; selected = 2;
     for (int i = 0; i < 60; ++i) { tick(16666667); pass(); assert(view_x() == -559); }
@@ -636,13 +620,6 @@ static void check_limit(void)
         walk(60, SCROLL_DIRECTION_UP);
         assert(location_at(0, 0, &loc) && location_at(width, 0, &loc));
     }
-    /* Switched off, the steps are the original ones: whole, by tile. */
-    tiles = 1000000; perception = 8; percent(NULL); reset(); pose_ns = 0; hold(SCROLL_DIRECTION_LEFT, false);
-    for (int i = 0; i < 180; ++i) { tick(16666667); pass(); }
-    for (int i = 0; i < 360; ++i) {
-        before = view_x(); walk(60, SCROLL_DIRECTION_LEFT);
-        assert(view_x() == before || before - view_x() == 20);
-    }
     perception = 8; scroll_distance_set(0); percent(NULL); reset();
 }
 
@@ -666,37 +643,17 @@ static void select_edge_speed(int action, int type)
     default: assert(false);
     }
 }
-#endif
 
 int main(int argc, char** argv)
 {
     (void)argc; (void)argv;
     GameInitInfo init = { .iso_window_handle = 1, .invalidate_rect_func = invalidate, .draw_func = draw };
     assert(scroll_init(&init));
-    scroll_fps_set(35); /* highres_config default: one step per 28 ms */
+    scroll_fps_set(35); /* highres_config default */
     scroll_distance_set(0);
-#ifndef BASE
     if (argc > 1) { check_limit(); return 0; }
-#endif
 
-    /* Default trace, also printed for the base revision. */
-    static const int rates[] = { 25, 30, 40, 50, 60, 90, 120, 144, 240 };
-    percent(NULL);
-    for (int distance = 0; distance <= 10; distance += 10) {
-        scroll_distance_set(distance);
-        for (unsigned r = 0; r < sizeof(rates) / sizeof(*rates); ++r) {
-            for (int d = 0; d < 8; ++d) {
-                reset(); edge(d); run(rates[r], rates[r] * 3);
-                printf("trace %d %d %d %lld %lld %d\n", distance, rates[r], d,
-                    (long long)(location_origin_x - start_x), (long long)(location_origin_y - start_y), moves);
-            }
-        }
-    }
-#ifndef BASE
-    scroll_distance_set(0);
-    /* Independent expectation: pixels in 10 s at 100%. The 28 ms limiter lands on
-     * whole frames, so 60 fps gives 30 steps/s, not 35. */
-    static const struct { int fps, px; } native[] = { { 25, 5000 }, { 30, 6000 }, { 40, 4000 }, { 50, 5000 }, { 60, 6000 } };
+    /* The zoom does not change the speed in game pixels. */
     static const char* const values[] = { NULL, "100", "150", "200", "250", "300" };
     static const int scale[] = { 100, 100, 150, 200, 250, 300 };
     static const double zooms[] = { .5, 1, 1.5, 2, 3 };
@@ -704,29 +661,25 @@ int main(int argc, char** argv)
         width = (int)(3440 / zooms[z]); height = (int)(1440 / zooms[z]);
         for (unsigned v = 0; v < 6; ++v) {
             percent(values[v]);
-            for (unsigned n = 0; n < 5; ++n) {
-                reset(); edge(SCROLL_DIRECTION_RIGHT); run(native[n].fps, native[n].fps * 10);
-                assert(moved_x() == (int64_t)native[n].px * scale[v] / 100 && moved_y() == 0);
-                reset(); edge(SCROLL_DIRECTION_UP); run(native[n].fps, native[n].fps * 10);
-                assert(moved_y() == (int64_t)native[n].px / 2 * scale[v] / 100 && moved_x() == 0);
-                reset(); edge(SCROLL_DIRECTION_DOWN_LEFT); run(native[n].fps, native[n].fps * 10);
-                assert(moved_x() == (int64_t)native[n].px * 24 / 20 * scale[v] / 100 && moved_y() * 2 == moved_x());
-            }
+            reset(); edge(SCROLL_DIRECTION_RIGHT); run(60, 600);
+            assert(llabs(moved_x() - 60 * scale[v]) <= 1 && moved_y() == 0);
+            reset(); edge(SCROLL_DIRECTION_UP); run(60, 600);
+            assert(llabs(moved_y() - 30 * scale[v]) <= 1 && moved_x() == 0);
+            reset(); edge(SCROLL_DIRECTION_DOWN_LEFT); run(60, 600);
+            assert(llabs(moved_x() - 72 * scale[v]) <= 2 && moved_y() * 2 == moved_x());
         }
     }
     width = 1720; height = 720;
 
-    /* Keyboard, direct scroll_by (follow, gamepad, scripts) and the world map stay native. */
+    /* The edge speed is for the pointer only: not for keys, direct scroll_by (follow, gamepad, scripts) or the world map. */
     static const int key[] = { SDL_SCANCODE_RIGHT, SDL_SCANCODE_D };
     percent("300");
     for (int k = 0; k < 2; ++k) {
         reset(); keys[key[k]] = true; run(60, 600);
-        assert(moved_x() == 6000);
+        assert(llabs(moved_x() - 6000) <= 1);
     }
     reset(); scroll_by(37, -11);
     assert(moved_x() == 37 && moved_y() == 11);
-    reset(); edge(SCROLL_DIRECTION_RIGHT); keys[SDL_SCANCODE_RIGHT] = true; run(60, 600);
-    assert(moved_x() == 6000); /* A held key owns the shared rate slot. */
 
     void world_map(int direction);
     scroll_set_scroll_func(world_map);
@@ -742,42 +695,6 @@ int main(int argc, char** argv)
     }
     reset(); edge(SCROLL_DIRECTION_RIGHT); active = false; run(60, 60); active = true;
     assert(!moves && !moved_x());
-
-    /* The perception limit and the map edge are reached, never crossed. */
-    static const char* const speeds[] = { "100", "150", "200", "250", "300" };
-    for (int map = 0; map < 2; ++map) {
-        for (perception = 1; perception <= 20; ++perception) {
-            scroll_distance_set(map ? 0 : 10);
-            tiles = map ? 60 + perception : 1000000;
-            int limit_x = 80 * (perception / 2 + 3), limit_y = limit_x / 2;
-            for (int d = 0; d < 8; ++d) {
-                /* The engine checks map edges only in the upper half of the map. */
-                if (map && d >= SCROLL_DIRECTION_DOWN_RIGHT && d <= SCROLL_DIRECTION_DOWN_LEFT) continue;
-                int64_t end_x = 0, end_y = 0;
-                for (int s = 0; s < 5; ++s) {
-                    percent(speeds[s]); reset(); edge(d); run(60, 600);
-                    if (map) {
-                        int64_t loc;
-                        assert(location_at(0, 0, &loc) && location_at(width, 0, &loc)
-                            && location_at(0, height, &loc) && location_at(width, height, &loc));
-                    } else {
-                        assert(moved_x() < limit_x && moved_y() < limit_y);
-                    }
-                    int64_t far_x = moved_x(), far_y = moved_y();
-                    run(60, 60); /* At rest: more pushing changes nothing. */
-                    assert(moved_x() == far_x && moved_y() == far_y);
-                    if (s == 0) { end_x = far_x; end_y = far_y; }
-                    assert(llabs(far_x - end_x) < 24 && llabs(far_y - end_y) < 24);
-                    /* Whole multiples stop on exactly the native pixel. */
-                    if (s % 2 == 0 && d % 2 == 0) assert(far_x == end_x && far_y == end_y);
-                    /* Coming back is not trapped. */
-                    tick(100000000); edge((d + 4) % 8); run(60, 4);
-                    assert(moved_x() + moved_y() < far_x + far_y);
-                }
-            }
-        }
-    }
-    perception = 8; tiles = 1000000; scroll_distance_set(0);
 
     check_even();
     check_limit();
@@ -824,7 +741,6 @@ int main(int argc, char** argv)
         assert(scroll_edge_speed_get() == bad[i].value);
     }
     settings_exit(&settings);
-#endif
     puts("PASS: edge speed by frame rate and zoom, even panning, isolation, limits, guards and persistence");
 }
 void world_map(int direction) { (void)direction; ++world_map_calls; }
@@ -844,34 +760,33 @@ with tempfile.TemporaryDirectory() as directory:
     (path / "test.c").write_text(CODE)
     def build(scroll, output):
         subprocess.run([*shlex.split(os.environ.get("CC", "cc")), "-std=gnu17", "-Wall", "-Werror",
-                        *(["-DBASE"] if BASE else []), "-I", str(path), "-I", str(SOURCE), "test.c",
+                        "-I", str(path), "-I", str(SOURCE), "test.c",
                         str(scroll), str(ROOT / "source/src/game/settings.c"),
                         "-o", output], cwd=path, check=True)
 
     build(SOURCE / "game/scroll.c", "test")
     result = subprocess.run(["./test"], cwd=path, check=True, stdout=subprocess.PIPE, text=True).stdout
-    print(result if BASE or os.environ.get("ARC_EDGE_SCROLL_TRACE") else result.splitlines()[-1])
+    print(result.splitlines()[-1])
 
-    if not BASE:
-        # Each part of the moving limit is needed, and so is each reset.
-        source = (SOURCE / "game/scroll.c").read_text()
-        clock = "    Uint64 now = SDL_GetTicksNS();\n    int64_t actor"
-        parts = {
-            "tile": (" + obj_field_int32_get(actor, OBJ_F_OFFSET_X)", ""),
-            "whole": ("return SDL_clamp(step, -room, room);", "return abs(step) <= room ? step : 0;"),
-            "no_mean": ("SCROLL_ANCHOR_MEAN_NS ((Uint64)300", "SCROLL_ANCHOR_MEAN_NS ((Uint64)1"),
-            "passes": (clock, "    static Uint64 now;\n    now += SCROLL_EVEN_FIRST_NS;\n    int64_t actor"),
-            "mean_only": ("-SDL_min(offset, mean) : SDL_max(offset, mean)", "-mean : mean"),
-            "actor": ("        || scroll_anchor.actor != actor\n", ""),
-            "idle": ("    if (idle\n        || scroll_anchor.actor", "    if (scroll_anchor.count == 0\n        || scroll_anchor.actor"),
-            "direction": ("idle || scroll_anchor.direction != direction", "idle"),
-        }
-        for name, (old, new) in parts.items():
-            assert source.count(old) == 1, name
-            (path / f"{name}.c").write_text(source.replace(old, new))
-            build(path / f"{name}.c", name)
-            broken = subprocess.run([f"./{name}", "limit"], cwd=path, stderr=subprocess.PIPE, text=True)
-            assert broken.returncode and "Assertion" in broken.stderr, (name, broken)
-            if os.environ.get("ARC_EDGE_SCROLL_TRACE"):
-                print(name, broken.stderr.strip())
-        print("PASS: the limit follows a running actor evenly; " + ", ".join(parts) + " variants fail")
+    # Each part of the moving limit is needed, and so is each reset.
+    source = (SOURCE / "game/scroll.c").read_text()
+    clock = "    Uint64 now = SDL_GetTicksNS();\n    int64_t actor"
+    parts = {
+        "tile": (" + obj_field_int32_get(actor, OBJ_F_OFFSET_X)", ""),
+        "whole": ("return SDL_clamp(step, -room, room);", "return abs(step) <= room ? step : 0;"),
+        "no_mean": ("SCROLL_ANCHOR_MEAN_NS ((Uint64)300", "SCROLL_ANCHOR_MEAN_NS ((Uint64)1"),
+        "passes": (clock, "    static Uint64 now;\n    now += SCROLL_EVEN_FIRST_NS;\n    int64_t actor"),
+        "mean_only": ("-SDL_min(offset, mean) : SDL_max(offset, mean)", "-mean : mean"),
+        "actor": ("        || scroll_anchor.actor != actor\n", ""),
+        "idle": ("    if (idle\n        || scroll_anchor.actor", "    if (scroll_anchor.count == 0\n        || scroll_anchor.actor"),
+        "direction": ("idle || scroll_anchor.direction != direction", "idle"),
+    }
+    for name, (old, new) in parts.items():
+        assert source.count(old) == 1, name
+        (path / f"{name}.c").write_text(source.replace(old, new))
+        build(path / f"{name}.c", name)
+        broken = subprocess.run([f"./{name}", "limit"], cwd=path, stderr=subprocess.PIPE, text=True)
+        assert broken.returncode and "Assertion" in broken.stderr, (name, broken)
+        if os.environ.get("ARC_EDGE_SCROLL_TRACE"):
+            print(name, broken.stderr.strip())
+    print("PASS: the limit follows a running actor evenly; " + ", ".join(parts) + " variants fail")

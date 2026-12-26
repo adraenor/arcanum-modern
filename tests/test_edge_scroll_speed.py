@@ -443,69 +443,126 @@ static void check_even(void)
 static const int way_x[8] = { 0, 1, 1, 1, 0, -1, -1, -1 }, way_y[8] = { -1, -1, 0, 1, 1, 1, 0, -1 };
 static int64_t view_x(void) { return start_x - location_origin_x; }
 static int64_t view_y(void) { return start_y - location_origin_y; }
-static uint64_t pose_ns;
-static void walk(int rate, int direction, int step_x, int step_y)
+/* Walking poses are uneven, five to a stride. Some arrive a frame late. */
+static const int shapes[3][5] = { { 2, 8, 18, 19, 9 }, { 16, 3, 11, 5, 17 }, { 11, 11, 11, 11, 11 } };
+static uint64_t pose_ns, pose_length = 50000000;
+static unsigned pose_index, pose_shape, pose_seed;
+static bool pose_late, late_poses;
+static void step_actor(int direction)
+{
+    int step = shapes[pose_shape][pose_index++ % 5], who = selected ? 2 : 1;
+    actor_x[who] += way_x[direction] * step;
+    /* Half as far vertically, on whole pixels: odd halves alternate. */
+    actor_y[who] += way_y[direction] * (direction % 4 ? (step + (int)(pose_index & 1)) / 2 : step);
+}
+static void walk(int rate, int direction)
 {
     uint64_t ns = UINT64_C(1000000000) / rate;
-    for (pose_ns += ns; pose_ns >= 50000000; pose_ns -= 50000000) {
-        actor_x[selected ? 2 : 1] += way_x[direction] * step_x;
-        actor_y[selected ? 2 : 1] += way_y[direction] * step_y;
+    if (pose_late) { pose_late = false; step_actor(direction); }
+    for (pose_ns += ns; pose_ns >= pose_length; pose_ns -= pose_length) {
+        pose_seed = pose_seed * 1103515245 + 12345;
+        if (late_poses && (pose_seed >> 16) % 5 == 0) pose_late = true;
+        else step_actor(direction);
     }
     tick(ns);
     pass();
 }
+static void rest(int frames)
+{
+    for (int i = 0; i < frames; ++i) { tick(16666667); pass(); }
+}
 static void at_limit(const char* speed, int direction, int rate)
 {
-    percent(speed); even("1"); reset(); pose_ns = 0; hold(direction, false);
+    percent(speed); even("1"); reset(); hold(direction, false);
+    pose_ns = 0; pose_index = 0; pose_shape = 0; pose_late = late_poses = false; pose_length = 50000000;
     for (int i = 0; i < rate * 3; ++i) { tick(UINT64_C(1000000000) / rate); pass(); }
 }
-static void check_running(bool stops_only)
+/* How far the view is ahead of the actor's exact position, in the direction of the pan. */
+static int64_t ahead_x(int d) { return way_x[d] * (view_x() - actor_x[selected ? 2 : 1]); }
+static int64_t ahead_y(int d) { return way_y[d] * (view_y() - actor_y[selected ? 2 : 1]); }
+static void check_running(void)
 {
     static const int rates[] = { 60, 75, 90, 144 };
-    static const char* const speeds[] = { "100", "150", "300" };
+    static const char* const speeds[] = { "150", "300" };
+    static int64_t path[1024];
     perception = 8; tiles = 1000000; scroll_distance_set(10); scroll_fps_set(35);
-    for (unsigned s = 0; s < 3; ++s) for (unsigned r = 0; r < 4; ++r) for (int d = 0; d < 8; ++d) {
-        int step_x = d % 2 ? 16 : 14, step_y = d % 2 ? 8 : 10, still = 0;
-        at_limit(speeds[s], d, rates[r]);
-        for (int i = 0; i < rates[r] * 6; ++i) {
+    for (unsigned s = 0; s < 2; ++s) for (unsigned r = 0; r < 4; ++r) for (int d = 0; d < 8; ++d)
+    for (unsigned shape = 0; shape < 3; ++shape) for (unsigned first = 0; first < 5; ++first) for (int fast = 0; fast < 2; ++fast) {
+        int rate = rates[r], count = rate * 4, window = (rate + 10) / 20, still = 0;
+        at_limit(speeds[s], d, rate);
+        pose_shape = shape; pose_index = first; pose_seed = first * 7 + shape; late_poses = true;
+        if (fast) pose_length = 30000000; /* Speed 20. */
+        for (int i = 0; i < count; ++i) {
             int64_t x = view_x(), y = view_y();
-            walk(rates[r], d, step_x, step_y);
-            x = llabs(view_x() - x); y = llabs(view_y() - y);
-            still = x + y ? 0 : still + 1;
-            if (i < rates[r] / 2) continue; /* The first poses set the rhythm. */
-            assert(still <= 1);
-            if (stops_only) continue;
-            assert(x <= 1000 / rates[r] && y <= 1000 / rates[r]); /* The hero's speed, no bursts. */
+            walk(rate, d);
+            assert(ahead_x(d) <= 559 && ahead_y(d) <= 279); /* Never past the limit of the exact position. */
+            assert(way_x[d] * (view_x() - x) >= 0 && way_y[d] * (view_y() - y) >= 0);
+            path[i] = d % 4 ? llabs(view_x()) : llabs(view_y());
+            if (i < rate / 2) continue; /* The window fills. */
+            still = llabs(view_x() - x) + llabs(view_y() - y) ? 0 : still + 1;
+            assert(still <= (rate == 144));
             assert(cursor == (unsigned)(d + 679));
-            /* Within one pose of the actor's exact position, plus the frame in which that pose is seen. */
-            assert(d % 4 == 0 || llabs(llabs(view_x() - actor_x[1]) - 559) <= step_x + step_x * 20 / rates[r] + 1);
-            assert(d % 4 == 2 || llabs(llabs(view_y() - actor_y[1]) - 279) <= step_y + step_y * 20 / rates[r] + 1);
+        }
+        /* Speed of the ground over any 50 ms. Whole pixels alone may add one to each end. */
+        int64_t low = INT64_MAX, high = 0;
+        for (int i = rate / 2; i + window < count; ++i) {
+            int64_t moved = path[i + window] - path[i];
+            low = SDL_min(low, moved); high = SDL_max(high, moved);
+        }
+        int64_t mean = (path[count - 1] - path[rate / 2]) * window * 100 / (count - 1 - rate / 2);
+        assert((high - low) * 100 <= mean * 40 / 100 + 100);
+    }
+    /* Every display shows the same path. */
+    int64_t base[12];
+    for (unsigned r = 0; r < 4; ++r) {
+        at_limit("150", SCROLL_DIRECTION_LEFT, rates[r]);
+        for (int third = 0; third < 12; ++third) {
+            for (int i = 0; i < (rates[r] + third % 3) / 3; ++i) walk(rates[r], SCROLL_DIRECTION_LEFT);
+            if (r == 0) base[third] = view_x();
+            assert(llabs(view_x() - base[third]) <= 5);
         }
     }
 }
 static void check_limit(void)
 {
-    check_running(false);
-    /* The actor stops: the view rests within 150 ms, one pixel inside the limit. The cursor follows after 250 ms. */
-    for (int d = 0; d < 8; ++d) {
-        at_limit("100", d, 60);
+    check_running();
+    /* The actor stops: the view rests within 350 ms, one pixel inside the limit, and the cursor follows after 250 ms. */
+    for (int d = 0; d < 8; ++d) for (int first = 0; first < 5; ++first) {
+        at_limit("150", d, 60);
         assert(d % 4 == 0 || llabs(view_x()) == 559);
         assert(d % 4 == 2 || llabs(view_y()) == 279);
         assert(cursor == 678);
-        for (int i = 0; i < 120; ++i) walk(60, d, d % 2 ? 16 : 14, d % 2 ? 8 : 10);
-        for (int i = 0; i < 9; ++i) { tick(16666667); pass(); }
+        for (int i = 0; i < 120 + first * 3; ++i) walk(60, d);
         int64_t x = view_x(), y = view_y();
-        assert(d % 4 == 0 || llabs(x - actor_x[1]) == 559);
-        assert(d % 4 == 2 || llabs(y - actor_y[1]) == 279);
+        for (int i = 0; i < 21; ++i) {
+            rest(1);
+            assert(way_x[d] * (view_x() - x) >= 0 && way_y[d] * (view_y() - y) >= 0);
+            x = view_x(); y = view_y();
+            assert(ahead_x(d) <= 559 && ahead_y(d) <= 279);
+        }
+        assert(d % 4 == 0 || ahead_x(d) == 559);
+        assert(d % 4 == 2 || ahead_y(d) == 279);
         assert(cursor == (unsigned)(d + 679));
-        for (int i = 0; i < 20; ++i) { tick(16666667); pass(); }
+        rest(20);
         assert(view_x() == x && view_y() == y && cursor == 678);
         /* He turns back: nothing pulls the view, outward is closed, toward him is open at full speed. */
-        for (int i = 0; i < 60; ++i) { walk(60, (d + 4) % 8, 14, 8); assert(view_x() == x && view_y() == y); }
+        for (int i = 0; i < 60; ++i) { walk(60, (d + 4) % 8); assert(view_x() == x && view_y() == y); }
         hold((d + 4) % 8, false);
-        for (int i = 0; i < 60; ++i) { tick(16666667); pass(); }
-        assert(d % 4 == 0 || llabs(llabs(view_x() - x) - (d % 2 ? 840 : 700)) <= 14);
-        assert(d % 4 == 2 || llabs(llabs(view_y() - y) - (d % 2 ? 420 : 350)) <= 7);
+        rest(60);
+        assert(d % 4 == 0 || llabs(llabs(view_x() - x) - (d % 2 ? 1260 : 1050)) <= 20);
+        assert(d % 4 == 2 || llabs(llabs(view_y() - y) - (d % 2 ? 630 : 525)) <= 10);
+    }
+    /* He turns round in mid-run: his exact position closes the way out while the mean still moves on. */
+    for (int d = 0; d < 8; ++d) for (int first = 0; first < 5; ++first) {
+        at_limit("150", d, 60);
+        for (int i = 0; i < 120 + first * 3; ++i) walk(60, d);
+        for (int i = 0; i < 40; ++i) {
+            int64_t x = view_x(), y = view_y();
+            walk(60, (d + 4) % 8);
+            assert(way_x[d] * (view_x() - x) >= 0 && way_y[d] * (view_y() - y) >= 0);
+            assert(view_x() == x || ahead_x(d) <= 559);
+            assert(view_y() == y || ahead_y(d) <= 279);
+        }
     }
     /* One axis at the limit: the other keeps its full step, and nothing is carried over from what was cut. */
     at_limit("100", SCROLL_DIRECTION_LEFT, 60);
@@ -526,8 +583,25 @@ static void check_limit(void)
     actor_x[2] = 47; selected = 2;
     for (int i = 0; i < 60; ++i) { tick(16666667); pass(); assert(view_x() == -559); }
     actor_x[2] = 0; tick(16666667); pass();
-    for (int i = 0; i < 30; ++i) walk(60, SCROLL_DIRECTION_LEFT, 14, 0);
+    for (int i = 0; i < 60; ++i) walk(60, SCROLL_DIRECTION_LEFT);
     assert(view_x() < -640 && actor_x[1] == 0);
+    /* Nor does an actor or a pause whose distance could pass for a step. */
+    at_limit("100", SCROLL_DIRECTION_LEFT, 60);
+    actor_x[2] = -40; selected = 2;
+    rest(5);
+    assert(view_x() == -599);
+    at_limit("100", SCROLL_DIRECTION_LEFT, 60);
+    hold(0, true); keys[0] = false; rest(17);
+    actor_x[1] = -40; hold(SCROLL_DIRECTION_LEFT, false);
+    rest(5);
+    assert(view_x() == -599);
+    /* A new direction gets its own 250 ms before the cursor calls an axis blocked. */
+    at_limit("100", SCROLL_DIRECTION_LEFT, 60);
+    hold(SCROLL_DIRECTION_DOWN_LEFT, false);
+    rest(3);
+    assert(cursor == SCROLL_DIRECTION_DOWN_LEFT + 679);
+    rest(17);
+    assert(cursor == SCROLL_DIRECTION_DOWN + 679);
     selected = 0;
     /* A floating actor bobs in place: the view settles. */
     at_limit("100", SCROLL_DIRECTION_UP, 60);
@@ -552,21 +626,21 @@ static void check_limit(void)
     for (int i = 0; i < 60; ++i) { tick(16666667); pass(); }
     actor_x[1] -= 14;
     int64_t from = view_x();
-    for (int i = 0; i < 12; ++i) { tick(16666667); pass(); }
+    rest(20);
     assert(from - view_x() == 14);
     /* The map edge holds with a walking actor. */
     tiles = 70; perception = 20;
     at_limit("300", SCROLL_DIRECTION_UP, 60);
     for (int i = 0; i < 120; ++i) {
         int64_t loc;
-        walk(60, SCROLL_DIRECTION_UP, 0, 10);
+        walk(60, SCROLL_DIRECTION_UP);
         assert(location_at(0, 0, &loc) && location_at(width, 0, &loc));
     }
     /* Switched off, the steps are the original ones: whole, by tile. */
     tiles = 1000000; perception = 8; percent(NULL); reset(); pose_ns = 0; hold(SCROLL_DIRECTION_LEFT, false);
     for (int i = 0; i < 180; ++i) { tick(16666667); pass(); }
     for (int i = 0; i < 360; ++i) {
-        before = view_x(); walk(60, SCROLL_DIRECTION_LEFT, 14, 0);
+        before = view_x(); walk(60, SCROLL_DIRECTION_LEFT);
         assert(view_x() == before || before - view_x() == 20);
     }
     perception = 8; scroll_distance_set(0); percent(NULL); reset();
@@ -602,7 +676,7 @@ int main(int argc, char** argv)
     scroll_fps_set(35); /* highres_config default: one step per 28 ms */
     scroll_distance_set(0);
 #ifndef BASE
-    if (argc > 1) { check_running(true); return 0; }
+    if (argc > 1) { check_limit(); return 0; }
 #endif
 
     /* Default trace, also printed for the base revision. */
@@ -779,17 +853,25 @@ with tempfile.TemporaryDirectory() as directory:
     print(result if BASE or os.environ.get("ARC_EDGE_SCROLL_TRACE") else result.splitlines()[-1])
 
     if not BASE:
-        # Each part of the moving limit is needed: without any one of them the pan stands still again.
+        # Each part of the moving limit is needed, and so is each reset.
         source = (SOURCE / "game/scroll.c").read_text()
+        clock = "    Uint64 now = SDL_GetTicksNS();\n    int64_t actor"
         parts = {
             "tile": (" + obj_field_int32_get(actor, OBJ_F_OFFSET_X)", ""),
-            "pose": ("scroll_anchor.duration > 0\n        ? SDL_min(", "false\n        ? SDL_min("),
             "whole": ("return SDL_clamp(step, -room, room);", "return abs(step) <= room ? step : 0;"),
+            "no_mean": ("SCROLL_ANCHOR_MEAN_NS ((Uint64)300", "SCROLL_ANCHOR_MEAN_NS ((Uint64)1"),
+            "passes": (clock, "    static Uint64 now;\n    now += SCROLL_EVEN_FIRST_NS;\n    int64_t actor"),
+            "mean_only": ("-SDL_min(offset, mean) : SDL_max(offset, mean)", "-mean : mean"),
+            "actor": ("        || scroll_anchor.actor != actor\n", ""),
+            "idle": ("    if (idle\n        || scroll_anchor.actor", "    if (scroll_anchor.count == 0\n        || scroll_anchor.actor"),
+            "direction": ("idle || scroll_anchor.direction != direction", "idle"),
         }
         for name, (old, new) in parts.items():
             assert source.count(old) == 1, name
             (path / f"{name}.c").write_text(source.replace(old, new))
             build(path / f"{name}.c", name)
-            broken = subprocess.run([f"./{name}", "running"], cwd=path, stderr=subprocess.PIPE, text=True)
-            assert broken.returncode and "still <= 1" in broken.stderr, (name, broken)
-        print("PASS: the limit follows a running actor; tile, pose and whole-step variants fail")
+            broken = subprocess.run([f"./{name}", "limit"], cwd=path, stderr=subprocess.PIPE, text=True)
+            assert broken.returncode and "Assertion" in broken.stderr, (name, broken)
+            if os.environ.get("ARC_EDGE_SCROLL_TRACE"):
+                print(name, broken.stderr.strip())
+        print("PASS: the limit follows a running actor evenly; " + ", ".join(parts) + " variants fail")

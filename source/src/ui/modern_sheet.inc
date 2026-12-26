@@ -170,21 +170,29 @@ static void sheet_face(SDL_FRect r,int action,bool available,bool selected)
 
 static void sheet_adjust_button(SDL_FRect r,int action,int art,bool enabled)
 {
-    if(sheet_texture)sheet_face(r,action,enabled,false);
+    tig_art_id_t id;
+    bool skill_or_stat=(action>=600 && action<608) || (action>=620 && action<640);
+    if(sheet_texture && (!skill_or_stat || tig_art_interface_id_create(art,0,0,0,&id)!=TIG_OK || !art_get(id)))
+        sheet_face(r,action,enabled,false);
     else top_bar_native_button(r,action,art,true,enabled);
 }
 
 static void sheet_icon(SDL_FRect r,int action,int number,const char* label,bool selected)
 {
-    if(sheet_texture) {
+    // Use native button frames for the header tabs and skill groups.
+    // Keep the painted face if the corresponding interface art is missing.
+    bool native_button=(action>=651 && action<=654) || (action>=684 && action<=687);
+    tig_art_id_t id;
+    bool native=(!sheet_texture || native_button) && number>=0
+        && tig_art_interface_id_create(number,0,0,0,&id)==TIG_OK && art_get(id);
+    if(sheet_texture && !native) {
         // Use the original discipline and college glyphs inside the HD bezels.
         if(action>=660 && action<676 && number>=0)draw_art(number,r,true);
         sheet_face(r,action,true,selected);
         sheet_hint(r,label);
         return;
     }
-    tig_art_id_t id;
-    if(number<0 || tig_art_interface_id_create(number,0,0,0,&id)!=TIG_OK || !art_get(id)) {
+    if(!native) {
         sheet_tab(r,action,label,selected);
         return;
     }
@@ -408,8 +416,9 @@ static void sheet_skills_panel(int64_t obj,SDL_FRect board)
 {
     const int group_x[]={524,578,632,687};
     const float group_center[]={540,594.5f,648.5f,702};
+    const int group_width[]={32,33,34,32};
     for(int i=0;i<4;i++) {
-        SDL_FRect icon=sheet_texture?sheet_centered(board,group_center[i],95.5f,30,30)
+        SDL_FRect icon=sheet_texture?sheet_centered(board,group_center[i],95.5f,group_width[i],32)
             :sheet_rect(board,group_x[i],80,32,32);
         sheet_icon(icon,684+i,302+i,character_text(135+i),sheet_page==i);
     }

@@ -209,6 +209,7 @@ static void draw_pad_options(float x,float y,float w);
 static bool pad_options_action(int action);
 static bool pad_world_ready(void);
 static bool pad_target_locked(void);
+static int64_t pad_locked_portrait(void);
 static bool pad_combat_preview(ModernCombatPreview* preview);
 static void pad_draw_silhouette(int64_t obj,TigRect rect,float sx,float sy,SDL_Color tint);
 static void portrait_target_reset(void);

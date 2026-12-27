@@ -395,7 +395,7 @@ static void draw_tactical_preview(void)
             y=fmaxf(8,target.y*sy-height-8);
     } else if(p->target && p->target==modern_portrait_target()) {
         /* Beside the initiative bar, clear of the information panel and the target. */
-        x=(canvas_w-width)/2;y=154;
+        x=(canvas_w-width)/2;y=gamepad.active?238:154;
         TigRect target;object_get_rect(p->target,0,&target);
         float sx=canvas_w/hrp_iso_window_width_get(),sy=canvas_h/hrp_iso_window_height_get();
         if(target.x*sx<x+width && (target.x+target.width)*sx>x && (target.y+target.height)*sy>y && target.y*sy<y+height)
@@ -501,6 +501,7 @@ static void draw_tactical_hud(void)
     button((SDL_FRect){tx+31,43,31,25},1101,"<",-1,false,tactical_page>0);
     button((SDL_FRect){tx+71,43,31,25},1102,">",-1,false,(tactical_page+1)*10<tactical_count);
     int64_t target=modern_portrait_target();
+    if(!target)target=pad_locked_portrait();
     for(int j=0;j<10;j++){
         int i=tactical_page*10+j;if(i>=tactical_count)break;
         int64_t obj=tactical_order_actor(i);if(!obj)continue;
@@ -516,7 +517,7 @@ static void draw_tactical_hud(void)
         text_compact(game_text(name),x+38,20,32,false,menu_control_color(rect,selected,true));
         int hp=object_hp_max(obj);float fraction=hp>0?(float)object_hp_current(obj)/hp:0;
         fill((SDL_FRect){x+38,49,30*fmaxf(0,fminf(1,fraction)),4},(player_is_local_pc_obj(obj) || player_is_local_pc_obj(critter_pc_leader_get(obj)))?(SDL_Color){107,176,116,255}:(SDL_Color){190,74,57,255});
-        if(inside(rect,mouse_x,mouse_y)){
+        if(!modern_gamepad_pointer_parked() && inside(rect,mouse_x,mouse_y)){
             hud_control_hint(game_text(name),rect,rect.x+rect.w/2,540);
         }
     }

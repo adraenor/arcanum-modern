@@ -263,11 +263,12 @@ also right-click the ground. Right-click a familiar’s portrait to give orders
 or dismiss it permanently.
 
 **Combat** starts in turn-based mode. Use the initiative bar to switch between
-allies with consecutive turns and action points left. In a crowd, point at an
-enemy’s portrait there to see who they are, with a red ring around them and the
-cost of attacking. Click the portrait to attack them or use the selected spell,
-skill or item. If they are off screen, the click brings them into view instead;
-right-click always does only that. **End turn** affects only the
+allies with consecutive turns and action points left. Point at an enemy’s portrait
+with the mouse or right stick to highlight them and preview the attack cost.
+Click or press **A / Cross** to attack or use the selected spell, skill or item.
+If the enemy is off screen, the first press brings them into view. Right-click
+or press **Y / Triangle** to center the camera without acting.
+**End turn** affects only the
 selected character. Choose **Auto allies** or **Manual allies** beside the combat
 log. In real time, the other companions act on their own. Press **Space** to
 switch modes. Returning to turn-based combat resumes the round with the same

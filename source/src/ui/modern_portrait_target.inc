@@ -7,7 +7,7 @@ enum { PORTRAIT_NO_BAR=-2, PORTRAIT_SETTLE=600 };
  * the previous fighter must not become orders against the next one: they count
  * for nothing until the button has rested for a moment. */
 static struct { int slot; int64_t obj; Uint64 settled; } portrait_hover={.slot=PORTRAIT_NO_BAR};
-static struct { int64_t obj,actor; ObjectID id; int mode; bool look; } portrait_pressed;
+static struct { int64_t obj,actor; ObjectID id; int mode; bool look,pad; } portrait_pressed;
 
 static int64_t portrait_target_viewer(void)
 {
@@ -26,9 +26,10 @@ static bool portrait_target_hostile(int64_t obj,int64_t actor)
 /* Column under the pointer, -1 beside the portraits. */
 static int portrait_slot(void)
 {
-    if(gamepad.active || !tactical_active() || mainmenu_ui_is_active() || native_panel() || journal || !hud || hud_hidden)
+    if(!tactical_active() || mainmenu_ui_is_active() || native_panel() || journal || !hud || hud_hidden)
         return PORTRAIT_NO_BAR;
-    for(int j=0;j<10 && !pointer_outside;j++)if(inside(tactical_order_rect(j),mouse_x,mouse_y))return j;
+    if(gamepad.active ? modern_gamepad_pointer_parked() : pointer_outside)return -1;
+    for(int j=0;j<10;j++)if(inside(tactical_order_rect(j),mouse_x,mouse_y))return j;
     return -1;
 }
 
@@ -59,7 +60,7 @@ static void portrait_target_tick(void)
         bool bar_moved=slot==portrait_hover.slot || portrait_hover.slot==PORTRAIT_NO_BAR;
         portrait_hover.settled=bar_moved?SDL_GetTicks()+PORTRAIT_SETTLE:0;
         tactical_preview_time=0;tactical_has_preview=false;
-    } else if(portrait_settling() && SDL_GetMouseState(NULL,NULL))portrait_hover.settled=SDL_GetTicks()+PORTRAIT_SETTLE;
+    } else if(!gamepad.active && portrait_settling() && SDL_GetMouseState(NULL,NULL))portrait_hover.settled=SDL_GetTicks()+PORTRAIT_SETTLE;
     portrait_hover.slot=slot;portrait_hover.obj=obj;
 }
 
@@ -90,6 +91,7 @@ static bool portrait_target_press(int button,int action)
     bool look=button==SDL_BUTTON_RIGHT && portrait_slot()>=0 && portrait_target_hostile(obj,portrait_target_viewer());
     if(look || (button==SDL_BUTTON_LEFT && obj && portrait_target_ready(obj))) {
         portrait_pressed.obj=obj;portrait_pressed.id=obj_get_id(obj);portrait_pressed.look=look;
+        portrait_pressed.pad=gamepad.active;
         portrait_pressed.actor=combat_input_actor();portrait_pressed.mode=intgame_mode_get();
     }
     return button==SDL_BUTTON_LEFT || look;
@@ -101,10 +103,12 @@ static bool portrait_target_click(int64_t obj)
     int64_t actor=combat_input_actor(),pressed=portrait_pressed.obj;
     bool same=pressed==obj && objid_is_equal(portrait_pressed.id,obj_get_id(obj));
     portrait_pressed.obj=OBJ_HANDLE_NULL;
+    if(pressed && portrait_pressed.pad!=gamepad.active)return true;
     if(pressed && portrait_pressed.look) {
         if(same)tactical_camera_focus(obj,false);
         return true;
     }
+    if(gamepad.active && pressed && (!same || modern_portrait_target()!=obj))return true;
     if(same && portrait_pressed.actor==actor && portrait_pressed.mode==intgame_mode_get() && portrait_target_ready(obj)) {
         /* Same route as a click on the character in the world. */
         TargetDescriptor target={.obj=obj,.is_loc=false};
@@ -113,7 +117,7 @@ static bool portrait_target_click(int64_t obj)
         sub_54EA80(&target);
         return true;
     }
-    if(gamepad.active || !portrait_target_hostile(obj,portrait_target_viewer()))return false;
+    if(!portrait_target_hostile(obj,portrait_target_viewer()))return false;
     combat_log_engagement(portrait_target_viewer(),obj,portrait_settling()?"portrait_ignored":"portrait_view");
     return portrait_settling();
 }

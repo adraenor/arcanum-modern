@@ -225,6 +225,7 @@ Choose an AZERTY or QWERTY preset or customize controls in **Options → Key bin
 | Second quick-slot bar | Hold Shift while using or assigning a slot |
 | Sort inventory / transfer a stack | Middle-click / Shift-click |
 | Interact with scenery / attack it | Left-click / Alt + left-click |
+| Choose a dialogue answer | 1–5, also on the number pad with Num Lock on |
 | Close panel | Escape or Space |
 | Open pause menu | Escape |
 

@@ -3196,8 +3196,15 @@ void sub_44B8F0(ScriptFocusObject type, ObjectList* l)
     case SFO_ANY_PORTAL_IN_VICINITY:
     case SFO_EVERY_ITEM_IN_VICINITY:
     case SFO_ANY_ITEM_IN_VICINITY:
-        if (l->head != NULL) {
+        // A vicinity query can lock sectors even when no objects match.
+        if (l->head != NULL || l->num_sectors > 0) {
+            static bool logged_empty_query;
+            bool empty = l->head == NULL;
             object_list_destroy(l);
+            if (empty && !logged_empty_query) {
+                logged_empty_query = true;
+                gamelib_save_log("script_sector_release", "empty_vicinity");
+            }
         }
         break;
     default:

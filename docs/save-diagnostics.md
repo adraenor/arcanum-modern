@@ -42,6 +42,7 @@ descriptions or serialized character data. Timing has one-second resolution.
 | `save_io_error` | Ledger or publication failure before a retry or recovery attempt. |
 | `save_copy` | A complete manual or quick save was published under the displayed `SlotRxxx` ID. |
 | `save_begin` | Enters the engine save operation. `MdrnAuto` is the autosave staging name, not the final slot. |
+| `script_sector_release` | An empty script search released its sector references. Logged once per process during normal play. |
 | `sector_error` | Gives the map, sector identifier and reference count, or a sector write failure. |
 | `save_failure` | Engine save failed. Read `phase` and preceding sector errors. |
 | `save_success` | Engine save was published. For autosaves, this is still the intermediate staging save. |

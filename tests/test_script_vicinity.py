@@ -23,6 +23,7 @@ code = r"""
 #include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <string.h>
 #define OBJ_HANDLE_NULL 0
 #define VIEW_TYPE_ISOMETRIC 0
 enum { OBJ_F_LOCATION, OBJ_TM_PC=1, OBJ_TM_NPC=2, OBJ_TM_SCENERY=4,
@@ -44,11 +45,27 @@ static int64_t player_get_local_pc_obj(void){return 1;}
 #include <stdlib.h>
 static unsigned int mask;
 static LocRect bounds;
+static bool empty;
+static int references, destroyed, logged;
+static void object_list_destroy(ObjectList* l)
+{
+    references-=l->num_sectors;
+    destroyed++;
+}
+void gamelib_save_log(const char* event,const char* detail)
+{
+    assert(!strcmp(event,"script_sector_release") && !strcmp(detail,"empty_vicinity"));
+    assert(references==0);
+    logged++;
+}
 static void object_list_rect(LocRect* r,unsigned int flags,ObjectList* l)
 {
     static ObjectNode nodes[101];
     mask=flags;
     bounds=*r;
+    l->num_sectors=(flags & (OBJ_TM_SCENERY|OBJ_TM_PORTAL)) ? 2 : 0;
+    references+=l->num_sectors;
+    if(empty){l->head=NULL;return;}
     /* 100 distant props precede the clue in map order on a large viewport. */
     nodes[100]=(ObjectNode){1622,NULL};
     for(int i=0;i<100;i++)nodes[i]=(ObjectNode){i+1,&nodes[i+1]};
@@ -61,6 +78,7 @@ code += function(location, "void convert_screen_to_world_coords(")
 code += function(location, "bool location_screen_rect_to_loc_rect(")
 code += function(script, "static void script_list_vicinity(")
 code += function(script, "int script_resolve_focus_obj(")
+code += function(script, "void sub_44B8F0(")
 code += r"""
 int main(void)
 {
@@ -79,15 +97,34 @@ int main(void)
         for(int j=0;j<5;j++)for(int any=0;any<2;any++){
             assert(script_resolve_focus_obj(types[j]+any,0,&state,objs,&list)==1);
             assert(mask==flags[j] && objs[0]==1622);
+            sub_44B8F0(types[j]+any,&list);
+            assert(references==0);
             assert(bounds.x1==487 && bounds.y1==487 && bounds.x2==512 && bounds.y2==512);
         }
     }
     inv.attachee_obj=LOCATION_MAKE(1,(int64_t)1);
     assert(script_resolve_focus_obj(types[1],0,&state,objs,&list)==100);
     assert(!bounds.x1 && !bounds.y1 && bounds.x2==13 && bounds.y2==13);
+    sub_44B8F0(types[1],&list);
+    assert(references==0 && !logged);
+    destroyed=0;
+    /* An empty scenery or portal query still owns all scanned sectors. */
+    empty=true;
+    ScriptFocusObject queries[]={SFO_EVERY_SCENERY_IN_VICINITY, SFO_ANY_SCENERY_IN_VICINITY,
+        SFO_EVERY_PORTAL_IN_VICINITY, SFO_ANY_PORTAL_IN_VICINITY};
+    for(int i=0;i<100;i++){
+        ScriptFocusObject type=queries[i%4];
+        assert(!script_resolve_focus_obj(type,0,&state,objs,&list));
+        assert(!list.head && references==2);
+        sub_44B8F0(type,&list);
+        assert(references==0);
+    }
+    assert(destroyed==100 && logged==1);
     inv.attachee_obj=0;
     assert(!script_resolve_focus_obj(types[1],0,&state,objs,&list) && !list.head);
-    puts("PASS: fixed quest vicinity, all ten focus types, camera movement, map edge and loop cap");
+    sub_44B8F0(types[1],&list);
+    assert(destroyed==100 && references==0);
+    puts("PASS: script vicinity bounds, loop cap and sector release for empty queries");
 }
 """
 with tempfile.TemporaryDirectory() as tmp:

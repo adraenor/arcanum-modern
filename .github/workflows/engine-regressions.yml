@@ -228,6 +228,7 @@ jobs:
           python3 tests/test_gamepad_inventory.py
           python3 tests/test_inventory_members.py
           python3 tests/test_sheet_members.py
+          python3 tests/test_sheet_shoulders.py
           python3 tests/test_inventory_filters.py
           python3 tests/test_inventory_requirements.py
           python3 tests/test_general_stores.py

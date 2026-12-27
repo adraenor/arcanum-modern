@@ -655,6 +655,18 @@ static bool pad_inventory_switch_member(bool next)
     return true;
 }
 
+/* Attributes, points to spend, then skills. */
+static void pad_sheet_section(bool next)
+{
+    int action=pad_focus_index>=0?pad_focus_nodes[pad_focus_index].action:-1;
+    int section=action>=690 && action<696?0:action>=696 && action<700?1:2;
+    const int starts[]={692,696,651};int desired=starts[(section+(next?1:2))%3];
+    for(int i=0;i<pad_focus_count;i++)if(pad_focus_nodes[i].action==desired) {
+        pad_focus_index=i;pad_cursor_mode=false;modern_pad_menu_pulse(&gamepad);
+        modern_pad_log("sheet-section",section,desired);break;
+    }
+}
+
 static void pad_ui_tick(void)
 {
     Uint64 now=SDL_GetTicks();
@@ -735,12 +747,6 @@ static void pad_ui_tick(void)
             modern_pad_log("loot-all",screen,pending_action);
             return;
         }
-    }
-    /* On the sheet the shoulder buttons change section, so L3 changes member. */
-    if(modal && native_panel()==1 && (pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_LEFT_STICK))
-        && pad_draw_context==screen && pad_action_available(2410)) {
-        pending_action=2410;
-        return;
     }
     if(modal && (native_panel()==2 || native_panel()==5) && (pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_WEST))) {
         if(!pad_cursor_mode && pad_focus_index>=0) {
@@ -850,14 +856,12 @@ static void pad_ui_tick(void)
             bool next=(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER))!=0;
             SDL_Event page={0};page.type=SDL_EVENT_KEY_DOWN;page.key.scancode=next?SDL_SCANCODE_PAGEDOWN:SDL_SCANCODE_PAGEUP;
             if(pad_cycle_menu(next?1:-1))return;
+            if(native_panel()==1 && pad_draw_context==screen && pad_action_available(2410)) {
+                pending_action=next?2410:2411;pad_focus_index=-1;modern_pad_menu_pulse(&gamepad);
+                return;
+            }
             if(pad_sheet()) {
-                int action=pad_focus_index>=0?pad_focus_nodes[pad_focus_index].action:-1;
-                int section=action>=690 && action<696?0:action>=696 && action<700?1:2;
-                const int starts[]={692,696,651};int desired=starts[(section+(next?1:2))%3];
-                for(int i=0;i<pad_focus_count;i++)if(pad_focus_nodes[i].action==desired) {
-                    pad_focus_index=i;pad_cursor_mode=false;modern_pad_menu_pulse(&gamepad);
-                    modern_pad_log("sheet-section",section,desired);break;
-                }
+                pad_sheet_section(next);
             } else if(native_panel()==2) {
                 if(!pad_inventory_switch_member(next))inventory_scroll(next?1:-1);
             }
@@ -884,6 +888,9 @@ static void pad_ui_tick(void)
         inventory_filter = (inventory_filter + (next ? 1 : 4)) % 5;
         modern_pad_menu_pulse(&gamepad);
         modern_pad_log("inv-filter", inventory_filter, next);
+    } else if(!pad_radial && native_panel()==1 && rt_edge && pad_action_available(2410)) {
+        /* The shoulder buttons change member here. */
+        pad_sheet_section(true);
     } else if(!pad_radial && (gamepad.left_trigger || gamepad.right_trigger)) {
         float amount=(gamepad.right_trigger?1.0f:0)-(gamepad.left_trigger?1.0f:0);
         if(native_panel()==3)map_zoom(powf(2,amount*seconds),map_destination.x+map_destination.w/2,map_destination.y+map_destination.h/2);
@@ -1168,7 +1175,7 @@ static void pad_draw(void)
     }
     if(pad_sheet()) {
         button_label(0,pad_action_available(2410)
-            ?tr("LT + gauche (-) / droite (+) · LB/RB (zone) · L3 (perso)","LT + left (-) / right (+) · LB/RB (section) · L3 (member)")
+            ?tr("LT + gauche (-) / droite (+) · LB/RB (perso) · RT (zone)","LT + left (-) / right (+) · LB/RB (member) · RT (section)")
             :tr("LT + gauche (-) / droite (+) · LB/RB (zone)","LT + left (-) / right (+) · LB/RB (section)"),
             (SDL_FRect){x+365,y+2,width-373,36},true,MUTED);
     } else if(pad_options()) {

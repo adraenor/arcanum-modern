@@ -292,12 +292,13 @@ In combat, a red outline marks your selected target.
 | Y / Triangle | Ready weapons, equip or remove gear, use or transfer an item, or open orders from a companion’s portrait |
 | Hold LB / L1 | Open quick slots. Hold LT / L2 for the second bar. |
 | Hold RB / R1 | Open the menu wheel |
-| Left stick click (L3) | Switch party members during exploration or on the character sheet, take all loot from a container or corpse, or end your turn in combat |
+| Left stick click (L3) | Switch party members during exploration, take all loot from a container or corpse, or end your turn in combat |
 | Right stick click (R3) | Cycle visible targets |
 | LT / RT (L2 / R2) | Zoom the world or map. In inventory, cycle item categories. |
 | LB / RB (L1 / R1) in inventory | Switch party members outside combat. Scroll when looting or trading. |
+| LB / RB (L1 / R1) on the character sheet | Switch party members. RT / R2 goes to the next section. Alone, LB / RB change section. |
 | LT / L2 on the character sheet | Hold and press left to remove a point or right to add one. Release the direction between adjustments. |
-| LB / RB (L1 / R1) in other panels | Cycle menu choices, tabs, journal chapters, character sheet sections or schematic disciplines. Turn pages in key bindings. |
+| LB / RB (L1 / R1) in other panels | Cycle menu choices, tabs, journal chapters or schematic disciplines. Turn pages in key bindings. |
 | Start / Options | Pause menu |
 | Back / View | Open the journal or skip an optional gamepad tutorial lesson |
 

@@ -29,6 +29,7 @@
 #include "../../third_party/stb/stb_truetype.h"
 #include "modern_portrait_image.inc"
 
+#include "game/ai.h"
 #include "game/anim.h"
 #include "game/background.h"
 #include "game/critter.h"
@@ -176,7 +177,8 @@ static int menu_hovered_action = -1;
 static bool confirming_menu;
 static int confirmation_choice;
 static char confirmation_text[512];
-static int pressed_action = -1, pending_action = -1;
+static int pressed_action = -1, pressed_button, pending_action = -1;
+static bool pointer_outside;
 static int chapter, quest_filter, spread, lines_per_page, spread_count;
 static int entry_count, matched_count;
 static int output_width, output_height;
@@ -208,6 +210,13 @@ static bool pad_options_action(int action);
 static bool pad_world_ready(void);
 static bool pad_target_locked(void);
 static bool pad_combat_preview(ModernCombatPreview* preview);
+static void pad_draw_silhouette(int64_t obj,TigRect rect,float sx,float sy,SDL_Color tint);
+static void portrait_target_reset(void);
+static void portrait_target_tick(void);
+static bool portrait_target_preview(ModernCombatPreview* preview);
+static bool portrait_target_press(int button,int action);
+static bool portrait_target_click(int64_t obj);
+static void draw_portrait_target(void);
 /* The selected page is transient; deferred actions carry an absolute slot. */
 static SDL_Keymod hotbar_mods;
 static int hotbar_offset(void) { return (hotbar_mods & SDL_KMOD_SHIFT) ? 10 : 0; }
@@ -3149,6 +3158,7 @@ void modern_ui_menu_tick(void)
 #include "modern_panels.inc"
 #include "modern_floating_health.inc"
 #include "modern_combat.inc"
+#include "modern_portrait_target.inc"
 #include "modern_party.inc"
 #include "modern_gamepad_ui.inc"
 #include "modern_confirmation.inc"
@@ -3695,6 +3705,8 @@ static bool handle_ui_event(SDL_Event* event)
     bool menu=native_menu();
     if(event->type==SDL_EVENT_WINDOW_MOUSE_LEAVE || event->type==SDL_EVENT_WINDOW_FOCUS_LOST)
         menu_hover_sound(-1);
+    if(event->type==SDL_EVENT_WINDOW_MOUSE_LEAVE)pointer_outside=true;
+    else if(event->type==SDL_EVENT_MOUSE_MOTION || event->type==SDL_EVENT_MOUSE_BUTTON_DOWN)pointer_outside=false;
     if(in_game && fonts[0].texture && !mainmenu_ui_is_active()
         && (event->type==SDL_EVENT_KEY_DOWN || event->type==SDL_EVENT_KEY_UP)
         && event->key.scancode==SDL_SCANCODE_F9) {
@@ -3722,7 +3734,8 @@ static bool handle_ui_event(SDL_Event* event)
         bool over=menu || journal || (hud && hud_region(mouse_x,mouse_y));
         if(event->button.down && over) {
             tactical_pressed_actor=combat_input_actor();
-            click_captured=true;pressed_action=event->button.button==SDL_BUTTON_LEFT?hit(mouse_x,mouse_y):-1;
+            click_captured=true;pressed_button=event->button.button;pressed_action=hit(mouse_x,mouse_y);
+            if(!portrait_target_press(pressed_button,pressed_action))pressed_action=-1;
             if(pressed_action>=300 && pressed_action<320)pressed_action=300+(pressed_action-300)%10+hotbar_offset();
             if(menu)menu_button_sound(pressed_action,TIG_BUTTON_STATE_PRESSED);
             maintained_pressed_id=-1;
@@ -3735,7 +3748,8 @@ static bool handle_ui_event(SDL_Event* event)
         if(!event->button.down && click_captured) {
             int released_action=hit(mouse_x,mouse_y);
             if(released_action>=300 && released_action<320)released_action=300+(released_action-300)%10+hotbar_offset();
-            if(event->button.button==SDL_BUTTON_LEFT && pressed_action==released_action) {
+            if(event->button.button==pressed_button && pressed_action==released_action
+                && (pressed_button==SDL_BUTTON_LEFT || pressed_action>=0)) {
                 if(menu)menu_button_sound(pressed_action,TIG_BUTTON_STATE_RELEASED);
                 pending_action=pressed_action;
             }

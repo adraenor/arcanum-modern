@@ -1864,6 +1864,15 @@ static void panels_tick(void)
     panel_event_count=0;
     binding_tick();
 }
+/* The answer chosen by a number key, or -1. The number pad counts while Num Lock
+ * is on; otherwise its keys are arrows and page keys. */
+static int dialogue_answer_key(int key,int mods)
+{
+    if(key>=SDL_SCANCODE_1 && key<=SDL_SCANCODE_5)return key-SDL_SCANCODE_1;
+    if((mods&SDL_KMOD_NUM) && key>=SDL_SCANCODE_KP_1 && key<=SDL_SCANCODE_KP_5)return key-SDL_SCANCODE_KP_1;
+    return -1;
+}
+
 /* Delay route placement until release; crossing six logical pixels starts a pan. */
 static bool map_drag_event(int type,int button,PanelRegion* region)
 {
@@ -2027,7 +2036,7 @@ static bool panels_event(SDL_Event* event)
             }
             if((p==1 && key_is(KB_CHARACTER,event->key.scancode,event->key.mod)) || (p==3 && key_is(KB_MAP,event->key.scancode,event->key.mod)))pending_action=p==1?720:740;
             if(event->key.scancode==SDL_SCANCODE_ESCAPE || (event->key.scancode==SDL_SCANCODE_SPACE && p!=4))pending_action=p==9?990:p==1?720:p==2?(intgame_mode_get()==INTGAME_MODE_QUANTITY?764:mainmenu_ui_is_active()?737:730):p==3?740:p==6?908:p==7?929:p==8?969:840;
-            if(p==4 && event->key.scancode>=SDL_SCANCODE_1 && event->key.scancode<=SDL_SCANCODE_5)pending_action=800+event->key.scancode-SDL_SCANCODE_1;
+            if(p==4 && dialogue_answer_key(event->key.scancode,event->key.mod)>=0)pending_action=800+dialogue_answer_key(event->key.scancode,event->key.mod);
             if(p==4 && event->key.scancode==SDL_SCANCODE_PAGEDOWN)pending_action=821;
             if(p==4 && event->key.scancode==SDL_SCANCODE_PAGEUP)pending_action=820;
         }

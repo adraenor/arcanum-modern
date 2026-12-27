@@ -208,6 +208,7 @@ typedef enum ModernSaleStatus {
 ModernSaleStatus modern_inventory_sale_status(int64_t item);
 void modern_inventory_toggle_sales(void);
 int64_t modern_inventory_at(int x,int y);
+int modern_inventory_silhouette(int slot);
 void modern_inventory_mouse(int x,int y,int event);
 bool modern_inventory_gamepad_equip(int64_t item);
 void modern_inventory_gamepad_activate(int x,int y,bool secondary);

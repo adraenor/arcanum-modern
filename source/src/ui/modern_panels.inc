@@ -343,6 +343,59 @@ static void inventory_grid(SDL_FRect r,int legacy_x,int legacy_y,int rows,int sc
     }
     SDL_SetRenderClipRect(renderer,NULL);
 }
+static void inventory_detail_update(int64_t pc,int64_t object,int kind)
+{
+    if(object!=inventory_detail_object || kind!=inventory_detail_kind)inventory_detail_scroll=inventory_compare_scroll=0;
+    inventory_detail_object=object;inventory_detail_kind=kind;
+    modern_inventory_details(pc,object,kind,&inventory_details);
+}
+enum { INVENTORY_PC_ATTACK=738, INVENTORY_TARGET_ATTACK=2410 };
+
+static void inventory_stat_icon(int number,SDL_FRect rect)
+{
+    tig_art_id_t aid;
+    if(tig_art_interface_id_create(number,0,0,0,&aid)==TIG_OK
+        && draw_art_id(aid,rect,true)==ART_DRAW_SUBMITTED)return;
+    /* Report each missing native cover or stat icon only once per session. */
+    static unsigned reported;
+    int bit=number>=241 && number<=249?number-241:number==676?9:10;
+    if(reported&(1u<<bit))return;
+    reported|=1u<<bit;
+    char line[128];
+    snprintf(line,sizeof(line),"ticks_ms=%llu event=equipment_art_missing interface=%d",
+        (unsigned long long)SDL_GetTicks(),number);
+    modern_diagnostic_log_append("ArcanumModern/inventory-icons.log",
+        "ArcanumModern/inventory-icons.previous.log",line);
+}
+
+/* Each paper doll owns its two totals. The player also has a narrow rail
+ * while their bag is open in an exchange. */
+static void inventory_totals(SDL_FRect bounds,int64_t actor,bool target,bool on_rack)
+{
+    if(!actor || !obj_type_is_critter(obj_field_int32_get(actor,OBJ_F_TYPE)))return;
+    for(int i=0;i<2;i++) {
+        int action=(target?INVENTORY_TARGET_ATTACK:INVENTORY_PC_ATTACK)+i;
+        SDL_FRect stat=bounds;
+        if(on_rack) {
+            stat.x+=bounds.w*(i?.755f:.045f);
+            stat.y+=bounds.h*.815f;
+            stat.w=bounds.w*.20f;stat.h=bounds.h*.13f;
+        } else stat.y+=i*37;
+        char value[24];snprintf(value,sizeof(value),"%d",i?item_total_defence(actor):item_total_attack(actor));
+        if(on_rack && inventory_rack){
+            if(button_count<MAX_BUTTONS)buttons[button_count++]=(Button){stat,action,true};
+        }else button(stat,action,"",-1,false,true);
+        float size=fminf(stat.h-4,stat.w*.55f);
+        inventory_stat_icon(676+i,(SDL_FRect){stat.x+(i?stat.w-size:0),stat.y+(stat.h-size)/2,size,size});
+        button_label(2,value,(SDL_FRect){stat.x+(i?0:size),stat.y,stat.w-size,stat.h},true,
+            inside(stat,mouse_x,mouse_y)?SHEET_GOLD:SHEET_IVORY);
+        if(inside(stat,mouse_x,mouse_y)) {
+            inventory_detail_update(actor,actor,i+1);
+            hud_control_hint(game_text(modern_intgame_text(i?63:57)),stat,stat.x+stat.w/2,360);
+        }
+    }
+}
+
 static void equipment_slots(SDL_FRect r,int side,int mode,int64_t actor)
 {
     // The equipment artwork is square. Keep its hit targets on the same scale.
@@ -378,14 +431,12 @@ static void equipment_slots(SDL_FRect r,int side,int mode,int64_t actor)
             case OBJ_TYPE_ARMOR:art_field=OBJ_F_ARMOR_PAPER_DOLL_AID;break;
             }
             draw_art_id(obj_field_int32_get(obj,art_field),slot,true);
-        } else if(inside(slot,mouse_x,mouse_y) || inven_ui_drag_item_obj_get())outline(slot,MUTED);
+        } else {
+            inventory_stat_icon(modern_inventory_silhouette(i),slot);
+            if(inside(slot,mouse_x,mouse_y) || inven_ui_drag_item_obj_get())outline(slot,MUTED);
+        }
     }
-}
-static void inventory_detail_update(int64_t pc,int64_t object,int kind)
-{
-    if(object!=inventory_detail_object || kind!=inventory_detail_kind)inventory_detail_scroll=inventory_compare_scroll=0;
-    inventory_detail_object=object;inventory_detail_kind=kind;
-    modern_inventory_details(pc,object,kind,&inventory_details);
+    inventory_totals(r,actor,side==1,true);
 }
 static void inventory_plate(SDL_FRect r)
 {
@@ -782,24 +833,12 @@ static void draw_inventory(void)
     control_symbol((SDL_FRect){rail+44*s,arrange.y+9,27*s,27},">",true,inside(arrange,mouse_x,mouse_y));
     for(int row=0;row<3;row++)for(int col=0;col<3;col++)
         fill((SDL_FRect){rail+(76+col*9)*s,arrange.y+11+row*9,6*s,6},arrange_color);
-    for(int i=0;i<2;i++) {
-        SDL_FRect stat=single?(SDL_FRect){left+cw*(i?.755f:.045f),rack.y+rack.h*.803f,cw*.20f,rack.h*.14f}
-            :(SDL_FRect){rail,y+401+i*37,rw,36};
-        char value[24];snprintf(value,sizeof(value),"%d",i?item_total_defence(inv.pc):item_total_attack(inv.pc));
-        if(single && inventory_rack){
-            if(button_count<MAX_BUTTONS)buttons[button_count++]=(Button){stat,738+i,true};
-        }else button(stat,738+i,"",-1,false,true);
-        float size=fminf(stat.h-4,stat.w*.55f);
-        draw_art(676+i,(SDL_FRect){stat.x+(i?stat.w-size:0),stat.y+(stat.h-size)/2,size,size},true);
-        button_label(2,value,(SDL_FRect){stat.x+(i?0:size),stat.y,stat.w-size,stat.h},true,
-            inside(stat,mouse_x,mouse_y)?SHEET_GOLD:SHEET_IVORY);
-        if(inside(stat,mouse_x,mouse_y)) {
-            inventory_detail_update(inv.pc,inv.pc,i+1);
-            hud_control_hint(game_text(modern_intgame_text(i?63:57)),stat,stat.x+stat.w/2,360);
-        }
-    }
+    if(!single && !inv.paperdoll)
+        inventory_totals((SDL_FRect){rail,y+401,rw,36},inv.pc,false,false);
     if(inventory_hover)inventory_detail_update(inv.pc,inventory_hover,0);
-    else if(!inventory_details.count)inventory_detail_update(inv.pc,inv.pc,1);
+    else if(!inventory_details.count || (inventory_detail_kind && inventory_detail_object!=inv.pc
+        && (single || inv.merchant || !inv.target_paperdoll || inventory_detail_object!=inv.target)))
+        inventory_detail_update(inv.pc,inv.pc,1);
     int64_t equipped=0;
     if(inventory_compare && inventory_detail_kind==0 && inventory_detail_object && obj_handle_is_valid(inventory_detail_object)) {
         int slot=item_location_get(inventory_detail_object);
@@ -1800,8 +1839,18 @@ static bool panels_action(int action)
         if(inventory_compare_scroll>inventory_compare_max)inventory_compare_scroll=inventory_compare_max;
         return true;
     }
-    if(p==2 && (action==738 || action==739)) {
-        ModernInventory inv;if(modern_inventory_state(&inv))inventory_detail_update(inv.pc,inv.pc,action-737);return true;
+    if(p==2 && (action==INVENTORY_PC_ATTACK || action==INVENTORY_PC_ATTACK+1
+        || action==INVENTORY_TARGET_ATTACK || action==INVENTORY_TARGET_ATTACK+1)) {
+        ModernInventory inv;
+        if(modern_inventory_state(&inv)) {
+            bool target=action>=INVENTORY_TARGET_ATTACK;
+            int64_t actor=target?inv.target:inv.pc;
+            int kind=1+action-(target?INVENTORY_TARGET_ATTACK:INVENTORY_PC_ATTACK);
+            if(actor && (!target || (!inv.merchant && inv.target_paperdoll))
+                && obj_type_is_critter(obj_field_int32_get(actor,OBJ_F_TYPE)))
+                inventory_detail_update(actor,actor,kind);
+        }
+        return true;
     }
     if(p==2 && (action==770 || action==771)) {
         inventory_detail_scroll+=action==770?-3:3;

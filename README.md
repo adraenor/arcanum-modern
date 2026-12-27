@@ -194,6 +194,9 @@ may leave no report.
 
 ### Local maps
 
+Use the compass beside the zoom controls to show or hide world travel zones.
+A blue route endpoint means you can resume world travel there.
+
 When HD maps are missing, Renaissance asks whether to generate them from your
 game files. Allow about **8 GB** for Arcanum and Vormantown, plus temporary
 working space. Choose **Play now** to use the original maps or **Skip and don’t

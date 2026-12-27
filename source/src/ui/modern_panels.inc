@@ -65,6 +65,7 @@ static bool map_camera_active,map_camera_local,map_camera_travel;
 static TigRect map_travel_texture_rect;
 static float map_camera_width,map_camera_height;
 static int map_camera_id=-1;
+#include "modern_map_exit_overlay.inc"
 
 static void map_zoom(float factor,float x,float y)
 {
@@ -1078,6 +1079,11 @@ static bool memo_action(int action)
         save_settings();
         return true;
     }
+    if(action==752){
+        map_exits_visible=!map_exits_visible;
+        save_settings();
+        return true;
+    }
     if(action>=2200 && action<2200+map_memo_count){
         if(map_memo_matches(&map_memos[action-2200],&memo_map_state)){
             memo_draft=map_memos[action-2200];memo_focus(action-2200);
@@ -1276,7 +1282,8 @@ static void draw_map(void)
     panel_backdrop();float w=fminf(1440,canvas_w-40),x=(canvas_w-w)/2,y=(canvas_h-820)/2;
     frame((SDL_FRect){x,y,w,820});
     centered(3,game_text(modern_map_text(map.mode==1?502:501)),canvas_w/2,y+22,GOLD);
-    float control_w=(w-206)/4;
+    map_exits_prepare(&map,local);
+    float control_w=(w-206-(map_exits?58:0))/4;
     menu_button((SDL_FRect){x+30,y+78,control_w,48},741,game_text(modern_map_text(501)),true);
     menu_button((SDL_FRect){x+40+control_w,y+78,control_w,48},742,game_text(modern_map_text(502)),true);
     SDL_FRect note_button={x+50+2*control_w,y+78,control_w,48};
@@ -1284,6 +1291,11 @@ static void draw_map(void)
     float arrow_x=note_button.x+note_button.w-19,arrow_y=note_button.y+22;
     for(int row=0;row<5;row++)fill((SDL_FRect){arrow_x+row,arrow_y+row,9-row*2,1},GOLD);
     button((SDL_FRect){x+60+3*control_w,y+78,control_w,48},2191,tr("Notes visibles","Show notes"),-1,memos_visible,true);
+    if(map_exits) {
+        SDL_FRect compass={x+w-194,y+78,48,48};
+        button(compass,752,NULL,-1,map_exits_visible,true);
+        map_compass(compass.x+24,compass.y+24,14,map_exits_visible);
+    }
     if(!travel && (SDL_GetTicks()-map_texture_time>50 || map_texture_mode!=map.mode || map_texture_hd!=local || !map_texture)) {
         float ww,hh;SDL_DestroyTexture(map_texture);
         if(map.mode==1) {
@@ -1357,6 +1369,15 @@ static void draw_map(void)
     SDL_GetRenderClipRect(renderer,&saved_clip);
     SDL_Rect clip={(int)dest.x,(int)dest.y,(int)dest.w,(int)dest.h};
     SDL_SetRenderClipRect(renderer,&clip);
+    if(map_exits && map_exits_visible) {
+        if(!map_exit_layer)map_exit_layer=map_exit_texture(map_local.width,map_local.height);
+        if(map_exit_layer) {
+            SDL_FRect layer={dest.x-map.offset_x*scale,dest.y-map.offset_y*scale,
+                map_local.width*scale,map_local.height*scale};
+            SDL_RenderTexture(renderer,map_exit_layer,NULL,&layer);
+            map_exit_borders(&map,dest,scale);
+        }
+    }
     SDL_FRect overlay=dest;
     if(local)overlay=(SDL_FRect){
         dest.x+(native.offset_x-native.origin_x-map.offset_x)*scale,
@@ -1378,8 +1399,10 @@ static void draw_map(void)
             }
             previous_x=xx;previous_y=yy;
             float radius=i==map_local.count && i?7:4;
-            fill((SDL_FRect){xx-radius,yy-radius,radius*2,radius*2},i?GOLD:(SDL_Color){240,240,230,255});
-            outline((SDL_FRect){xx-radius-2,yy-radius-2,radius*2+4,radius*2+4},GOLD);
+            bool exit_point=i && i==map_local.count && modern_map_route_exits(map_exits);
+            SDL_Color marker=exit_point?map_exit_blue:GOLD;
+            fill((SDL_FRect){xx-radius,yy-radius,radius*2,radius*2},i?marker:(SDL_Color){240,240,230,255});
+            outline((SDL_FRect){xx-radius-2,yy-radius-2,radius*2+4,radius*2+4},marker);
         }
     }
     if(local)draw_local_markers(&map,dest,scale);
@@ -1415,6 +1438,10 @@ static void draw_map(void)
     rule(x+30,y+704,w-60,(SDL_Color){121,86,44,180});
     button_label(0,position,(SDL_FRect){x+35,y+706,(w-80)/2,30},false,GOLD);
     button_label(0,hover,(SDL_FRect){x+45+(w-80)/2,y+706,(w-80)/2,30},false,GOLD);
+    if(map_exits && map_exits_visible && memo_edit<0 && !memo_menu_open && inside(dest,mouse_x,mouse_y)
+        && modern_map_zone(map_exits,map.offset_x+(int)((mouse_x-dest.x)/scale),
+            map.offset_y+(int)((mouse_y-dest.y)/scale))==MAP_EXIT)
+        map_compass(x+w/2-14,y+721,10,true);
     if(memo_edit<0 && inside(navigation,mouse_x,mouse_y)) {
         char help[1024];
         if(map.mode==1)snprintf(help,sizeof(help),tr(
@@ -1837,7 +1864,7 @@ static void panels_tick(void)
         if(p==1){sheet_category=1;sheet_page=sheet_selected=0;sheet_select_detail(1,0);}
         if(p!=5)selector=0;
         binding_cancel=binding_pressed;binding_pressed=binding_moved=false;binding_bar_visible=false;
-        map_pressed=map_dragged=false;map_pan_x=map_pan_y=0;map_camera_id=-1;map_camera_active=map_camera_local=map_camera_travel=false;map_bitmap_clear();SDL_CaptureMouse(false);
+        map_pressed=map_dragged=false;map_pan_x=map_pan_y=0;map_camera_id=-1;map_camera_active=map_camera_local=map_camera_travel=false;map_bitmap_clear();map_exits_clear();SDL_CaptureMouse(false);
         if(p==2){stock_first=0;inventory_query[0]=0;inventory_filter=0;inventory_compare_scroll=0;memset(&inventory_details,0,sizeof(inventory_details));inventory_detail_object=0;inventory_detail_scroll=0;}
         panel_previous=p;
     }

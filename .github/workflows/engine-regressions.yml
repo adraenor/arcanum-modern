@@ -194,6 +194,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python3 tests/test_map_coordinates.py
+          python3 tests/test_map_exits.py
           python3 tests/test_map_generation_target.py
           python3 tests/test_map_local_input.py
           python3 tests/test_map_route.py

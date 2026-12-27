@@ -593,6 +593,14 @@ fn startup_update() -> Result<()> {
                 return Ok(serde_json::to_vec(&catalogue)?);
             }
             assert_eq!(url, asset);
+            let view = worker.snapshot();
+            assert!(matches!(view.pack_update, Some(PackUpdate::Downloading(_))));
+            assert!(!view.ready && !view.busy() && !view.auto_start());
+            if mode != "expired" {
+                assert_eq!(view.pack.language, "es");
+                assert_eq!(localized("es", "Jouer", "Play"), "Anterior");
+            }
+            assert_eq!(view.play_label("en"), "Continue without installing");
             assert_eq!((timeout.as_secs(), limit), (600, PACK_LIMIT));
             calls.set((checks, downloads + 1));
             match mode {
@@ -612,7 +620,20 @@ fn startup_update() -> Result<()> {
             _ => (1, 1),
         };
         assert_eq!(counts.get(), expected, "{mode}");
-        assert_eq!(app.snapshot().phase, phase, "{mode}");
+        if matches!(mode, "current" | "updated" | "cached" | "expired") {
+            let view = app.snapshot();
+            assert!(matches!(&view.pack_update, Some(PackUpdate::Installing(name)) if name == "Español 1.1.0"));
+            assert!(view.busy() && !view.auto_start());
+        }
+        app.set(crate::View::finish_preparation);
+        let ready = app.snapshot();
+        assert_eq!(ready.phase, phase, "{mode}");
+        let failed = matches!(mode, "corrupt" | "unavailable");
+        assert_eq!(ready.pack_update.is_some(), failed, "{mode}");
+        assert_eq!(ready.auto_start(), !failed, "{mode}");
+        if failed {
+            assert!(crate::text::status_text(&ready, "en").contains("Failed"));
+        }
         assert_eq!(s.choice(), choice, "{mode}");
         if mode == "missing" {
             assert!(s.local("es").is_err());
@@ -629,6 +650,7 @@ fn startup_update() -> Result<()> {
                 "language updated"
             };
             let log = fs::read_to_string(root.path().join("ArcanumModern/launcher.log"))?;
+            assert!(log.contains("language update started locale=es from=1.0.0 to=1.1.0"));
             assert!(
                 log.contains(&format!("{message} locale=es")) && log.contains("elapsed_ms="),
                 "{mode} {log}"

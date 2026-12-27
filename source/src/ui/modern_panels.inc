@@ -1127,19 +1127,49 @@ static void draw_travel_markers(const ModernMap* map,SDL_FRect dest,float scale)
         SDL_FRect rect={x-8,y-8,16,16};
         map_markers[map_marker_count]=markers[i];
         map_marker_rects[map_marker_count++]=rect;
-        draw_art_id(markers[i].art_id,rect,true);
+        /* The local position is already on the map; labels only avoid it. */
+        if(!map_camera_local || markers[i].selectable)draw_art_id(markers[i].art_id,rect,true);
     }
 }
 static int map_label_x[200],map_label_y[200];
-static void map_label_target(int* x,int* y)
+static bool map_label_shortened[200];
+static int map_marker_near(float* reach)
 {
-    if(!map_camera_travel)return;
     int nearest=-1;float distance=12*12;
     for(int i=0;i<map_marker_count;i++)if(map_markers[i].selectable) {
         SDL_FRect rect=map_marker_rects[i];
         float dx=mouse_x-(rect.x+rect.w/2),dy=mouse_y-(rect.y+rect.h/2);
         float d=dx*dx+dy*dy;
         if(d<=distance){distance=d;nearest=i;}
+    }
+    *reach=distance;
+    return nearest;
+}
+/* A place's own position under the pointer, to show its full name. */
+static bool map_place_hover(int* x,int* y)
+{
+    float distance;int nearest=map_marker_near(&distance);
+    if(nearest>=0){*x=map_markers[nearest].x;*y=map_markers[nearest].y;return true;}
+    for(int i=0;i<map_label_count;i++)if(map_label_shortened[i] && inside(map_label_rects[i],mouse_x,mouse_y)) {
+        *x=map_label_x[i];*y=map_label_y[i];return true;
+    }
+    return false;
+}
+static void map_label_target(int* x,int* y)
+{
+    if(!map_camera_travel && !map_camera_local)return;
+    float distance;int nearest=map_marker_near(&distance);
+    /* World waypoints are markers. Local ones are read from the route. */
+    if(map_camera_local) {
+        int waypoint=-1,point_x,point_y;
+        distance=fminf(distance,10*10);
+        for(int i=1;modern_map_local_point(i,&point_x,&point_y);i++) {
+            float dx=mouse_x-map_destination.x-(point_x-(int)map_camera.x)*map_camera.scale;
+            float dy=mouse_y-map_destination.y-(point_y-(int)map_camera.y)*map_camera.scale;
+            float d=dx*dx+dy*dy;
+            if(d<=distance){distance=d;waypoint=i;}
+        }
+        if(waypoint>=0){modern_map_local_point(waypoint,x,y);return;}
     }
     if(nearest>=0){*x=map_markers[nearest].x;*y=map_markers[nearest].y;return;}
     for(int i=0;i<map_label_count;i++)if(inside(map_label_rects[i],mouse_x,mouse_y)) {
@@ -1160,13 +1190,18 @@ static void draw_travel_labels(const ModernMap* map,SDL_FRect dest,float scale)
         char readable[3*250];
         const char* name=game_text(label->typed
             ?modern_ui_player_text(label->text,PLAYER_NOTE_LIMIT,readable,sizeof(readable)):label->text);
-        float width=fminf(text_measure(0,name)+10,dest.w-8);
+        /* Town names stay beside their icon. The rest appear closer in, or under the pointer. */
+        float full=text_measure(0,name)+10,width=fminf(full,map_camera_local?440:dest.w-8);
         float x=px+14+label->offset_x*scale,y=py-height/2+label->offset_y*scale;
         if(x+width>dest.x+dest.w-4)x=px-width-14;
         x=fmaxf(dest.x+4,fminf(x,dest.x+dest.w-width-4));
         SDL_FRect rect={x,y,width,height};bool placed=false;
-        for(int slot=0;slot<31 && !placed;slot++) {
-            int step=(slot+1)/2*(slot%2?1:-1);
+        for(int slot=0;slot<(map_camera_local?6:31) && !placed;slot++) {
+            int row=map_camera_local?slot/2:slot,step=(row+1)/2*(row%2?1:-1);
+            if(map_camera_local) {
+                rect.x=slot%2?px-width-14:px+14;
+                if(rect.x<dest.x+4 || rect.x+width>dest.x+dest.w-4)continue;
+            }
             rect.y=fmaxf(dest.y+2,fminf(y+step*(height+2),dest.y+dest.h-height-2));
             placed=true;
             /* Keep names clear of fixed-size markers and their click targets. */
@@ -1183,10 +1218,15 @@ static void draw_travel_labels(const ModernMap* map,SDL_FRect dest,float scale)
             }
         }
         if(!placed)continue;
+        map_label_shortened[map_label_count]=full>width;
         map_label_x[map_label_count]=label->x;map_label_y[map_label_count]=label->y;
         map_label_rects[map_label_count++]=rect;
         if(fabsf(rect.y-y)>2) {
-            SDL_SetRenderDrawColor(renderer,47,34,20,210);
+            /* Dark on the pale world map, light on a town's streets and roofs. */
+            if(map_camera_local) {
+                SDL_SetRenderDrawColor(renderer,235,193,100,255);
+                px+=rect.x>px?8:-8; /* from the icon's edge */
+            } else SDL_SetRenderDrawColor(renderer,47,34,20,210);
             SDL_RenderLine(renderer,px,py,fmaxf(rect.x,fminf(px,rect.x+rect.w)),rect.y+height/2);
         }
         SDL_Color shadow={20,14,8,255},ink={255,244,214,255};
@@ -1292,6 +1332,8 @@ static void draw_map(void)
         dest.x+(native.offset_x-native.origin_x-map.offset_x)*scale,
         dest.y+(native.offset_y-native.origin_y-map.offset_y)*scale,
         native.width*scale,native.height*scale};
+    /* Places go under the native overlay, which keeps the party's crosses. */
+    if(local)draw_travel_markers(&map,dest,scale);
     if(map_texture)SDL_RenderTexture(renderer,map_texture,&src,&overlay);
     if(local) {
         float origin_x=map_camera_active?0:map.origin_x,origin_y=map_camera_active?0:map.origin_y;
@@ -1312,7 +1354,8 @@ static void draw_map(void)
             outline((SDL_FRect){xx-radius-2,yy-radius-2,radius*2+4,radius*2+4},GOLD);
         }
     }
-    if(travel){draw_travel_markers(&map,dest,scale);draw_travel_labels(&map,dest,scale);}
+    if(travel)draw_travel_markers(&map,dest,scale);
+    if(travel || local)draw_travel_labels(&map,dest,scale);
     draw_map_memos(&map,dest,scale);
     SDL_SetRenderClipRect(renderer,clipped?&saved_clip:NULL);
     outline(dest,GOLD);
@@ -1358,11 +1401,10 @@ static void draw_map(void)
         menu_paragraph(help,content,0,GOLD);
     }
     /* Draw after restoring the map clip, so edge notes keep their full tooltip. */
-    const char* native_note=NULL;
+    int place_x=-1,place_y=-1;
     if(local && memo_hover<0 && memo_edit<0 && !memo_menu_open && !memo_placing && !map_pressed && inside(dest,mouse_x,mouse_y))
-        native_note=modern_map_local_note((int)floorf(map.offset_x+(mouse_x-dest.x)/scale),
-            (int)floorf(map.offset_y+(mouse_y-dest.y)/scale),(int)ceilf(10/scale));
-    else modern_map_local_note(-1,-1,0);
+        map_place_hover(&place_x,&place_y);
+    const char* native_note=modern_map_local_note(place_x,place_y);
     if(native_note)draw_map_note_hint(game_text(native_note),(SDL_FRect){mouse_x,mouse_y,16,16});
     if(!memo_menu_open)draw_map_memo_hint();
     draw_memo_menu(note_button);

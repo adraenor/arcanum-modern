@@ -44,7 +44,7 @@ Download the [installer](https://github.com/adraenor/arcanum-modern/releases/lat
 - Three rotating autosaves before and after combat and before eligible area
   transitions
 - Journal search, quest filters, favorites, quest tracking, and personal map notes.
-- Zoomable local maps with exploration fog, localized labels, and route planning without a waypoint limit.
+- Zoomable local maps with exploration fog, localized labels, every place you have found in town, and route planning without a waypoint limit.
 - Longer-distance pathfinding for zoomed-out movement and local-map routes with fewer automatic waypoints.
 - Books, letters, newspapers, inscriptions, telegrams and floating dialogue
   using the installed game's text, plus playback of its original cinematics.

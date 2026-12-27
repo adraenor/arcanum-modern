@@ -28,7 +28,7 @@ typedef struct ModernLocalMap {
 } ModernLocalMap;
 bool modern_map_local_state(ModernLocalMap* state);
 bool modern_map_local_point(int index,int* x,int* y);
-const char* modern_map_local_note(int x,int y,int radius);
+const char* modern_map_local_note(int x,int y);
 /* Absolute pixels in the active modern map, independent of pan and zoom. */
 bool modern_map_point_coords(int x,int y,int* west,int* south);
 bool modern_map_coords_point(int west,int south,int* x,int* y);
@@ -52,6 +52,7 @@ typedef struct ModernMapLabel {
     const char* text;
     bool typed; /* By the player, not an area name. */
 } ModernMapLabel;
+/* Labels and markers of the world map or the open town map. */
 int modern_map_travel_labels(ModernMapLabel* labels,int capacity);
 typedef struct ModernMapMarker {
     int x,y;

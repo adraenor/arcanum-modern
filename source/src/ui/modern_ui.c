@@ -185,6 +185,7 @@ static int button_scale = 100;
 static float text_size(void) { return 20*text_scale/100.0f; }
 static float text_line_height(void) { return 27*text_scale/100.0f; }
 static bool follow_camera;
+static bool view_sliding; /* The middle button is pulling the world view. */
 static ModernPadState gamepad;
 static bool pad_pause_request;
 static bool save_directory_open;
@@ -3522,6 +3523,8 @@ static void toggle_hud(void)
     tig_window_invalidate_rect(NULL);
 }
 
+#include "modern_view_slide.inc"
+
 static bool handle_event(SDL_Event* event)
 {
     if(modern_pad_event(&gamepad,event))return true;
@@ -3545,7 +3548,7 @@ static bool handle_event(SDL_Event* event)
         if (event->type == SDL_EVENT_KEY_UP) captured_keys[key] = false;
         return true;
     }
-    bool consumed = camera_consumed || handle_ui_event(event);
+    bool consumed = camera_consumed || view_slide_event(event) || handle_ui_event(event);
     if (consumed && event->type == SDL_EVENT_KEY_DOWN && valid_key) captured_keys[key] = true;
     if (!consumed && event->type == SDL_EVENT_MOUSE_MOTION) pad_owns_pointer = false;
     return consumed;

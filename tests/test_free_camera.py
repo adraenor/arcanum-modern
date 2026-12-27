@@ -13,7 +13,7 @@ code=r'''
 #include <math.h>
 typedef uint64_t Uint64;
 enum {OBJ_F_LOCATION,OBJ_F_OFFSET_X,OBJ_F_OFFSET_Y};
-static bool follow_camera,allowed=true,menu_suspended,slide,tactical;
+static bool follow_camera,allowed=true,menu_suspended,slide,tactical,view_sliding;
 static int64_t selected=1,dx[3],dy[3],origin_x,origin_y;
 static int width=1600,height=900,pans,invalidations;
 static Uint64 now=1000;
@@ -48,15 +48,16 @@ int main(void){
  width=1600;height=900;selected=1;dx[1]=700;dy[1]=200;
  int before=pans;modern_free_camera_keep_visible(1);assert(pans==before+1&&dx[1]==-320&&dy[1]==-135);
  /* Suppressed contexts must never schedule or apply a delayed translation. */
- for(int context=0;context<5;context++){
+ for(int context=0;context<6;context++){
   dx[1]=700;
   if(context==0)follow_camera=true;
   if(context==1)allowed=false;
   if(context==2)menu_suspended=true;
   if(context==3)slide=true;
   if(context==4)tactical=true;
+  if(context==5)view_sliding=true;
   before=pans;modern_free_camera_keep_visible(1);assert(pans==before);
-  follow_camera=false;allowed=true;menu_suspended=slide=tactical=false;
+  follow_camera=false;allowed=true;menu_suspended=slide=tactical=view_sliding=false;
  }
  FILE* f=fopen("ArcanumModern/free-camera.log","wb");assert(f);fseek(f,1024*1024-1,SEEK_SET);fputc('x',f);fclose(f);now+=2000;
  for(int i=0;i<100;i++){errno=EDOM;free_camera_log("jump",1,700,400,800,600,860,490,1,0);assert(errno==EDOM);}

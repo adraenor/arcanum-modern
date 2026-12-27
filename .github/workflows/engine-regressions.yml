@@ -97,10 +97,11 @@ jobs:
           python3 tests/test_critical_ui.py
           python3 tests/test_ce_spell_cost.py
           python3 tests/test_combat_click.py
+          python3 tests/test_combat_overlap.py
+          python3 tests/test_combat_hover.py
           python3 tests/test_backstab.py
           python3 tests/test_dodge.py
           python3 tests/test_gamepad_target.py
-          python3 tests/test_combat_hover.py
           python3 tests/test_portrait_target.py
           python3 tests/test_combat_exit.py
           python3 tests/test_companion_movement.py

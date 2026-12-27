@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Passive combat inspection must not depend on attack filters or input readiness."""
+"""Passive combat inspection must not depend on input readiness."""
 from pathlib import Path
 import os,re,shlex,subprocess,tempfile
 root=Path(__file__).resolve().parents[1]
@@ -19,7 +19,7 @@ typedef struct {int x,y;} TigMouseState;
 typedef struct {bool is_loc;int64_t obj;} TargetDescriptor;
 ''' + re.search(r'typedef struct ModernDetails \{.*?\} ModernDetails;',header,re.S)[0] + r'''
 static ModernDetails* modern_details_capture;
-static bool modern_details_passthrough,intgame_fullscreen=true;
+static bool modern_details_passthrough;
 static ModernDetails modern_hover_snapshot;
 static int64_t modern_hover_object,picked=2;
 static int mode,formats,lookups,health=90,kind=1;
@@ -32,8 +32,8 @@ static bool map_is_clearing_objects(void){return clearing;}
 static int intgame_mode_get(void){return mode;}
 static int tig_mouse_get_state(TigMouseState* m){*m=(TigMouseState){400,300};return TIG_OK;}
 static bool sub_5518C0(int x,int y){assert(x==400&&y==300);return world;}
-static bool target_pick_at_screen_xy_ex(int x,int y,TargetDescriptor* t,int flags,bool fullscreen){
-    assert(x==400&&y==300&&fullscreen);assert(flags==(TGT_OBJECT|TGT_OBJ_NO_T_WALL));
+static bool intgame_combat_pick(int x,int y,TargetDescriptor* t,uint64_t flags){
+    assert(x==400&&y==300);assert(flags==(TGT_OBJECT|TGT_OBJ_NO_T_WALL));
     *t=(TargetDescriptor){.obj=picked};lookups++;return picked!=0;
 }
 static bool obj_handle_is_valid(int64_t o){(void)o;return valid;}
@@ -73,7 +73,7 @@ int main(void){
     modern_hover_object=picked;modern_hover_snapshot.count=1;
     assert(modern_combat_hover_details(1)==&modern_hover_snapshot);
     picked=4;assert(!modern_combat_hover_details(1));
-    puts("PASS: immediate combat inspection, allies/self, live health, no stale targets, no scripts or attack-filter changes");
+    puts("PASS: immediate combat inspection, allies/self, live health, no stale targets, no scripts");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-combat-hover-') as directory:

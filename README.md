@@ -244,7 +244,7 @@ Choose an AZERTY or QWERTY preset or customize controls in **Options → Key bin
 | Assign a quick slot | Hover over an item, spell or skill and press 1–0, or drag it to the bar |
 | Second quick-slot bar | Hold Shift while using or assigning a slot |
 | Sort inventory / transfer a stack | Middle-click / Shift-click |
-| Interact with scenery / attack it | Left-click / Alt + left-click |
+| Interact with scenery / attack it in combat | Left-click / Alt + left-click |
 | Close panel | Escape or Space |
 | Open pause menu | Escape |
 

@@ -3297,6 +3297,20 @@ static bool intgame_attack_mode(int64_t actor)
         || ((combat_turn_based_is_active() || combat_realtime_active()) && combat_player_controls(actor));
 }
 
+/* Fixed objects stay usable while weapons are drawn. */
+static bool intgame_is_fixed_object(int target_type)
+{
+    return target_type == OBJ_TYPE_WALL || target_type == OBJ_TYPE_PORTAL
+        || target_type == OBJ_TYPE_CONTAINER || target_type == OBJ_TYPE_SCENERY;
+}
+
+/* Alt attacks fixed objects only in combat; it also highlights them while exploring.
+ * Shared by clicks, hover action points and combat previews. */
+static bool intgame_fixed_object_attack_mode(int64_t actor)
+{
+    return tig_kb_get_modifier(SDL_KMOD_ALT) && intgame_attack_mode(actor);
+}
+
 /* Original held-key targeting, shared by commands, cursor and hit previews. */
 static int intgame_called_shot(void)
 {
@@ -3379,10 +3393,8 @@ void sub_54ED30(TargetDescriptor* td)
             combat_critter_activate_combat_mode(pc_obj);
         }
 
-        // Scenery remains usable while weapons are drawn; Alt explicitly attacks it.
-        bool scenery = target_type == OBJ_TYPE_WALL || target_type == OBJ_TYPE_PORTAL
-            || target_type == OBJ_TYPE_CONTAINER || target_type == OBJ_TYPE_SCENERY;
-        bool attack = scenery ? tig_kb_get_modifier(SDL_KMOD_ALT) : intgame_attack_mode(pc_obj);
+        bool fixed_object = intgame_is_fixed_object(target_type);
+        bool attack = fixed_object ? intgame_fixed_object_attack_mode(pc_obj) : intgame_attack_mode(pc_obj);
         if (engage) {
             // The camera can block new input while it focuses the first turn.
             // Finish this click only if the same actor still has the turn.
@@ -3458,6 +3470,13 @@ void sub_54ED30(TargetDescriptor* td)
                     ui_message.str = mes_file_entry.str;
                     intgame_message_window_display_msg(&ui_message);
                     return;
+                }
+
+                if (fixed_object) {
+                    combat_log_object_attack(pc_obj, td->obj, intgame_attack_mode(pc_obj),
+                        tig_kb_get_modifier(SDL_KMOD_ALT),
+                        tig_kb_is_key_pressed(SDL_SCANCODE_LALT),
+                        tig_kb_is_key_pressed(SDL_SCANCODE_RALT));
                 }
             }
         } else {
@@ -8517,7 +8536,7 @@ void sub_557370(int64_t source_obj, int64_t target_obj)
             case OBJ_TYPE_PORTAL:
             case OBJ_TYPE_CONTAINER:
             case OBJ_TYPE_SCENERY:
-                if (tig_kb_get_modifier(SDL_KMOD_ALT)) {
+                if (intgame_fixed_object_attack_mode(source_obj)) {
                     combat_check_attack(source_obj, target_obj);
                 } else if ((spell_flags & OSF_POLYMORPHED) == 0) {
                     combat_check_use_obj(source_obj, target_obj);
@@ -9255,8 +9274,7 @@ bool modern_combat_preview_at(ModernCombatPreview* p,int x,int y,int64_t target)
         /* Skills and items have specific validation/costs: don't invent a quote. */
         return false;
     } else if (p->target && ((obj_type_is_critter(target_type) && !critter_is_dead(p->target))
-        || (tig_kb_get_modifier(SDL_KMOD_ALT) && (target_type == OBJ_TYPE_WALL || target_type == OBJ_TYPE_PORTAL
-            || target_type == OBJ_TYPE_CONTAINER || target_type == OBJ_TYPE_SCENERY)))) {
+        || (intgame_is_fixed_object(target_type) && intgame_fixed_object_attack_mode(p->actor)))) {
         p->kind = 1; p->cost = combat_attack_cost(p->actor);
         int64_t weapon = item_wield_get(p->actor, ITEM_INV_LOC_WEAPON);
         if (!modern_weapon_usable(p->actor, weapon)) {

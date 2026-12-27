@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Select an opponent in the initiative bar, then act on exactly that opponent."""
+"""Pointing at an opponent in the initiative bar shows them; one click acts on exactly them."""
 import os
 from pathlib import Path
 import shlex
@@ -18,22 +18,28 @@ def function(source, signature):
     return source[start:source.index("\n}", start) + 2] + "\n"
 
 
-# Run the real portrait click, HUD test and world-click lines around the module.
+# Run the real portrait click, mouse button and pointer lines around the module.
 click = combat[combat.index("    if(action>=1200 && action<1328){"):]
 click = click[:click.index("\n    }\n") + 7]
-over = main[main.index("        bool over=menu || journal ||"):]
-over = over[:over.index("        if(event->button.down && over)")]
+handler = function(main, "static bool handle_ui_event(SDL_Event* event)")
+buttons = handler[handler.index("    if(event->type==SDL_EVENT_MOUSE_BUTTON_DOWN || event->type==SDL_EVENT_MOUSE_BUTTON_UP) {\n        mouse_x="):]
+buttons = buttons[:buttons.index("\n    }\n") + 7]
+outside = handler[handler.index("    if(event->type==SDL_EVENT_WINDOW_MOUSE_LEAVE)pointer_outside=true;"):]
+outside = outside[:outside.index("pointer_outside=false;") + 23]
 tick = function(combat, "static void tactical_tick(void)")
-assert "portrait_target_clear();" in tick[:tick.index("enabled=true;")]
-assert tick.index("tactical_actor=actor;") < tick.index("tactical_camera_tick();") < tick.index("portrait_target_sync();")
+assert "portrait_target_reset();" in tick[:tick.index("enabled=true;")]
+assert tick.index("tactical_count=combat_turn_order") < tick.index("tactical_page=i/10;") < tick.index("tactical_camera_tick();") < tick.index("portrait_target_tick();") < tick.index("SDL_GetTicks()-tactical_preview_time>=80")
 preview = tick[tick.index("(gamepad.active?"):]
 preview = preview[:preview.index(";")]
+over_hud = function(combat, "static bool tactical_preview_over_hud(void)")
 draw = function(combat, "static void draw_tactical_preview(void)")
+assert draw.index("draw_portrait_target();") < draw.index("if(!tactical_has_preview")
+hud = function(combat, "static void draw_tactical_hud(void)")
+assert "int64_t target=modern_portrait_target();" in hud and "if(obj==target){" in hud
 intgame = (ui / "intgame.c").read_text(encoding="utf-8")
 for name in ("void sub_551910(TigMessage* msg)", "void sub_553A70(TigMessage* msg)"):
     hover = function(intgame, name)
     assert hover.index("td.obj = chosen;") < hover.index("sub_57CCF0(") < hover.index("object_hover_obj_set(td.obj);")
-assert draw.index("draw_portrait_target();") < draw.index("if(!tactical_has_preview")
 
 code = r"""
 #include <assert.h>
@@ -44,24 +50,31 @@ code = r"""
 #include <string.h>
 typedef struct { int x,y,width,height; } TigRect;
 typedef struct { float x,y; } SDL_FPoint;
+typedef struct { float x,y,w,h; } SDL_FRect;
+typedef uint64_t Uint64; typedef uint32_t Uint32;
 typedef struct { unsigned char r,g,b,a; } SDL_Color;
 typedef struct { int value; } ObjectID;
 typedef struct { int64_t obj,loc; bool is_loc; } TargetDescriptor;
 typedef struct { int64_t target; } ModernCombatPreview;
-typedef struct { struct { bool down; int button; } button; } SDL_Event;
+typedef struct { int type; struct { float x,y; bool down; int button; } button; } SDL_Event;
 enum { OBJ_HANDLE_NULL, HERO, ALLY, WOLF, BANDIT, GUARD, COUNT };
 enum { OBJ_F_TYPE, OBJ_F_LOCATION, OBJ_F_OFFSET_X, OBJ_F_OFFSET_Y, OBJ_TYPE_PC=15, OBJ_TYPE_NPC=16 };
 enum { INTGAME_MODE_MAIN, INTGAME_MODE_SPELL, INTGAME_MODE_SKILL, INTGAME_MODE_ITEM, INTGAME_MODE_DIALOG };
 enum { SDL_BUTTON_LEFT=1, SDL_BUTTON_MIDDLE, SDL_BUTTON_RIGHT };
-typedef struct { bool invalid,dead,hidden,surrendered,attacks,grudge; int64_t leader; int id; } Actor;
+enum { SDL_EVENT_MOUSE_MOTION=1, SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP, SDL_EVENT_WINDOW_MOUSE_LEAVE,
+    TIG_BUTTON_STATE_PRESSED=0, TIG_BUTTON_STATE_RELEASED };
+typedef struct { bool invalid,dead,hidden,offscreen,surrendered,attacks,grudge; int64_t leader; int id; } Actor;
 static Actor a[COUNT];
 static struct { bool active; } gamepad;
 static struct { bool moving; } tactical_camera;
-static bool turns=true,ready=true,menu_open,hud=true,hud_hidden,has_drawn;
+static bool turns=true,ready=true,menu_open,hud=true,hud_hidden,journal,click_captured,pointer_outside,locked;
 static int panel_open,mode,orders,focused,shared,rings,outlines,logs;
-static int64_t input=HERO,tactical_actor=HERO,tactical_pressed_actor=HERO,ordered,silhouette;
-static bool tactical_has_preview; static unsigned tactical_preview_time;
-static float mouse_x,mouse_y,canvas_w=800,canvas_h=600; static void* renderer;
+static int64_t input=HERO,tactical_actor=HERO,tactical_pressed_actor=HERO,ordered,silhouette,looked;
+static int64_t order[128]; static int tactical_count,tactical_page,ww=800,wh=600,pressed_action=-1,pressed_button,pending_action=-1;
+static int maintained_pressed_id,maintained_page,maintained_count,maintained_ids[5]; static int64_t maintained_pressed_actor,maintained_actor;
+static Uint64 now; static char logged[32];
+static bool tactical_has_preview; static Uint64 tactical_preview_time;
+static float mouse_x,mouse_y,canvas_w=1280,canvas_h=960; static void* renderer;
 static bool obj_handle_is_valid(int64_t o){return o>0 && o<COUNT && !a[o].invalid;}
 static int obj_field_int32_get(int64_t o,int f){assert(obj_handle_is_valid(o));return f==OBJ_F_TYPE?(o==HERO?OBJ_TYPE_PC:OBJ_TYPE_NPC):0;}
 static int64_t obj_field_int64_get(int64_t o,int f){assert(obj_handle_is_valid(o) && f==OBJ_F_LOCATION);return o;}
@@ -72,108 +85,190 @@ static int64_t critter_pc_leader_get(int64_t o){return a[o].leader;}
 static bool player_is_local_pc_obj(int64_t o){return o==HERO;}
 static int64_t player_get_local_pc_obj(void){return HERO;}
 static bool ai_surrendered(int64_t o,int64_t* s){assert(!s);return a[o].surrendered;}
-static bool combat_attacks_party(int64_t o,int64_t who){assert(who==input);return a[o].attacks;}
+static bool combat_attacks_party(int64_t o,int64_t who){assert(who && who==(input?input:HERO));return a[o].attacks;}
 static bool ai_shitlist_has(int64_t o,int64_t pc){assert(pc==HERO);return a[o].grudge;}
-static bool health_actor_visible(int64_t o,TigRect* r){*r=(TigRect){1,1,9,9};return !a[o].hidden;}
+static bool health_actor_revealed(int64_t o){return !a[o].hidden;}
+static bool health_actor_visible(int64_t o,TigRect* r){*r=(TigRect){1,1,9,9};return !a[o].hidden && !a[o].offscreen;}
 static bool tactical_active(void){return turns;}
 static bool mainmenu_ui_is_active(void){return menu_open;}
 static int native_panel(void){return panel_open;}
 static int64_t combat_input_actor(void){return input;}
 static bool combat_input_ready(int64_t o){return ready && !tactical_camera.moving && o==input;}
 static int intgame_mode_get(void){return mode;}
-static bool tactical_region(float x,float y){(void)x;return y<100;}
+static bool tactical_region(float x,float y){(void)x;return y<76;}
 static bool hud_region(float x,float y){return tactical_region(x,y);}
-static void combat_log_engagement(int64_t o,int64_t t,const char* s){assert(o==input && t && !strncmp(s,"portrait_",9));logs++;}
+static void combat_log_engagement(int64_t o,int64_t t,const char* s){assert(o==(input?input:HERO) && t);snprintf(logged,sizeof(logged),"%s",s);logs++;}
 static void sub_54EA80(TargetDescriptor* t){assert(!t->is_loc);ordered=t->obj;orders++;}
-static int64_t tactical_order_actor(int i){return i+1;}
+static int64_t tactical_order_actor(int i){return i>=0 && i<tactical_count && obj_handle_is_valid(order[i])?order[i]:0;}
+static Uint64 SDL_GetTicks(void){return now;}
+static Uint32 held;
+static Uint32 SDL_GetMouseState(float* x,float* y){assert(!x && !y);return held;}
+static bool inside(SDL_FRect r,float x,float y){return x>=r.x && y>=r.y && x<r.x+r.w && y<r.y+r.h;}
+static int hotbar_offset(void){return 0;}
+static void menu_button_sound(int x,int y){(void)x;(void)y;assert(0);}
+static bool pad_target_locked(void){return locked;}
 static bool combat_shared_turn_select(int64_t o){if(o!=ALLY)return false;shared++;return true;}
-static void tactical_camera_focus(int64_t o,bool n){assert(o && !n);focused++;tactical_camera.moving=true;}
+static void tactical_camera_focus(int64_t o,bool n){assert(o && !n);focused++;looked=o;tactical_camera.moving=true;}
 static int hrp_iso_window_width_get(void){return 800;}
 static int hrp_iso_window_height_get(void){return 600;}
 static SDL_FPoint tactical_point(int64_t l){(void)l;return (SDL_FPoint){400,300};}
 static void SDL_SetRenderDrawColor(void* r,int x,int y,int z,int w){(void)r;assert(x>200 && y<60 && z<60 && w==255);}
 static void SDL_RenderLines(void* r,const SDL_FPoint* p,int n){(void)r;
- for(int i=0;i<n;i++)assert(fabsf(p[i].x-400)<=41 && fabsf(p[i].y-300)<=22);rings++;}
+ for(int i=0;i<n;i++)assert(fabsf(p[i].x-400)<=64 && fabsf(p[i].y-300)<=34);rings++;}
 static void pad_draw_silhouette(int64_t o,TigRect r,float x,float y,SDL_Color c){(void)r;(void)x;(void)y;assert(c.r>200);silhouette=o;outlines++;}
 static bool pad_combat_preview(ModernCombatPreview* p){p->target=-1;return true;}
 static int64_t under=-1; /* -1: nothing a click would act on, 0: ground. */
 static bool modern_combat_preview(ModernCombatPreview* p){p->target=under;return under>=0;}
 static bool modern_combat_preview_at(ModernCombatPreview* p,int x,int y,int64_t t){(void)x;(void)y;p->target=t;return true;}
-""" + module + r"""
+""" + function(combat, "static SDL_FRect tactical_order_rect(int column)") + module + over_hud + r"""
+/* The buttons as drawn: every fighter on the page, whoever they are. */
+static int hit(float x,float y)
+{
+    for(int j=0;j<10;j++)if(tactical_order_actor(tactical_page*10+j) && inside(tactical_order_rect(j),x,y))return 1200+tactical_page*10+j;
+    return -1;
+}
 static bool click(int action)
 {
 """ + click + r"""
     return false;
 }
-static void portrait(int64_t o){tactical_camera.moving=false;tactical_pressed_actor=input;assert(click(1200+(int)o-1));}
-static void world(int button,float y)
+static bool handle(SDL_Event* event)
 {
-    bool menu=false,journal=false;SDL_Event value={{true,button}},*event=&value;mouse_y=y;
-""" + over + r"""
-    (void)over;
+    bool menu=false;
+""" + outside + buttons + r"""
+    return false;
 }
-static int64_t preview(void){ModernCombatPreview tactical_preview={-9};bool ok=""" + preview + r""";assert(ok);return tactical_preview.target;}
+static ModernCombatPreview tactical_preview;
+/* One frame: the order is known, then the pending click runs. */
+static void frame(void)
+{
+    now+=20;portrait_target_tick();
+    if(pending_action>=0){int action=pending_action;pending_action=-1;assert(click(action));}
+}
+static void point(float x,float y){SDL_Event e={.type=SDL_EVENT_MOUSE_MOTION};handle(&e);mouse_x=x;mouse_y=y;frame();}
+static float column(int j){SDL_FRect r=tactical_order_rect(j);return r.x+r.w/2;}
+static void over(int j){point(column(j),40);}
+static bool button(int which,bool down)
+{
+    SDL_Event e={down?SDL_EVENT_MOUSE_BUTTON_DOWN:SDL_EVENT_MOUSE_BUTTON_UP,{mouse_x*ww/canvas_w,mouse_y*wh/canvas_h,down,which}};
+    held=down?held|1u<<which:held&~(1u<<which);
+    return handle(&e);
+}
+static void press(int which){button(which,true);frame();}
+static void release(int which){button(which,false);frame();}
+static void tap(void){press(SDL_BUTTON_LEFT);release(SDL_BUTTON_LEFT);}
+static void place(int64_t o){for(int i=0;i<tactical_count;i++)if(order[i]==o){over(i);return;}assert(0);}
+static int64_t preview(void){tactical_preview.target=-9;bool ok=""" + preview + r""";return ok?tactical_preview.target:-1;}
+static bool ring(void){int n=outlines;draw_portrait_target();return outlines>n;}
 static void reset(void)
 {
     memset(a,0,sizeof(a));for(int i=0;i<COUNT;i++)a[i].id=i;
     a[ALLY].leader=HERO;a[WOLF].attacks=a[BANDIT].grudge=true;
-    turns=ready=hud=true;menu_open=hud_hidden=gamepad.active=false;panel_open=mode=0;mouse_y=0;
-    input=tactical_actor=HERO;portrait_target_clear();orders=focused=shared=rings=outlines=0;ordered=0;
+    turns=ready=hud=true;menu_open=hud_hidden=journal=gamepad.active=pointer_outside=tactical_camera.moving=locked=false;panel_open=mode=0;
+    tactical_count=5;for(int i=0;i<5;i++)order[i]=i+1;tactical_page=0;
+    input=tactical_actor=HERO;pressed_action=pending_action=-1;held=0;click_captured=false;under=-1;
+    portrait_target_reset();point(640,500);now+=PORTRAIT_SETTLE;frame();
+    orders=focused=shared=rings=outlines=logs=0;ordered=looked=0;
 }
-static void select(int64_t o){reset();portrait(o);tactical_camera.moving=false;assert(portrait_target==o && !orders && focused==1);}
-static void dropped(void){portrait_target_sync();assert(!portrait_target);int n=outlines;draw_portrait_target();assert(outlines==n);}
+/* A left click that must not become an order, only show who was clicked. */
+static void only_camera(int64_t o){int n=focused;tap();assert(!orders && focused==n+1 && looked==o);tactical_camera.moving=false;}
 int main(void)
 {
-    /* First click selects and centers, the second acts once on the same character. */
-    select(WOLF);assert(preview()==WOLF);
-    draw_portrait_target();assert(rings==3 && outlines==1 && silhouette==WOLF);
-    portrait(WOLF);assert(orders==1 && ordered==WOLF && focused==1 && portrait_target==WOLF);
-    portrait(WOLF);assert(orders==2);
-    /* Another enemy's portrait changes the target without acting. */
-    portrait(BANDIT);assert(portrait_target==BANDIT && orders==2 && focused==2);
-    portrait(BANDIT);assert(orders==3 && ordered==BANDIT);
-    /* A quick second click during the camera move, or mid-action, does nothing new. */
-    reset();portrait(WOLF);click(1200+WOLF-1);assert(!orders && portrait_target==WOLF);
-    tactical_camera.moving=false;ready=false;click(1200+WOLF-1);assert(!orders);
-    /* The selected spell, skill or item uses the same route. */
-    for(int m=INTGAME_MODE_SPELL;m<=INTGAME_MODE_ITEM;m++){select(WOLF);mode=m;portrait(WOLF);assert(orders==1 && ordered==WOLF);}
-    select(WOLF);mode=INTGAME_MODE_DIALOG;portrait(WOLF);assert(!orders);
-    select(WOLF);panel_open=2;portrait(WOLF);assert(!orders);
-    /* Party members and bystanders keep selecting or centering only. */
-    reset();portrait(HERO);portrait(HERO);assert(!portrait_target && !orders && focused==2);
-    portrait(ALLY);portrait(ALLY);assert(!portrait_target && !orders && shared==2);
-    portrait(GUARD);portrait(GUARD);assert(!portrait_target && !orders && focused==4);
-    a[ALLY].grudge=true;portrait(ALLY);portrait(ALLY);assert(!portrait_target && !orders);
-    /* A press that began on somebody else's turn is not an order. */
-    select(WOLF);tactical_pressed_actor=ALLY;click(1200+WOLF-1);assert(!orders);
-    /* A companion under the pointer replaces nothing; a click on the ground
-     * still quotes its move, and another opponent there takes everything over. */
-    select(WOLF);mouse_y=300;under=-1;assert(preview()==WOLF && modern_portrait_target()==WOLF);
-    under=WOLF;assert(preview()==WOLF && modern_portrait_target()==WOLF);
-    under=0;assert(preview()==0 && modern_portrait_target()==WOLF);
-    under=BANDIT;assert(preview()==BANDIT && !modern_portrait_target());
-    draw_portrait_target();assert(!outlines);
-    mouse_y=50;assert(modern_portrait_target()==WOLF && preview()==WOLF);
-    mouse_y=300;under=-1;mode=INTGAME_MODE_SKILL;
-    ModernCombatPreview other;assert(!portrait_target_preview(&other) && !modern_portrait_target());
-    mode=INTGAME_MODE_MAIN;assert(preview()==WOLF && modern_portrait_target()==WOLF && portrait_target==WOLF);
-    /* A left click in the world drops the selection. */
-    world(SDL_BUTTON_LEFT,50);assert(portrait_target==WOLF);
-    world(SDL_BUTTON_RIGHT,300);assert(portrait_target==WOLF);
-    world(SDL_BUTTON_LEFT,300);assert(!portrait_target && !orders);
-    /* Everything that ends the selection. */
-    select(WOLF);a[WOLF].dead=true;dropped();
-    select(WOLF);a[WOLF].invalid=true;dropped();
-    select(WOLF);a[WOLF].id=99;dropped();
-    select(WOLF);a[WOLF].hidden=true;dropped();portrait(WOLF);assert(!orders);
-    select(WOLF);a[WOLF].surrendered=true;dropped();
-    select(WOLF);a[WOLF].leader=HERO;dropped();
-    select(WOLF);input=tactical_actor=ALLY;dropped();
-    select(WOLF);turns=false;dropped();
-    select(WOLF);menu_open=true;dropped();
-    select(WOLF);gamepad.active=true;dropped();assert(preview()==-1);
-    /* The controller keeps its own target. */
-    reset();gamepad.active=true;portrait(WOLF);assert(!portrait_target && !orders && focused==1);
+    /* Pointing shows the opponent and moves nothing. */
+    reset();assert(!modern_portrait_target() && !ring() && preview()==-1);
+    place(WOLF);assert(modern_portrait_target()==WOLF && preview()==WOLF && !tactical_preview_over_hud());
+    assert(ring() && rings==3 && silhouette==WOLF && !focused && !orders && !logs);
+    /* It ends with the pointer, and the world takes over at once. */
+    under=BANDIT;point(640,300);assert(!modern_portrait_target() && !ring() && preview()==BANDIT);
+    under=0;assert(preview()==0);
+    place(WOLF);over(6);assert(!modern_portrait_target() && tactical_preview_over_hud());
+    point(column(2),12);assert(!modern_portrait_target());
+    place(WOLF);tactical_has_preview=true;tactical_preview_time=now;place(BANDIT);
+    assert(modern_portrait_target()==BANDIT && !tactical_has_preview && !tactical_preview_time);
+    SDL_Event leave={.type=SDL_EVENT_WINDOW_MOUSE_LEAVE};handle(&leave);assert(!modern_portrait_target());
+    place(BANDIT);assert(modern_portrait_target()==BANDIT);
+
+    /* One click is one order on that character, without a camera move. */
+    reset();place(WOLF);tap();assert(orders==1 && ordered==WOLF && !focused && !strcmp(logged,"portrait_order"));
+    tap();assert(orders==2);place(BANDIT);tap();assert(orders==3 && ordered==BANDIT && !focused);
+    for(int m=INTGAME_MODE_SPELL;m<=INTGAME_MODE_ITEM;m++){reset();mode=m;place(WOLF);tap();assert(orders==1 && ordered==WOLF);}
+    reset();mode=INTGAME_MODE_DIALOG;place(WOLF);only_camera(WOLF);
+    /* The pointer may leave between the release and the next frame. */
+    reset();place(WOLF);press(SDL_BUTTON_LEFT);button(SDL_BUTTON_LEFT,false);mouse_y=300;frame();assert(orders==1 && ordered==WOLF);
+
+    /* Off screen: described, then brought into view, then attacked. */
+    reset();a[WOLF].offscreen=true;place(WOLF);assert(modern_portrait_target()==WOLF && preview()==WOLF && !ring() && !focused);
+    only_camera(WOLF);assert(!strcmp(logged,"portrait_view"));a[WOLF].offscreen=false;tap();assert(orders==1 && ordered==WOLF);
+    reset();a[WOLF].offscreen=true;place(WOLF);press(SDL_BUTTON_LEFT);a[WOLF].offscreen=false;release(SDL_BUTTON_LEFT);assert(!orders);
+    reset();place(WOLF);press(SDL_BUTTON_LEFT);a[WOLF].offscreen=true;release(SDL_BUTTON_LEFT);assert(!orders && looked==WOLF);
+    /* Hidden from the party: nothing beyond what the bar shows. */
+    reset();a[WOLF].hidden=true;place(WOLF);assert(!modern_portrait_target() && preview()==-1);only_camera(WOLF);
+
+    /* No control: still described, never an order, not even a delayed one. */
+    reset();ready=false;place(WOLF);assert(modern_portrait_target()==WOLF && ring());only_camera(WOLF);ready=true;frame();assert(!orders);
+    reset();ready=false;place(WOLF);press(SDL_BUTTON_LEFT);ready=true;release(SDL_BUTTON_LEFT);assert(!orders && focused==1);
+    reset();place(WOLF);press(SDL_BUTTON_LEFT);ready=false;release(SDL_BUTTON_LEFT);assert(!orders && focused==1);
+    reset();input=0;tactical_actor=WOLF;place(WOLF);assert(modern_portrait_target()==WOLF && ring());only_camera(WOLF);
+    input=tactical_actor=HERO;frame();assert(!orders);tap();assert(orders==1);
+
+    /* Press and release belong together: portrait, button, actor and mode. */
+    reset();place(WOLF);press(SDL_BUTTON_LEFT);place(BANDIT);release(SDL_BUTTON_LEFT);assert(!orders && !focused);
+    reset();place(WOLF);press(SDL_BUTTON_LEFT);point(640,300);release(SDL_BUTTON_LEFT);assert(!orders && !focused);
+    reset();point(640,300);assert(!button(SDL_BUTTON_LEFT,true));place(WOLF);release(SDL_BUTTON_LEFT);assert(!orders && !focused);
+    reset();place(WOLF);press(SDL_BUTTON_LEFT);input=tactical_actor=ALLY;release(SDL_BUTTON_LEFT);assert(!orders);
+    reset();mode=INTGAME_MODE_SPELL;place(WOLF);press(SDL_BUTTON_LEFT);mode=INTGAME_MODE_MAIN;release(SDL_BUTTON_LEFT);assert(!orders);
+    reset();place(WOLF);press(SDL_BUTTON_LEFT);order[2]=BANDIT;order[3]=WOLF;release(SDL_BUTTON_LEFT);assert(!orders);
+    reset();place(WOLF);press(SDL_BUTTON_LEFT);a[WOLF].id=99;release(SDL_BUTTON_LEFT);assert(!orders);
+    reset();tactical_count=15;for(int i=5;i<15;i++)order[i]=i==12?BANDIT:GUARD;
+    place(WOLF);press(SDL_BUTTON_LEFT);tactical_page=1;release(SDL_BUTTON_LEFT);assert(!orders && !focused);
+    reset();tactical_count=15;for(int i=5;i<15;i++)order[i]=i==12?BANDIT:GUARD;
+    tactical_page=1;over(2);assert(modern_portrait_target()==BANDIT);now+=PORTRAIT_SETTLE;tap();assert(orders==1 && ordered==BANDIT);
+
+    /* The bar moves under a still pointer: a repeated click spares the next one. */
+    reset();place(WOLF);tap();assert(orders==1);
+    order[2]=BANDIT;tactical_count=3;frame();assert(modern_portrait_target()==BANDIT);
+    for(int i=0;i<20;i++){tap();now+=200;frame();}
+    assert(orders==1 && !focused && !strcmp(logged,"portrait_ignored"));
+    press(SDL_BUTTON_LEFT);for(int i=0;i<100;i++)frame();
+    release(SDL_BUTTON_LEFT);assert(orders==1 && !focused);
+    now+=PORTRAIT_SETTLE;tap();assert(orders==2 && ordered==BANDIT);
+    /* Even while a camera move takes the clicks. */
+    order[2]=WOLF;frame();for(int i=0;i<20;i++){held=1;frame();held=0;now+=200;frame();}
+    tap();assert(orders==2);now+=PORTRAIT_SETTLE;tap();assert(orders==3 && ordered==WOLF);
+    /* Pointing at another portrait is a choice: no wait. */
+    reset();place(WOLF);order[2]=BANDIT;order[3]=WOLF;frame();over(3);tap();assert(orders==1 && ordered==WOLF);
+    /* So does a fighter who joins, or combat that starts, under the pointer. */
+    reset();tactical_count=2;over(2);tactical_count=5;frame();tap();assert(!orders && !focused);
+    reset();portrait_target_reset();mouse_x=column(2);mouse_y=40;frame();tap();assert(!orders && !focused);
+
+    /* The right button only looks, on a complete click, at opponents. */
+    reset();mode=INTGAME_MODE_SPELL;place(WOLF);press(SDL_BUTTON_RIGHT);assert(!focused);release(SDL_BUTTON_RIGHT);
+    assert(!orders && focused==1 && looked==WOLF && mode==INTGAME_MODE_SPELL);
+    reset();place(ALLY);press(SDL_BUTTON_RIGHT);release(SDL_BUTTON_RIGHT);assert(!shared && !focused);
+    reset();place(GUARD);press(SDL_BUTTON_RIGHT);release(SDL_BUTTON_RIGHT);assert(!focused);
+    reset();place(WOLF);press(SDL_BUTTON_RIGHT);order[2]=ALLY;release(SDL_BUTTON_RIGHT);assert(!focused && !shared && !orders);
+    reset();place(WOLF);press(SDL_BUTTON_MIDDLE);release(SDL_BUTTON_MIDDLE);assert(!focused && !orders);
+    reset();place(WOLF);press(SDL_BUTTON_RIGHT);press(SDL_BUTTON_LEFT);release(SDL_BUTTON_RIGHT);assert(!orders && !focused);
+    reset();place(WOLF);press(SDL_BUTTON_LEFT);press(SDL_BUTTON_RIGHT);release(SDL_BUTTON_LEFT);assert(!orders);
+
+    /* Party members, bystanders, the surrendered and the dead keep their portrait's use. */
+    reset();place(HERO);assert(!modern_portrait_target());only_camera(HERO);
+    place(ALLY);assert(!modern_portrait_target());tap();assert(!orders && shared==1);
+    a[ALLY].grudge=true;tap();assert(!orders && shared==2 && !modern_portrait_target());
+    place(GUARD);assert(!modern_portrait_target());only_camera(GUARD);
+    reset();a[WOLF].surrendered=true;place(WOLF);assert(!modern_portrait_target());only_camera(WOLF);
+    reset();a[WOLF].dead=true;place(WOLF);assert(!modern_portrait_target());only_camera(WOLF);
+    reset();place(WOLF);press(SDL_BUTTON_LEFT);a[WOLF].surrendered=true;release(SDL_BUTTON_LEFT);assert(!orders);
+    reset();place(WOLF);a[WOLF].invalid=true;assert(!modern_portrait_target() && !ring());
+
+    /* No bar, no target. */
+    reset();place(WOLF);turns=false;assert(!modern_portrait_target());turns=true;
+    menu_open=true;assert(!modern_portrait_target());menu_open=false;panel_open=2;assert(!modern_portrait_target());panel_open=0;
+    journal=true;assert(!modern_portrait_target());journal=false;hud_hidden=true;assert(!modern_portrait_target());hud_hidden=false;
+    hud=false;assert(!modern_portrait_target());hud=true;assert(modern_portrait_target()==WOLF);
+    /* The controller keeps its own target and only moves the camera here. */
+    gamepad.active=true;assert(!modern_portrait_target() && preview()==-1);
+    assert(click(1202) && !orders && focused==1 && looked==WOLF && !logs);
     puts("PASS: initiative bar targeting");
 }
 """

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Passive combat inspection must not depend on attack filters or input readiness."""
 from pathlib import Path
-import os,re,subprocess,tempfile
+import os,re,shlex,subprocess,tempfile
 root=Path(__file__).resolve().parents[1]
 header=(root/'source/src/ui/modern_ui.h').read_text()
 source=(root/'source/src/ui/modern_combat_hover.inc').read_text()
@@ -57,9 +57,11 @@ int main(void){
     health=70;ticks=100;d=modern_combat_hover_details(1);assert(strstr(d->lines[0],"70")&&formats==2);
     picked=3;d=modern_combat_hover_details(1);assert(!strcmp(d->title,"Character 3")&&formats==3);
     picked=1;assert(modern_combat_hover_details(1)); /* Self is inspectable too. */
-    /* A target chosen in the initiative bar wins over whoever is under the pointer, even over the HUD. */
+    /* An opponent pointed at in the initiative bar wins over whoever stands behind it. */
     chosen=5;world=false;d=modern_combat_hover_details(1);assert(d&&!strcmp(d->title,"Character 5"));
-    chosen=0;world=true;d=modern_combat_hover_details(1);assert(d&&!strcmp(d->title,"Character 1"));
+    /* It is gone with the pointer: nothing is kept, in the world or beside it. */
+    chosen=0;assert(!modern_combat_hover_details(1));
+    world=true;d=modern_combat_hover_details(1);assert(d&&!strcmp(d->title,"Character 1"));
     picked=0;assert(!modern_combat_hover_details(1));
     picked=2;assert(modern_combat_hover_details(1));
     valid=false;assert(!modern_combat_hover_details(1));valid=true;
@@ -76,5 +78,5 @@ int main(void){
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-combat-hover-') as directory:
     p=Path(directory);(p/'test.c').write_text(code)
-    subprocess.run([os.environ.get('CC','cc'),'-std=c17','-Wall','-Wextra','-Werror',str(p/'test.c'),'-o',str(p/'test')],check=True)
+    subprocess.run([*shlex.split(os.environ.get('CC','cc')),'-std=c17','-Wall','-Wextra','-Werror',str(p/'test.c'),'-o',str(p/'test')],check=True)
     subprocess.run([str(p/'test')],check=True)

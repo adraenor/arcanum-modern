@@ -6,7 +6,7 @@ static const ModernDetails* modern_combat_hover_details(int64_t viewer)
     static int64_t previous_object,previous_viewer;
     static Uint64 refreshed;
     TigMouseState mouse;
-    /* An opponent chosen in the initiative bar stays described until it is dropped. */
+    /* An opponent pointed at in the initiative bar is the subject, not the world behind it. */
     TargetDescriptor target={.obj=modern_portrait_target(),.is_loc=false};
     if(modern_details_capture || map_is_clearing_objects()
         || intgame_mode_get()==INTGAME_MODE_DIALOG

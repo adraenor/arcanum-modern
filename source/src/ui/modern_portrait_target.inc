@@ -1,15 +1,21 @@
-/* Choose an opponent from the initiative bar instead of aiming in a crowd.
- * The first click selects and centers; clicking the same portrait again acts. */
-static int64_t portrait_target,portrait_target_actor;
-static ObjectID portrait_target_id;
-static bool portrait_target_elsewhere; /* The pointer is on another valid target in the world. */
+/* Point at an opponent in the initiative bar instead of aiming in a crowd.
+ * Everything shown lasts only while the pointer is on the portrait, and one
+ * click there is the same order as a click on the character in the world. */
+enum { PORTRAIT_NO_BAR=-2, PORTRAIT_SETTLE=600 };
 
-static void portrait_target_clear(void)
+/* Whose portrait the pointer was on. When the bar itself moved, clicks aimed at
+ * the previous fighter must not become orders against the next one: they count
+ * for nothing until the button has rested for a moment. */
+static struct { int slot; int64_t obj; Uint64 settled; } portrait_hover={.slot=PORTRAIT_NO_BAR};
+static struct { int64_t obj,actor; ObjectID id; int mode; bool look; } portrait_pressed;
+
+static int64_t portrait_target_viewer(void)
 {
-    portrait_target=portrait_target_actor=OBJ_HANDLE_NULL;portrait_target_elsewhere=false;
+    int64_t actor=combat_input_actor();
+    return actor?actor:player_get_local_pc_obj();
 }
 
-/* Bystanders and neutral fighters listed in the bar are never selected. */
+/* Bystanders and neutral fighters listed in the bar are never targets. */
 static bool portrait_target_hostile(int64_t obj,int64_t actor)
 {
     if(!obj || obj==actor || !obj_handle_is_valid(obj) || obj_field_int32_get(obj,OBJ_F_TYPE)!=OBJ_TYPE_NPC
@@ -17,57 +23,89 @@ static bool portrait_target_hostile(int64_t obj,int64_t actor)
     return combat_attacks_party(obj,actor) || ai_shitlist_has(obj,player_get_local_pc_obj());
 }
 
-/* Also drops a target that hid, died, surrendered or left the screen. */
-static void portrait_target_sync(void)
+/* Column under the pointer, -1 beside the portraits. */
+static int portrait_slot(void)
 {
-    TigRect rect;
-    if(!portrait_target)return;
-    if(gamepad.active || !tactical_active() || mainmenu_ui_is_active() || portrait_target_actor!=tactical_actor
-        || !obj_handle_is_valid(portrait_target) || !objid_is_equal(portrait_target_id,obj_get_id(portrait_target))
-        || !portrait_target_hostile(portrait_target,portrait_target_actor)
-        || (!tactical_camera.moving && !health_actor_visible(portrait_target,&rect)))portrait_target_clear();
+    if(gamepad.active || !tactical_active() || mainmenu_ui_is_active() || native_panel() || journal || !hud || hud_hidden)
+        return PORTRAIT_NO_BAR;
+    for(int j=0;j<10 && !pointer_outside;j++)if(inside(tactical_order_rect(j),mouse_x,mouse_y))return j;
+    return -1;
 }
 
-static bool portrait_target_selected(void)
-{
-    portrait_target_sync();
-    return portrait_target!=OBJ_HANDLE_NULL;
-}
-
-/* The ring, the information panel and the preview all follow this answer. A
- * companion under the pointer never replaces the selected opponent, but another
- * character that a click there would act on does. */
+/* The ring, the information panel and the preview all follow this answer. An
+ * opponent off screen is described too, but not one the party cannot see. */
 int64_t modern_portrait_target(void)
 {
-    return portrait_target_selected() && (!portrait_target_elsewhere || tactical_region(mouse_x,mouse_y))
-        ?portrait_target:OBJ_HANDLE_NULL;
+    int slot=portrait_slot();
+    int64_t obj=slot<0?OBJ_HANDLE_NULL:tactical_order_actor(tactical_page*10+slot);
+    return obj && portrait_target_hostile(obj,portrait_target_viewer()) && health_actor_revealed(obj)?obj:OBJ_HANDLE_NULL;
+}
+
+static bool portrait_settling(void)
+{
+    return SDL_GetTicks()<portrait_hover.settled;
+}
+
+static void portrait_target_reset(void)
+{
+    portrait_hover.slot=PORTRAIT_NO_BAR;portrait_hover.obj=portrait_pressed.obj=OBJ_HANDLE_NULL;
+}
+
+static void portrait_target_tick(void)
+{
+    int slot=portrait_slot();
+    int64_t obj=slot<0?OBJ_HANDLE_NULL:tactical_order_actor(tactical_page*10+slot);
+    if(obj!=portrait_hover.obj) {
+        bool bar_moved=slot==portrait_hover.slot || portrait_hover.slot==PORTRAIT_NO_BAR;
+        portrait_hover.settled=bar_moved?SDL_GetTicks()+PORTRAIT_SETTLE:0;
+        tactical_preview_time=0;tactical_has_preview=false;
+    } else if(portrait_settling() && SDL_GetMouseState(NULL,NULL))portrait_hover.settled=SDL_GetTicks()+PORTRAIT_SETTLE;
+    portrait_hover.slot=slot;portrait_hover.obj=obj;
 }
 
 static bool portrait_target_preview(ModernCombatPreview* preview)
 {
-    if(!portrait_target_selected())return modern_combat_preview(preview);
-    portrait_target_elsewhere=false;
-    if(!tactical_region(mouse_x,mouse_y)) {
-        bool quoted=modern_combat_preview(preview);
-        int mode=intgame_mode_get();
-        if(quoted && !preview->target)return true; /* A click on the ground still moves. */
-        if(mode==INTGAME_MODE_SKILL || mode==INTGAME_MODE_ITEM || (quoted && preview->target!=portrait_target)) {
-            portrait_target_elsewhere=true;return quoted;
-        }
-    }
-    return modern_combat_preview_at(preview,0,0,portrait_target);
+    int64_t obj=modern_portrait_target();
+    return obj?modern_combat_preview_at(preview,0,0,obj):modern_combat_preview(preview);
 }
 
-/* Returns true when the click was an order on the target already selected. */
-static bool portrait_target_click(int64_t obj)
+/* Whether a click would be an order right now. Otherwise it moves the camera. */
+static bool portrait_target_ready(int64_t obj)
 {
+    TigRect rect;
     int64_t actor=combat_input_actor();
     int mode=intgame_mode_get();
-    if(gamepad.active || native_panel() || !actor || actor!=tactical_actor || actor!=tactical_pressed_actor
-        || !combat_input_ready(actor) || !portrait_target_hostile(obj,actor)
-        || (mode!=INTGAME_MODE_MAIN && mode!=INTGAME_MODE_SPELL && mode!=INTGAME_MODE_SKILL && mode!=INTGAME_MODE_ITEM))return false;
-    portrait_target_sync();
-    if(portrait_target==obj) {
+    return portrait_slot()!=PORTRAIT_NO_BAR && actor && actor==tactical_actor && combat_input_ready(actor)
+        && portrait_target_hostile(obj,actor) && health_actor_visible(obj,&rect)
+        && !portrait_settling()
+        && (mode==INTGAME_MODE_MAIN || mode==INTGAME_MODE_SPELL || mode==INTGAME_MODE_SKILL || mode==INTGAME_MODE_ITEM);
+}
+
+/* Remembers who was pressed. Returns whether this button does anything there:
+ * the right one only looks at an opponent. */
+static bool portrait_target_press(int button,int action)
+{
+    portrait_pressed.obj=OBJ_HANDLE_NULL;
+    int64_t obj=action>=1200 && action<1328?tactical_order_actor(action-1200):OBJ_HANDLE_NULL;
+    bool look=button==SDL_BUTTON_RIGHT && portrait_slot()>=0 && portrait_target_hostile(obj,portrait_target_viewer());
+    if(look || (button==SDL_BUTTON_LEFT && obj && portrait_target_ready(obj))) {
+        portrait_pressed.obj=obj;portrait_pressed.id=obj_get_id(obj);portrait_pressed.look=look;
+        portrait_pressed.actor=combat_input_actor();portrait_pressed.mode=intgame_mode_get();
+    }
+    return button==SDL_BUTTON_LEFT || look;
+}
+
+/* Returns true when the click needs nothing more. */
+static bool portrait_target_click(int64_t obj)
+{
+    int64_t actor=combat_input_actor(),pressed=portrait_pressed.obj;
+    bool same=pressed==obj && objid_is_equal(portrait_pressed.id,obj_get_id(obj));
+    portrait_pressed.obj=OBJ_HANDLE_NULL;
+    if(pressed && portrait_pressed.look) {
+        if(same)tactical_camera_focus(obj,false);
+        return true;
+    }
+    if(same && portrait_pressed.actor==actor && portrait_pressed.mode==intgame_mode_get() && portrait_target_ready(obj)) {
         /* Same route as a click on the character in the world. */
         TargetDescriptor target={.obj=obj,.is_loc=false};
         combat_log_engagement(actor,obj,"portrait_order");
@@ -75,21 +113,21 @@ static bool portrait_target_click(int64_t obj)
         sub_54EA80(&target);
         return true;
     }
-    portrait_target_clear();
-    portrait_target=obj;portrait_target_actor=actor;portrait_target_id=obj_get_id(obj);
-    combat_log_engagement(actor,obj,"portrait_select");
-    return false;
+    if(gamepad.active || !portrait_target_hostile(obj,portrait_target_viewer()))return false;
+    combat_log_engagement(portrait_target_viewer(),obj,portrait_settling()?"portrait_ignored":"portrait_view");
+    return portrait_settling();
 }
 
 static void draw_portrait_target(void)
 {
     TigRect rect;
-    if(!modern_portrait_target() || native_panel() || !health_actor_visible(portrait_target,&rect))return;
+    int64_t obj=modern_portrait_target();
+    if(!obj || !health_actor_visible(obj,&rect))return;
     const SDL_Color red={228,32,24,255};
     float sx=canvas_w/hrp_iso_window_width_get(),sy=canvas_h/hrp_iso_window_height_get();
-    SDL_FPoint center=tactical_point(obj_field_int64_get(portrait_target,OBJ_F_LOCATION));
-    center.x+=obj_field_int32_get(portrait_target,OBJ_F_OFFSET_X)*sx;
-    center.y+=obj_field_int32_get(portrait_target,OBJ_F_OFFSET_Y)*sy;
+    SDL_FPoint center=tactical_point(obj_field_int64_get(obj,OBJ_F_LOCATION));
+    center.x+=obj_field_int32_get(obj,OBJ_F_OFFSET_X)*sx;
+    center.y+=obj_field_int32_get(obj,OBJ_F_OFFSET_Y)*sy;
     SDL_SetRenderDrawColor(renderer,red.r,red.g,red.b,red.a);
     for(int thickness=0;thickness<3;thickness++) {
         SDL_FPoint ring[49];
@@ -99,5 +137,5 @@ static void draw_portrait_target(void)
         }
         SDL_RenderLines(renderer,ring,49);
     }
-    pad_draw_silhouette(portrait_target,rect,sx,sy,red);
+    pad_draw_silhouette(obj,rect,sx,sy,red);
 }

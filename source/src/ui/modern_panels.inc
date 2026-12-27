@@ -1784,6 +1784,15 @@ static void panels_tick(void)
     panel_event_count=0;
     binding_tick();
 }
+/* The answer chosen by a number key, or -1. The number pad counts while Num Lock
+ * is on; otherwise its keys are arrows and page keys. */
+static int dialogue_answer_key(int key,int mods)
+{
+    if(key>=SDL_SCANCODE_1 && key<=SDL_SCANCODE_5)return key-SDL_SCANCODE_1;
+    if((mods&SDL_KMOD_NUM) && key>=SDL_SCANCODE_KP_1 && key<=SDL_SCANCODE_KP_5)return key-SDL_SCANCODE_KP_1;
+    return -1;
+}
+
 /* Delay route placement until release; crossing six logical pixels starts a pan. */
 static bool map_drag_event(int type,int button,PanelRegion* region)
 {
@@ -1853,15 +1862,6 @@ static bool inventory_sort_event(SDL_Event* event)
         pending_action=731; /* Same dispatch as the visible arrange button. */
     }
     return true;
-}
-
-/* The answer chosen by a number key, or -1. The number pad counts while Num Lock
- * is on; otherwise its keys are arrows and page keys. */
-static int dialogue_answer_key(int key,int mods)
-{
-    if(key>=SDL_SCANCODE_1 && key<=SDL_SCANCODE_5)return key-SDL_SCANCODE_1;
-    if((mods&SDL_KMOD_NUM) && key>=SDL_SCANCODE_KP_1 && key<=SDL_SCANCODE_KP_5)return key-SDL_SCANCODE_KP_1;
-    return -1;
 }
 
 static bool panels_event(SDL_Event* event)

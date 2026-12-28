@@ -257,6 +257,9 @@ jobs:
         run: |
           python3 tests/test_local_map_tile_budget.py
           python3 tests/test_map_fog.py
+      - name: Check credits page background
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_credits_panel.py
       - name: Check startup dialog layout and keyboard choices
         if: ${{ !cancelled() }}
         run: python3 tests/test_startup_dialogs.py

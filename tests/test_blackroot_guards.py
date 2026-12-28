@@ -15,6 +15,7 @@ gone) whatever the counter holds, and the campaign-repairs.log records.
 from pathlib import Path
 import os
 import re
+import shlex
 import subprocess
 import tempfile
 
@@ -182,7 +183,7 @@ with tempfile.TemporaryDirectory(prefix='renaissance-guards-') as tmp:
     source = Path(tmp) / 'test.c'
     binary = Path(tmp) / 'test'
     source.write_text(code, encoding='utf-8')
-    subprocess.run([os.environ.get('CC', 'cc'), '-std=c17', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function',
+    subprocess.run([*shlex.split(os.environ.get('CC', 'cc')), '-std=c17', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function',
                     '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-I', campaign, source,
                     campaign / 'campaign_repairs.c', '-o', binary], check=True)
     print(subprocess.run([str(binary)], check=True, stdout=subprocess.PIPE, text=True).stdout.strip())

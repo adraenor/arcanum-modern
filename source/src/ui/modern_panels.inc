@@ -54,6 +54,7 @@ static void inventory_query_edit(const char* text,bool backspace)
     else if(strlen(inventory_query)+strlen(text)<sizeof(inventory_query))SDL_strlcat(inventory_query,text,sizeof(inventory_query));
 }
 static bool map_pressed,map_dragged;
+static int map_button;
 static PanelRegion map_drag_region;
 static float map_start_x,map_start_y,map_last_x,map_last_y,map_pan_x,map_pan_y;
 static int map_press_x,map_press_y;
@@ -1949,7 +1950,8 @@ static int dialogue_answer_key(int key,int mods)
     return -1;
 }
 
-/* Delay route placement until release; crossing six logical pixels starts a pan. */
+/* Delay route placement until release; crossing six logical pixels starts a pan.
+ * The middle button pans without ever placing a route point. */
 static bool map_drag_event(int type,int button,PanelRegion* region)
 {
     bool motion=type==SDL_EVENT_MOUSE_MOTION;
@@ -1962,8 +1964,8 @@ static bool map_drag_event(int type,int button,PanelRegion* region)
                 map_pan_y+=(map_last_y-mouse_y)*map_drag_region.h/map_drag_region.rect.h;
                 map_last_x=mouse_x;map_last_y=mouse_y;
             }
-        } else if(type==SDL_EVENT_MOUSE_BUTTON_UP && button==SDL_BUTTON_LEFT) {
-            if(!map_dragged && inside(map_drag_region.rect,mouse_x,mouse_y)) {
+        } else if(type==SDL_EVENT_MOUSE_BUTTON_UP && button==map_button) {
+            if(button==SDL_BUTTON_LEFT && !map_dragged && inside(map_drag_region.rect,mouse_x,mouse_y)) {
                 panel_mouse_queue(3,map_press_x,map_press_y,TIG_MESSAGE_MOUSE_MOVE);
                 panel_mouse_queue(3,map_press_x,map_press_y,TIG_MESSAGE_MOUSE_LEFT_BUTTON_DOWN);
                 panel_mouse_queue(3,map_press_x,map_press_y,TIG_MESSAGE_MOUSE_LEFT_BUTTON_UP);
@@ -1972,8 +1974,8 @@ static bool map_drag_event(int type,int button,PanelRegion* region)
         }
         return true;
     }
-    if(region && type==SDL_EVENT_MOUSE_BUTTON_DOWN && button==SDL_BUTTON_LEFT) {
-        map_pressed=true;map_dragged=false;map_drag_region=*region;
+    if(region && type==SDL_EVENT_MOUSE_BUTTON_DOWN && (button==SDL_BUTTON_LEFT || button==SDL_BUTTON_MIDDLE)) {
+        map_button=button;map_pressed=true;map_dragged=false;map_drag_region=*region;
         map_start_x=map_last_x=mouse_x;map_start_y=map_last_y=mouse_y;
         map_press_x=region->x+(mouse_x-region->rect.x)*region->w/region->rect.w;
         map_press_y=region->y+(mouse_y-region->rect.y)*region->h/region->rect.h;
@@ -2129,6 +2131,7 @@ static bool panels_event(SDL_Event* event)
                 if(obj && !inventory_match(obj))return true;
             }
             if(p==3 && map_drag_event(event->type,motion?0:event->button.button,r))return true;
+            if(p==3 && !motion && event->button.button==SDL_BUTTON_MIDDLE)return true;
             int e=motion?TIG_MESSAGE_MOUSE_MOVE:event->type==SDL_EVENT_MOUSE_BUTTON_DOWN?TIG_MESSAGE_MOUSE_LEFT_BUTTON_DOWN:
                 event->button.button==SDL_BUTTON_RIGHT?TIG_MESSAGE_MOUSE_RIGHT_BUTTON_UP:TIG_MESSAGE_MOUSE_LEFT_BUTTON_UP;
             if(motion || event->button.button==SDL_BUTTON_LEFT || event->type==SDL_EVENT_MOUSE_BUTTON_UP)panel_mouse_queue(r->kind,xx,yy,e);

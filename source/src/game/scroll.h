@@ -42,6 +42,7 @@ void scroll_start_edge(int direction);
 int scroll_edge_speed_get(void);
 void scroll_stop(void);
 void scroll_by(int64_t dx, int64_t dy);
+void scroll_drag(int dx, int dy);
 void scroll_fps_set(int fps);
 void scroll_distance_set(int distance);
 int scroll_distance_get(void);

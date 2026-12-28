@@ -46,7 +46,7 @@ Download the [installer](https://github.com/adraenor/arcanum-modern/releases/lat
   hero’s in-game character sheet, with cropping, zoom, and automatic conversion
 - Custom backgrounds in character creation
 - Interactive voiced tutorial on a dedicated island
-- Zoom the world, pan with the keyboard, or use Follow Camera to move your character with WASD.
+- Zoom the world, pan with the keyboard or middle mouse button, or use Follow Camera to move your character with WASD.
   Remap your keys and play in windowed, desktop fullscreen, or exclusive fullscreen mode.
 - Inventory search, categories, equipment comparison, item details, stack
   transfers, and two banks of ten personal quick slots per controlled character.
@@ -241,6 +241,7 @@ Choose an AZERTY or QWERTY preset or customize controls in **Options → Key bin
 | End turn | E |
 | Move (follow camera) or pan (free camera) | WASD or ZQSD on AZERTY. Arrow keys also pan. |
 | Hide or restore the HUD in either camera mode | U |
+| Slide the view (free camera) or a map | Hold the middle mouse button and move the mouse |
 | Previous / next party member during exploration | `[` / `]` (the same physical keys on every layout: `^` / `$` on AZERTY) |
 | Zoom the world or a map | Mouse wheel |
 | Use a quick slot | 1–0 |
@@ -288,7 +289,7 @@ their own supplies, including rare consumables. Recognized quest items and
 scripted items are excluded from automatic consumption. Use manual control
 to save a particular item for later.
 
-**Maps and journal.** Drag to pan. Use **Note** to mark a spot by clicking or
+**Maps and journal.** Drag with the left or middle mouse button to pan. Use **Note** to mark a spot by clicking or
 entering coordinates. In the journal, star a quest to mark it as a favorite
 or pin it to track it. The [Companions chapter](docs/companion-journal.md)
 shows each companion’s status and last known location.

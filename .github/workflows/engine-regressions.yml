@@ -83,6 +83,9 @@ jobs:
       - name: Check mouse scrolling at fullscreen display edges
         if: ${{ !cancelled() }}
         run: python3 tests/test_mouse_scroll.py
+      - name: Check that the middle button slides the world view and the maps
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_view_slide.py
       - name: Check edge scrolling speed, limits and persistence
         if: ${{ !cancelled() }}
         run: python3 tests/test_edge_scroll_speed.py

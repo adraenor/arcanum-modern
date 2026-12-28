@@ -46,7 +46,7 @@ typedef struct { int width, height; Uint32* pixels; } TigVideoBuffer;
 typedef struct { void* pixels; int pitch; } TigVideoBufferData;
 typedef struct { int x, y, width, height; } TigRect;
 typedef struct { tig_art_id_t art_id; TigRect *src_rect, *dst_rect; TigVideoBuffer* dst_video_buffer; } TigArtBlitInfo;
-enum { TIG_OK, TIG_ART_TYPE_ITEM = 5, TIG_ART_ITEM_DISPOSITION_INVENTORY = 1 };
+enum { TIG_OK, TIG_ART_TYPE_INTERFACE = 1, TIG_ART_TYPE_ITEM = 5, TIG_ART_ITEM_DISPOSITION_INVENTORY = 1 };
 enum { SDL_PATHTYPE_FILE = 1, SDL_PIXELFORMAT_RGBA32, SDL_BLENDMODE_BLEND, SDL_SCALEMODE_LINEAR };
 #define SDL_arraysize(a) (sizeof(a) / sizeof(a[0]))
 #define SDL_strrchr strrchr
@@ -69,6 +69,7 @@ static size_t live_hd, peak_hd;
 static SDL_Texture* queue[2048];
 static int queued;
 
+static unsigned tig_art_num_get(tig_art_id_t id) { return id; }
 static int tig_art_type(tig_art_id_t id) { return id >= INVENTORY ? TIG_ART_TYPE_ITEM : 1; }
 static int tig_art_item_id_disposition_get(tig_art_id_t id) { (void)id; return TIG_ART_ITEM_DISPOSITION_INVENTORY; }
 static int tig_art_id_frame_get(tig_art_id_t id) { (void)id; return 0; }
@@ -365,6 +366,9 @@ static void hd_toggle(void)
 int main(int argc, char** argv)
 {
     assert(argc == 2);
+    assert(equipment_cover_pixel(0x000102)==0 && equipment_cover_pixel(0x2e333c)==0);
+    assert(equipment_cover_pixel(0x50545b)==0xff292a2b && equipment_cover_pixel(0x292a2b)==0xff292a2b);
+    assert(equipment_cover_pixel(0x171819)==0xff171819);
     if (strcmp(argv[1], "classic_slots") == 0) classic_slots();
     else if (strcmp(argv[1], "hd_budget") == 0) hd_budget();
     else if (strcmp(argv[1], "hd_visible") == 0) hd_visible();

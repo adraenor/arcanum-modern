@@ -149,7 +149,7 @@ static bool modern_town_route_add(WmapCoords* coords)
     for(int i=0;i<count;i++) {
         int index=route->length;
         WmapRouteWaypoint* waypoint=&route->waypoints[index];
-        *waypoint=(WmapRouteWaypoint){.loc=points[i],.steps=1,.field_4=-1};
+        *waypoint=(WmapRouteWaypoint){.loc=points[i],.steps=1,.field_4=-1,.automatic=i<count-1};
         townmap_loc_to_coords(&wmap_ui_tmi,points[i],&waypoint->coords.x,&waypoint->coords.y);
         if(i==count-1)waypoint->coords=*coords;
         dword_5C9AD8=index;

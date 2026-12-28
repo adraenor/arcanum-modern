@@ -22,7 +22,7 @@ typedef uint64_t Uint64;
 #define LOCATION_GET_Y(loc) ((uint32_t)((uint64_t)(loc)>>32))
 static int64_t location_make(int64_t x,int64_t y){return (int64_t)(((uint64_t)y<<32)|(uint32_t)x);}
 typedef struct {int x,y;} WmapCoords;
-typedef struct {int field_0,field_4;WmapCoords coords;int64_t loc;int start,steps;} WmapRouteWaypoint;
+typedef struct {int automatic,field_4;WmapCoords coords;int64_t loc;int start,steps;} WmapRouteWaypoint;
 typedef struct {WmapRouteWaypoint initial_waypoints[30];WmapRouteWaypoint* waypoints;int capacity,length,field_3C4;} WmapRoute;
 typedef struct {int num;char* str;} MesFileEntry;
 typedef struct {int type;char* str;} UiMessage;
@@ -83,6 +83,7 @@ int main(void){
     for(int i=1;i<=1000;i++)check_route(10+i,10,i);
     assert(wmap_ui_routes[0].capacity>=1000);
     check_route(2020,10,1006);
+    for(int i=999;i<1006;i++)assert(wmap_ui_routes[0].waypoints[i].automatic==(i>=1000 && i<1005));
     reset();check_route(202,10,1);
     reset();check_route(100,100,1);
     reset();player_loc=location_make(100,100);check_route(10,10,1);

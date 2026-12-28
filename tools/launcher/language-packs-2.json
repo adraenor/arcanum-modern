@@ -1,6 +1,6 @@
 {
   "format": 2,
-  "revision": 4,
+  "revision": 5,
   "packs": [
     {
       "format": 1,
@@ -155,6 +155,50 @@
       "repo": "ginkokun/arcanum-renaissance-ukrainian-pack",
       "asset": "arcanum-uk-1.0.6.zip",
       "sha256": "42c33aeb2f85da351fd133a1a2d45d0428b1f79db17c920d8648003666db4e22"
+    },
+    {
+      "format": 1,
+      "locale": "es",
+      "name": "Español",
+      "author": "Clan DLAN, L@Zar0 and Arcanum Renaissance contributors",
+      "license": "See notices/Clan-DLAN-V3.txt, notices/Clan-DLAN-license.rtf and notices/AID.txt",
+      "version": "1.1.0",
+      "minimum": "2.7.0",
+      "maximum": "2.99.99",
+      "editions": [
+        "en"
+      ],
+      "uap": "2.0.2",
+      "hotfix": "1.2.0",
+      "modules": [
+        "Arcanum"
+      ],
+      "encoding": "utf-8",
+      "repo": "adraenor/arcanum-renaissance-spanish-pack",
+      "asset": "arcanum-es-1.1.0.zip",
+      "sha256": "4ba6e5439c80c99d35213cfe98d97e39ee9667c0a9cfd9da6cfce7797622e888"
+    },
+    {
+      "format": 1,
+      "locale": "fr",
+      "name": "Français",
+      "author": "Arcanum French localization and Arcanum Renaissance contributors",
+      "license": "See notices/credits.txt",
+      "version": "1.1.0",
+      "minimum": "2.7.0",
+      "maximum": "2.99.99",
+      "editions": [
+        "en"
+      ],
+      "uap": "2.0.2",
+      "hotfix": "1.2.0",
+      "modules": [
+        "Arcanum"
+      ],
+      "encoding": "utf-8",
+      "repo": "adraenor/arcanum-renaissance-french-pack",
+      "asset": "arcanum-fr-1.1.0.zip",
+      "sha256": "f17cb30321fa2a742a0070635786f5237764bf231b34681d632299b367406869"
     }
   ]
 }

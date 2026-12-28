@@ -467,6 +467,11 @@ static bool pad_target_locked(void)
     return gamepad.active && !pad_cursor_mode && pad_target_valid(combat_input_actor());
 }
 
+static int64_t pad_locked_portrait(void)
+{
+    return pad_target_locked() ? pad_target : OBJ_HANDLE_NULL;
+}
+
 static void pad_cycle_target(void)
 {
     int64_t actor=combat_input_actor();if(!actor)return;
@@ -496,6 +501,10 @@ static void pad_cycle_target(void)
     if(pad_target)pad_target_id=obj_get_id(pad_target);
     pad_cursor_mode=false;pad_target_stick_blocked=true;
     if(turns) {
+        // Reveal the selected portrait even when the order spans several pages.
+        for(int i=0;pad_target && i<tactical_count;i++) {
+            if(tactical_order_actor(i)==pad_target){tactical_page=i/10;break;}
+        }
         tactical_has_preview=false;
         tactical_preview_time=0;
         modern_pad_log("target-turn-inactive",early,skipped);
@@ -505,6 +514,8 @@ static void pad_cycle_target(void)
 
 static bool pad_combat_preview(ModernCombatPreview* preview)
 {
+    int64_t portrait=modern_portrait_target();
+    if(portrait)return modern_combat_preview_at(preview,0,0,portrait);
     return modern_combat_preview_at(preview,(int)(mouse_x*hrp_iso_window_width_get()/canvas_w),
         (int)(mouse_y*hrp_iso_window_height_get()/canvas_h),pad_target_valid(combat_input_actor())?pad_target:0);
 }
@@ -549,12 +560,24 @@ static int64_t pad_front_target(int64_t actor)
     object_list_destroy(&list);return selected;
 }
 
+// Capture the same identity and targeting mode as a mouse press. The
+// initiative order is refreshed before the queued action is dispatched.
+static bool pad_portrait_action(int action,bool look)
+{
+    if(action<1200 || action>=1328 || !tactical_active())return false;
+    if(!portrait_target_press(look?SDL_BUTTON_RIGHT:SDL_BUTTON_LEFT,action))return false;
+    tactical_pressed_actor=combat_input_actor();
+    pending_action=action;
+    return true;
+}
+
 static void pad_world_activate(void)
 {
     int64_t actor=combat_input_actor();
     if(!actor || !critter_is_active(actor))return;
     if(pad_cursor_mode && hud_region(mouse_x,mouse_y)) {
         int action=hit(mouse_x,mouse_y);
+        if(pad_portrait_action(action,false))return;
         if(party_region(mouse_x,mouse_y)){
             party_action_obj=party_button_object(action);
             party_menu_obj=0;
@@ -718,6 +741,8 @@ static void pad_ui_tick(void)
     /* Leaving combat is not an actor action: native threat checks still apply. */
     if(!modal && in_game && !menu_suspended && !slide_ui_is_active()
         && (pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_NORTH))) {
+        if(pad_cursor_mode && !pad_radial && tactical_active() && hud_region(mouse_x,mouse_y)
+            && pad_portrait_action(hit(mouse_x,mouse_y),true))return;
         if(pad_cursor_mode && !combat_realtime_active() && party_region(mouse_x,mouse_y)){
             int action=hit(mouse_x,mouse_y);
             if(action>=1800 && action<1800+party_count){
@@ -1169,7 +1194,19 @@ static void pad_draw(void)
     button_label(0,tr("Retour","Back"),(SDL_FRect){first+224,y+2,125,36},true,GOLD);
     if(combat) {
         pad_glyph((SDL_FRect){first+368,y+6,28,28},SDL_GAMEPAD_BUTTON_NORTH);
-        button_label(0,tr("Quitter le combat","Leave combat"),(SDL_FRect){first+404,y+2,208,36},true,GOLD);
+        int64_t portrait=modern_portrait_target();
+        if(portrait) {
+            // Show the camera focus frame and the name of its subject.
+            float cx=first+420,cy=y+20;
+            for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2){
+                fill((SDL_FRect){cx+i*8-4,cy+j*9-1,8,2},GOLD);
+                fill((SDL_FRect){cx+i*11-1,cy+j*6-4,2,8},GOLD);
+            }
+            fill((SDL_FRect){cx-2,cy-2,4,4},GOLD);
+            char name[MAX_STRING]="";
+            object_examine_display(portrait,player_get_local_pc_obj(),name,sizeof(name));
+            text_compact(game_text(name),first+441,y+20-text_line_height()/2,180,false,GOLD);
+        } else button_label(0,tr("Quitter le combat","Leave combat"),(SDL_FRect){first+404,y+2,208,36},true,GOLD);
         pad_glyph((SDL_FRect){first+638,y+6,40,28},SDL_GAMEPAD_BUTTON_RIGHT_STICK);
         button_label(0,tr("Cible suivante","Next target"),(SDL_FRect){first+686,y+2,286,36},true,GOLD);
     }

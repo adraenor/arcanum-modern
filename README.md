@@ -9,6 +9,25 @@ An unofficial interface and gameplay mod for **Arcanum: Of Steamworks and
 Magick Obscura**, based on
 [Arcanum Community Edition](https://github.com/alexbatalov/arcanum-ce).
 
+## Our goal
+
+**The best possible original Arcanum experience in 2027 — in your language, on your platform.**
+
+We love the original game. We want to play Arcanum the way we remember it from our childhood — on the devices we use today.
+
+Renaissance is for players who want to experience Troika Games' Arcanum on modern hardware, not replace its original campaign with a collection of unrelated mods.
+
+Our guiding principles:
+
+- **Preserve the original.** Keep Troika's world, story, atmosphere and gameplay identity at the center. Fix bugs and consider restoring unfinished content only where supported by the original game or documented Troika material. Keep new, non-original additions optional and separate from the core experience.
+- **Modern presentation.** Improve widescreen support, resolution, HD artwork and visual quality while respecting the original art direction and building on the existing engine.
+- **Play in your language.** Aim for high-quality, complete localization; contributions from translators and native speakers are welcome.
+- **Modern quality of life.** Adopt useful RPG interface and control conventions without changing the original adventure; give players control over enhancements and aim to keep a classic experience available.
+- **Play on your platform.** Aim for Windows, Linux, Steam Deck, and macOS (Intel and Apple Silicon), with keyboard, mouse and controller support.
+- **Easy to get started.** Aim for a simple launcher-based installation for the player's own Steam or GOG copy, with clear options for installing, configuring and removing enhancements.
+
+These principles describe the project's direction; see the features, installation instructions and language-pack documentation below for current availability.
+
 [Discord](https://discord.gg/QNAjr6fHVf)
 
 ## Windows Quick start
@@ -175,6 +194,9 @@ may leave no report.
 
 ### Local maps
 
+Use the compass beside the zoom controls to show or hide world travel zones.
+A blue route endpoint means you can resume world travel there.
+
 When HD maps are missing, Renaissance asks whether to generate them from your
 game files. Allow about **8 GB** for Arcanum and Vormantown, plus temporary
 working space. Choose **Play now** to use the original maps or **Skip and don’t
@@ -219,13 +241,15 @@ Choose an AZERTY or QWERTY preset or customize controls in **Options → Key bin
 | End turn | E |
 | Move (follow camera) or pan (free camera) | WASD or ZQSD on AZERTY. Arrow keys also pan. |
 | Hide or restore the HUD in either camera mode | U |
+| Previous / next party member during exploration | `[` / `]` (the same physical keys on every layout: `^` / `$` on AZERTY) |
 | Zoom the world or a map | Mouse wheel |
 | Use a quick slot | 1–0 |
 | Assign a quick slot | Hover over an item, spell or skill and press 1–0, or drag it to the bar |
 | Second quick-slot bar | Hold Shift while using or assigning a slot |
 | Next / previous character in the inventory or character sheet | Tab / Shift + Tab, or click the portrait |
 | Sort inventory / transfer a stack | Middle-click / Shift-click |
-| Interact with scenery / attack it | Left-click / Alt + left-click |
+| Interact with scenery / attack it in combat | Left-click / Alt + left-click |
+| Choose a dialogue answer | 1–5, also on the number pad with Num Lock on |
 | Close panel | Escape or Space |
 | Open pause menu | Escape |
 
@@ -250,7 +274,12 @@ also right-click the ground. Right-click a familiar’s portrait to give orders
 or dismiss it permanently.
 
 **Combat** starts in turn-based mode. Use the initiative bar to switch between
-allies with consecutive turns and action points left. **End turn** affects only the
+allies with consecutive turns and action points left. Point at an enemy’s portrait
+with the mouse or right stick to highlight them and preview the attack cost.
+Click or press **A / Cross** to attack or use the selected spell, skill or item.
+If the enemy is off screen, the first press brings them into view. Right-click
+or press **Y / Triangle** to center the camera without acting.
+**End turn** affects only the
 selected character. Choose **Auto allies** or **Manual allies** beside the combat
 log. In real time, the other companions act on their own. Press **Space** to
 switch modes. Returning to turn-based combat resumes the round with the same

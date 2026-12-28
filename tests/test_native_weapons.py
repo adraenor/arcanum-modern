@@ -96,6 +96,9 @@ int main(void)
                 modern_weapon_damage(w,&lo,&hi);
                 assert(lo==(r->high?r->low:b.low)&&hi==(r->high?r->high:b.high));
                 assert(modern_weapon_speed(w)==(r->speed?r->speed:b.speed));
+                if(FIRST+i==BP_LOOKING_GLASS_RIFLE){
+                    assert(modern_weapon_speed(w)==5 && lo==26 && hi==58);
+                }
                 assert(field[OBJ_F_WEAPON_DAMAGE_UPPER_IDX]==b.high);
                 assert(field[OBJ_F_WEAPON_AMMO_CONSUMPTION]==b.ammo);
                 assert(field[OBJ_F_WEAPON_SPEED_FACTOR]==b.speed);

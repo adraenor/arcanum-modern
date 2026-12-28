@@ -262,7 +262,7 @@ static void sheet_identity(int64_t obj,SDL_FRect board,bool playing)
     draw_portrait(portrait_get(obj),portrait);
     bool switches=playing && sheet_face_switches();
     if(switches) {
-        sheet_region(portrait,2410);
+        sheet_region(portrait,2420);
         sheet_hint(portrait,tr("Personnage suivant (Tab)","Next character (Tab)"));
         if(inside(portrait,mouse_x,mouse_y))outline(portrait,SHEET_GOLD);
     }

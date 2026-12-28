@@ -343,7 +343,7 @@ static void pad_move_focus(int dx,int dy)
             for(int i=0;i<pad_focus_count;i++) {
                 int candidate=pad_focus_nodes[i].action;
                 if(pad_sheet() && action>=600 && action<690) {
-                    if((candidate>=690 && candidate<700) || candidate==3000 || candidate==2410)continue;
+                    if((candidate>=690 && candidate<700) || candidate==3000 || candidate==2420)continue;
                     /* Small differences in bezel height do not create new rows. */
                     if(action>=651 && action<=654 && candidate>=651 && candidate<=654)continue;
                     if(action>=684 && action<=687 && candidate>=684 && candidate<=687)continue;
@@ -361,7 +361,7 @@ static void pad_move_focus(int dx,int dy)
         const int stats[]={692,693,694,695,696,697,698,699,690,691};
         for(int i=0;i<10;i++)if(stats[i]==action) {
             int row=i+dy;
-            desired=row<0?(pad_action_available(2410)?2410:3000):row>=10?651:stats[row];break;
+            desired=row<0?(pad_action_available(2420)?2420:3000):row>=10?651:stats[row];break;
         }
     }
     int next=-1;
@@ -881,8 +881,8 @@ static void pad_ui_tick(void)
             bool next=(pressed&PAD_BUTTON(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER))!=0;
             SDL_Event page={0};page.type=SDL_EVENT_KEY_DOWN;page.key.scancode=next?SDL_SCANCODE_PAGEDOWN:SDL_SCANCODE_PAGEUP;
             if(pad_cycle_menu(next?1:-1))return;
-            if(native_panel()==1 && pad_draw_context==screen && pad_action_available(2410)) {
-                pending_action=next?2410:2411;pad_focus_index=-1;modern_pad_menu_pulse(&gamepad);
+            if(native_panel()==1 && pad_draw_context==screen && pad_action_available(2420)) {
+                pending_action=next?2420:2421;pad_focus_index=-1;modern_pad_menu_pulse(&gamepad);
                 return;
             }
             if(pad_sheet()) {
@@ -913,7 +913,7 @@ static void pad_ui_tick(void)
         inventory_filter = (inventory_filter + (next ? 1 : 4)) % 5;
         modern_pad_menu_pulse(&gamepad);
         modern_pad_log("inv-filter", inventory_filter, next);
-    } else if(!pad_radial && native_panel()==1 && rt_edge && pad_action_available(2410)) {
+    } else if(!pad_radial && native_panel()==1 && rt_edge && pad_action_available(2420)) {
         /* The shoulder buttons change member here. */
         pad_sheet_section(true);
     } else if(!pad_radial && (gamepad.left_trigger || gamepad.right_trigger)) {
@@ -1211,7 +1211,7 @@ static void pad_draw(void)
         button_label(0,tr("Cible suivante","Next target"),(SDL_FRect){first+686,y+2,286,36},true,GOLD);
     }
     if(pad_sheet()) {
-        button_label(0,pad_action_available(2410)
+        button_label(0,pad_action_available(2420)
             ?tr("LT + gauche (-) / droite (+) · LB/RB (perso) · RT (zone)","LT + left (-) / right (+) · LB/RB (member) · RT (section)")
             :tr("LT + gauche (-) / droite (+) · LB/RB (zone)","LT + left (-) / right (+) · LB/RB (section)"),
             (SDL_FRect){x+365,y+2,width-373,36},true,MUTED);

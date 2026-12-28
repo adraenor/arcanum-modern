@@ -135,10 +135,10 @@ int main(void)
     dead[HERO] = true; blocked(); dead[HERO] = false;
     party_count = 0; blocked(); assert(click(110, 110) == 3000 && !strcmp(hint, "Change portrait")); party_count = 3;
     /* The portrait goes to the next character and its corner changes the picture. */
-    assert(click(110, 110) == 2410 && strstr(hint, "Next character"));
+    assert(click(110, 110) == 2420 && strstr(hint, "Next character"));
     assert(click(185, 185) == 3000 && !strcmp(hint, "Change portrait"));
     tutorial_step = TUTORIAL_PORTRAIT; assert(click(110, 110) == 3000); tutorial_step = TUTORIAL_IDLE;
-    sheet_switch_member(true); assert(click(185, 185) == 2410); shut();
+    sheet_switch_member(true); assert(click(185, 185) == 2420); shut();
     /* A sheet shown by somebody outside the party. */
     open(STRANGER); blocked(); assert(click(110, 110) == -1); shut();
     puts("PASS: party sheet order, kept points, rights, combat turns, returned view, portrait clicks and blocked states");

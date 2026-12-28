@@ -651,7 +651,7 @@ static SDL_FRect inventory_identity(const ModernInventory* inv,SDL_FRect r,bool 
     if(single && inventory_can_switch_member(inv)) {
         inventory_face=face;
         if(inside(face,mouse_x,mouse_y))outline(face,GOLD);
-        if(button_count<MAX_BUTTONS)buttons[button_count++]=(Button){face,2410,true};
+        if(button_count<MAX_BUTTONS)buttons[button_count++]=(Button){face,2420,true};
     }
     /* Leave the brass scrollwork clear of the speed and gold counters. */
     float tx=face.x+pw+9,tw=r.x+r.w-fmaxf(30,r.w*.08f)-tx;
@@ -1832,12 +1832,12 @@ static bool panels_action(int action)
         inventory_detail_object=0;memset(&inventory_details,0,sizeof(inventory_details));
         return true;
     }
-    if(p==2 && (action==2410 || action==2411)){
-        inventory_switch_member(action==2410,true);
+    if(p==2 && (action==2420 || action==2421)){
+        inventory_switch_member(action==2420,true);
         return true;
     }
-    if(p==1 && (action==2410 || action==2411)){
-        sheet_switch_member(action==2410);
+    if(p==1 && (action==2420 || action==2421)){
+        sheet_switch_member(action==2420);
         return true;
     }
     if(p==2 && action==2409){
@@ -2134,7 +2134,7 @@ static bool panels_event(SDL_Event* event)
             if(p==2 && key_is(KB_INVENTORY,event->key.scancode,event->key.mod) && !mainmenu_ui_is_active()
                 && intgame_mode_get()!=INTGAME_MODE_QUANTITY)pending_action=730;
             else if((p==1 || p==2) && event->key.scancode==SDL_SCANCODE_TAB && !(event->key.mod&(SDL_KMOD_CTRL|SDL_KMOD_ALT|SDL_KMOD_GUI)))
-                pending_action=event->key.mod&SDL_KMOD_SHIFT?2411:2410;
+                pending_action=event->key.mod&SDL_KMOD_SHIFT?2421:2420;
             if(p==5 && (key_is(KB_SPELLS,event->key.scancode,event->key.mod) || key_is(KB_SKILLS,event->key.scancode,event->key.mod))) {
                 int next=key_is(KB_SPELLS,event->key.scancode,event->key.mod)?1:2;
                 selector=selector==next?0:next;

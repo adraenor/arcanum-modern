@@ -249,6 +249,9 @@ jobs:
       - name: Check that Black Root's mayor accepts dead guards whatever their counter holds
         if: ${{ !cancelled() }}
         run: python3 tests/test_blackroot_guards.py
+      - name: Check movie and ending-slide subtitles
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_subtitles.py
       - name: Check that town map notes and crosses cover the whole camera view
         if: ${{ !cancelled() }}
         run: python3 tests/test_town_map_markers.py

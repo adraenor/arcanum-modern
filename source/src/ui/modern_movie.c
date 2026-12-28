@@ -1,5 +1,6 @@
 #include "ui/modern_movie.h"
 #include "ui/modern_movie_file.h"
+#include "ui/modern_subtitles.h"
 #include "ui/modern_ui.h"
 #include "ui/modern_gamepad.h"
 #include <string.h>
@@ -17,6 +18,7 @@ typedef struct Movie {
     AVPacket* packet;
     SDL_Renderer* renderer;
     SDL_Texture* texture;
+    ModernSubtitles* subtitles;
     SDL_AudioStream* sound;
     int video_index, audio_index;
     bool started, stopped, ignore_keys, silent;
@@ -236,6 +238,10 @@ static bool movie_video(Movie* movie, AVFrame* frame)
     SDL_SetRenderDrawColor(movie->renderer, 0, 0, 0, 255);
     SDL_RenderClear(movie->renderer);
     if (!SDL_RenderTexture(movie->renderer, movie->texture, NULL, NULL)) return false;
+    if (movie->subtitles) {
+        modern_subtitles_update(movie->subtitles, timestamp > 0 ? (Uint64)(timestamp * 1000) : 0);
+        modern_subtitles_draw(movie->subtitles, movie->renderer);
+    }
     tig_video_apply_gamma(movie->renderer);
     if (!SDL_RenderPresent(movie->renderer)) return false;
     if (!movie->started) {
@@ -313,6 +319,7 @@ static int movie_play(const char* path, TigMovieFlags flags, int sound_track)
         movie.input_start = movie_input_begin(&movie.pad, movie.renderer);
     }
     int result = TIG_ERR_IO;
+    movie.subtitles = modern_subtitles_take_movie();
     movie.file = movie_file_take();
     if (movie.file) {
         movie.format = movie_file_format(movie.file);
@@ -394,6 +401,7 @@ cleanup:
     if (result != TIG_OK) SDL_Log("Cannot play movie %s: %s", path, SDL_GetError());
     SDL_DestroyAudioStream(movie.sound);
     SDL_DestroyTexture(movie.texture);
+    modern_subtitles_close(movie.subtitles);
     av_packet_free(&movie.packet); av_frame_free(&movie.frame);
     avcodec_free_context(&movie.video); avcodec_free_context(&movie.audio);
     if (movie.file) movie_file_close(movie.file);

@@ -41,10 +41,24 @@ static void draw_map_dialog(bool asking, bool manual, bool failed, const char* s
     }
 }
 
-static bool prepare_maps(const char* executable, bool manual)
+static void draw_local_map_dialog(bool failed, const char* status, float fraction, bool waiting,
+    int clicked, SDL_FRect* choices)
+{
+    StartupLine lines[] = {
+        {tr("Convertir en HD","Convert to HD"), MENU_IVORY, 0},
+        {failed ? tr("La préparation n’a pas pu se terminer.", "Preparation could not be completed.") : NULL, MUTED, 12},
+        {failed ? tr("Journal : modern-ui/.map-work/generation.log", "Log: modern-ui/.map-work/generation.log") : NULL, GOLD, 4},
+        {status, MENU_IVORY, failed ? 12 : 50},
+    };
+    draw_startup_panel(lines, SDL_arraysize(lines), choices, 1);
+    if (!failed) map_progress_bar((SDL_FRect){choices[0].x, lines[3].top-36, choices[0].w, 22}, fraction, waiting);
+    confirmation_button_face(choices[0], menu_text(failed ? 4003 : 54), true, clicked == 0);
+}
+
+static bool prepare_maps_for(const char* executable, bool manual, const ModernMap* target)
 {
     if (!enabled || (!manual && skip_map_generation)) return true;
-    if (modern_maps_cached_ready() || modern_maps_ready()) {
+    if (!target && (modern_maps_cached_ready() || modern_maps_ready())) {
         if (manual) SDL_strlcpy(modern_graphics.status, tr("Les cartes HD sont déjà prêtes.", "HD maps are already ready."), sizeof(modern_graphics.status));
         return true;
     }
@@ -67,17 +81,20 @@ static bool prepare_maps(const char* executable, bool manual)
     modern_pad_barrier(&gamepad);
     while (!finished) {
         if (!asking && !process && !failed) {
-            process = modern_maps_start(executable);
+            process = target ? modern_map_start_local(executable, gamelib_current_module_name_get(), target->townmap)
+                             : modern_maps_start(executable);
             if (!process) SDL_strlcpy(launch_error, SDL_GetError(), sizeof(launch_error));
             running = process != NULL;
             failed = !running;
         }
         if (running) {
             modern_maps_progress(&progress);
+            if (target && progress.stage != 1) SDL_zero(progress);
             if (SDL_WaitProcess(process, false, &exit_code)) {
                 running = false;
                 modern_maps_progress(&progress);
-                failed = exit_code != 0 || progress.stage != 2;
+                if (target) map_cache_clear();
+                failed = exit_code != 0 || (target ? !map_cache_prepare(target) : progress.stage != 2);
                 if (!failed) break;
             }
         }
@@ -92,7 +109,9 @@ static bool prepare_maps(const char* executable, bool manual)
         else SDL_strlcpy(status, tr("Vérification et préparation…", "Checking and preparing…"), sizeof(status));
         SDL_FRect choices[MAP_CHOICES];
         modern_map_dialog_clear_frame(renderer);
-        draw_map_dialog(asking, manual, failed, status, fraction, !progress.total, selection, clicked, choices);
+        if (target) draw_local_map_dialog(failed, status, fraction, !progress.total, clicked, choices);
+        else draw_map_dialog(asking, manual, failed, status, fraction, !progress.total, selection, clicked, choices);
+        tig_video_apply_gamma(renderer);
         SDL_RenderPresent(renderer);
         int count = asking ? MAP_CHOICES : 1;
         SDL_Event event;
@@ -171,7 +190,7 @@ static bool prepare_maps(const char* executable, bool manual)
         modern_maps_cleanup();
     }
     modern_pad_barrier(&gamepad);
-    if (manual) {
+    if (manual && !target) {
         map_cache_clear();
         SDL_strlcpy(modern_graphics.status, !failed && !running
             ? tr("Les cartes HD sont prêtes.", "HD maps are ready.")
@@ -182,6 +201,26 @@ static bool prepare_maps(const char* executable, bool manual)
     SDL_SetRenderLogicalPresentation(renderer, old_w, old_h, old_mode);
     SDL_SetRenderTarget(renderer, old_target);
     return proceed;
+}
+
+static bool prepare_maps(const char* executable, bool manual)
+{
+    return prepare_maps_for(executable, manual, NULL);
+}
+
+static void prepare_maps_manual(const ModernMap* target)
+{
+    char* executable = modern_maps_executable(NULL);
+    bool proceed = prepare_maps_for(executable, true, target);
+    SDL_free(executable);
+    pressed_action = -1;
+    click_captured = false;
+    button_count = 0;
+    if (!proceed) {
+        SDL_Event quit = {0};
+        quit.type = SDL_EVENT_QUIT;
+        SDL_PushEvent(&quit);
+    }
 }
 
 bool modern_ui_prepare_maps(const char* executable)

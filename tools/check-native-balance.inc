@@ -91,12 +91,16 @@ static void balance_trial(const char* mode)
             {BP_RIFLE,12,6,19,4}, {BP_HUNTING_RIFLE,12,7,17,4},
             {BP_REPEATER_RIFLE,16,6,14,2}, {BP_CLARINGTON_RIFLE,16,10,20,3},
             {BP_MARKSMAN_RIFLE,16,12,32,4}, {BP_LONG_RANGE_PISTOL,16,14,36,5},
-            {BP_LOOKING_GLASS_RIFLE,20,18,48,4}, {BP_HAND_CANNON,20,12,38,3},
+            {BP_LOOKING_GLASS_RIFLE,20,26,58,5}, {BP_HAND_CANNON,20,12,38,3},
             {BP_ELEPHANT_GUN,16,30,64,5}, {BP_MECHANIZED_GUN,20,4,32,2},
         };
         stat_base_set(pc,STAT_PERCEPTION,18);
         assert(tech_skill_points_set(pc,TECH_SKILL_FIREARMS,5)==5);
+        assert(tech_skill_training_set(pc,TECH_SKILL_FIREARMS,TRAINING_NONE)==TRAINING_NONE);
+        assert(combat_weapon_cost(pc,sub_4685A0(BP_LOOKING_GLASS_RIFLE))==7);
+        assert(combat_weapon_cost(pc,sub_4685A0(BP_FANCY_PISTOL))==6);
         assert(tech_skill_training_set(pc,TECH_SKILL_FIREARMS,TRAINING_APPRENTICE)==TRAINING_APPRENTICE);
+        assert(combat_weapon_cost(pc,sub_4685A0(BP_FANCY_PISTOL))==4);
         for (size_t i=0;i<SDL_arraysize(expected);i++) {
             const int* row=expected[i];
             int64_t w=sub_4685A0(row[0]);

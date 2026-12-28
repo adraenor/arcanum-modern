@@ -80,6 +80,8 @@ int main(int argc, char** argv)
     int launcher_result = modern_launcher_entry(&argc, argv);
     if (launcher_result >= 0) return launcher_result;
     if (argc == 2 && strcmp(argv[1], "--check-movies") == 0) return modern_movie_check();
+    if (argc >= 2 && strcmp(argv[1], "--modern-generate-town-map") == 0)
+        return argc == 5 ? modern_map_generate_local(argv[2], argv[3], argv[4]) : EXIT_FAILURE;
     if (argc >= 3 && strcmp(argv[1], "--modern-generate-maps") == 0)
         return modern_maps_generate(argv[2], argc > 3 ? atoi(argv[3]) : 0, argc > 4 ? atoi(argv[4]) : 0);
 
@@ -875,25 +877,25 @@ void handle_mouse_scroll(void)
 
     if (mouse_state.x < tolerance) {
         if (mouse_state.y < tolerance) {
-            scroll_start(SCROLL_DIRECTION_UP_LEFT);
+            scroll_start_edge(SCROLL_DIRECTION_UP_LEFT);
         } else if (mouse_state.y >= height - tolerance) {
-            scroll_start(SCROLL_DIRECTION_DOWN_LEFT);
+            scroll_start_edge(SCROLL_DIRECTION_DOWN_LEFT);
         } else {
-            scroll_start(SCROLL_DIRECTION_LEFT);
+            scroll_start_edge(SCROLL_DIRECTION_LEFT);
         }
     } else if (mouse_state.x >= width - tolerance) {
         if (mouse_state.y < tolerance) {
-            scroll_start(SCROLL_DIRECTION_UP_RIGHT);
+            scroll_start_edge(SCROLL_DIRECTION_UP_RIGHT);
         } else if (mouse_state.y >= height - tolerance) {
-            scroll_start(SCROLL_DIRECTION_DOWN_RIGHT);
+            scroll_start_edge(SCROLL_DIRECTION_DOWN_RIGHT);
         } else {
-            scroll_start(SCROLL_DIRECTION_RIGHT);
+            scroll_start_edge(SCROLL_DIRECTION_RIGHT);
         }
     } else {
         if (mouse_state.y < tolerance) {
-            scroll_start(SCROLL_DIRECTION_UP);
+            scroll_start_edge(SCROLL_DIRECTION_UP);
         } else if (mouse_state.y >= height - tolerance) {
-            scroll_start(SCROLL_DIRECTION_DOWN);
+            scroll_start_edge(SCROLL_DIRECTION_DOWN);
         } else {
             scroll_stop();
         }

@@ -16,7 +16,7 @@
 #include "game/location.h"
 #include "game/magictech.h"
 #include "game/mes.h"
-#include "game/modern_campaign_fixes.h"
+#include "game/campaign/campaign_repairs.h"
 #include "game/obj_file.h"
 #include "game/obj_private.h"
 #include "game/object.h"
@@ -957,8 +957,9 @@ bool map_flush(unsigned int flags)
     bool ok = true;
     char path[TIG_MAX_PATH];
     TigFile* stream;
-    if (!sector_save_retry()) return false;
+    /* Release the sector locks held by faded walls before retrying. */
     wallcheck_flush();
+    if (!sector_save_retry()) return false;
     if (!map_editor) modern_companions_refresh();
     if (!map_save_preprocess()) return false;
     if (map_editor) {
@@ -1335,7 +1336,7 @@ void map_load_postprocess(void)
                 ObjectID prototype = obj_get_id(obj_field_handle_get(obj, OBJ_F_PROTOTYPE_HANDLE));
                 if (id.type == OID_TYPE_GUID && prototype.type == OID_TYPE_A) {
                     unsigned original = obj_field_int32_get(obj, OBJ_F_CRITTER_FLAGS);
-                    unsigned corrected = modern_campaign_critter_flags(
+                    unsigned corrected = campaign_critter_flags(
                         gamelib_current_module_name_get(), prototype.d.a, id.d.g.data, original);
                     if (corrected != original) {
                         obj_field_int32_set(obj, OBJ_F_CRITTER_FLAGS, corrected);

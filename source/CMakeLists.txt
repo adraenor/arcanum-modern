@@ -101,6 +101,13 @@ set(SRCS
     "src/game/brightness.h"
     "src/game/broadcast.c"
     "src/game/broadcast.h"
+    "src/game/campaign/campaign_dialogs.c"
+    "src/game/campaign/campaign_endings.c"
+    "src/game/campaign/campaign_repairs.c"
+    "src/game/campaign/campaign_repairs.h"
+    "src/game/campaign/campaign_resources.c"
+    "src/game/campaign/campaign_resources.h"
+    "src/game/campaign/campaign_scripts.c"
     "src/game/ci.c"
     "src/game/ci.h"
     "src/game/combat.c"
@@ -117,6 +124,7 @@ set(SRCS
     "src/game/descriptions.h"
     "src/game/dialog.c"
     "src/game/dialog.h"
+    "src/game/dialog_internal.h"
     "src/game/effect.c"
     "src/game/effect.h"
     "src/game/facade.c"
@@ -233,6 +241,7 @@ set(SRCS
     "src/game/script_name.h"
     "src/game/script.c"
     "src/game/script.h"
+    "src/game/script_internal.h"
     "src/game/scroll.c"
     "src/game/scroll.h"
     "src/game/sector_block_list.c"
@@ -473,6 +482,10 @@ target_link_libraries(check-gamepad PRIVATE SDL3::SDL3)
 if(NOT MSVC)
     target_link_libraries(check-gamepad PRIVATE m)
 endif()
+
+add_executable(check-brightness EXCLUDE_FROM_ALL "../tests/test_brightness.c" "src/game/brightness.c" "src/game/settings.c")
+target_include_directories(check-brightness PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+target_link_libraries(check-brightness PRIVATE ${TIG_LIBRARY})
 
 add_executable(check-movie EXCLUDE_FROM_ALL "../tools/check-movie.c" "src/ui/modern_gamepad.c" "src/ui/modern_movie_file.c" "src/ui/modern_movie_worker.c")
 target_include_directories(check-movie PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")

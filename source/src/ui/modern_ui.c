@@ -29,6 +29,7 @@
 #include "../../third_party/stb/stb_truetype.h"
 #include "modern_portrait_image.inc"
 
+#include "game/ai.h"
 #include "game/anim.h"
 #include "game/background.h"
 #include "game/critter.h"
@@ -106,7 +107,9 @@ typedef struct ArtTexture {
     SDL_Texture* texture;
     int width, height;
     Uint64 last_use;
+    Uint64 last_frame;
     bool replacement;
+    size_t png_deferred; /* HD bytes refused by the budget; retry when they fit. */
 } ArtTexture;
 
 typedef struct Button {
@@ -139,6 +142,7 @@ static size_t book_font_size;
 static ArtTexture arts[512];
 static int art_count;
 static size_t art_png_bytes;
+static Uint64 art_frame;
 static SDL_Texture *wood_texture, *paper_texture;
 static SDL_Texture* menu_background;
 static SDL_Texture* main_menu_texture;
@@ -173,7 +177,8 @@ static int menu_hovered_action = -1;
 static bool confirming_menu;
 static int confirmation_choice;
 static char confirmation_text[512];
-static int pressed_action = -1, pending_action = -1;
+static int pressed_action = -1, pressed_button, pending_action = -1;
+static bool pointer_outside;
 static int chapter, quest_filter, spread, lines_per_page, spread_count;
 static int entry_count, matched_count;
 static int output_width, output_height;
@@ -197,6 +202,7 @@ static void save_directory_cancel(void);
 static void save_directory_shutdown(void);
 static bool save_directory_event(SDL_Event* event);
 static void follow_walk_stop(void);
+static bool follow_walk_steered_by_stick(int64_t actor);
 static void pad_ui_tick(void);
 static void pad_draw(void);
 static void quickslot_hint(int slot,char* hint,size_t capacity,bool show_key);
@@ -204,7 +210,15 @@ static void draw_pad_options(float x,float y,float w);
 static bool pad_options_action(int action);
 static bool pad_world_ready(void);
 static bool pad_target_locked(void);
+static int64_t pad_locked_portrait(void);
 static bool pad_combat_preview(ModernCombatPreview* preview);
+static void pad_draw_silhouette(int64_t obj,TigRect rect,float sx,float sy,SDL_Color tint);
+static void portrait_target_reset(void);
+static void portrait_target_tick(void);
+static bool portrait_target_preview(ModernCombatPreview* preview);
+static bool portrait_target_press(int button,int action);
+static bool portrait_target_click(int64_t obj);
+static void draw_portrait_target(void);
 /* The selected page is transient; deferred actions carry an absolute slot. */
 static SDL_Keymod hotbar_mods;
 static int hotbar_offset(void) { return (hotbar_mods & SDL_KMOD_SHIFT) ? 10 : 0; }
@@ -221,7 +235,7 @@ static void hotbar_event(const SDL_Event* event)
 }
 
 static bool skip_map_generation;
-static bool prepare_maps(const char* executable, bool manual);
+static void prepare_maps_manual(const ModernMap* target);
 static void save_settings(void);
 static void load_settings(void);
 static bool settings_loaded;
@@ -775,6 +789,7 @@ static void refresh_inventory_media(void)
 {
     int keep = 0;
     for (int i = 0; i < art_count; i++) {
+        if (!arts[i].texture) continue;
         if (art_can_use_inventory_png(arts[i].id)) {
             SDL_DestroyTexture(arts[i].texture);
         } else {
@@ -785,9 +800,41 @@ static void refresh_inventory_media(void)
     art_png_bytes = 0;
 }
 
-/* PNG replacements keep the inventory ART palette and frame identity. */
-static SDL_Texture* art_inventory_png(tig_art_id_t id, int* width, int* height)
+/* Entries drawn in this frame or the previous one stay resident: replacing a
+ * visible icon would make it reload, and so on, every frame. */
+static bool art_png_releasable(const ArtTexture* art)
 {
+    return art->replacement && art->last_frame + 1 < art_frame;
+}
+
+static bool art_png_room(size_t bytes)
+{
+    size_t used = art_png_bytes;
+    for (int i = 0; i < art_count; i++) {
+        if (art_png_releasable(&arts[i])) used -= (size_t)arts[i].width * arts[i].height * 4;
+    }
+    return used + bytes <= 16 * 1024 * 1024;
+}
+
+/* Empty the least recent slots in place, so other entries never move. */
+static void art_png_release(size_t bytes)
+{
+    while (art_png_bytes + bytes > 16 * 1024 * 1024) {
+        ArtTexture* oldest = NULL;
+        for (int i = 0; i < art_count; i++) {
+            if (art_png_releasable(&arts[i]) && (!oldest || arts[i].last_use < oldest->last_use)) oldest = &arts[i];
+        }
+        if (!oldest) return;
+        art_png_bytes -= (size_t)oldest->width * oldest->height * 4;
+        SDL_DestroyTexture(oldest->texture);
+        *oldest = (ArtTexture){0};
+    }
+}
+
+/* PNG replacements keep the inventory ART palette and frame identity. */
+static SDL_Texture* art_inventory_png(tig_art_id_t id, int* width, int* height, size_t* deferred)
+{
+    *deferred = 0;
     if (!art_can_use_inventory_png(id) || !modern_media_enabled()) {
         return NULL;
     }
@@ -819,12 +866,14 @@ static SDL_Texture* art_inventory_png(tig_art_id_t id, int* width, int* height)
     if (size >= sizeof(png_signature) && size <= 1024 * 1024
         && SDL_memcmp(bytes, png_signature, sizeof(png_signature)) == 0
         && stbi_info_from_memory(bytes, (int)size, width, height, &channels)
-        && *width > 0 && *height > 0 && *width <= 256 && *height <= 256
-        && art_png_bytes + (size_t)*width * *height * 4 <= 16 * 1024 * 1024) {
-        pixels = stbi_load_from_memory(bytes, (int)size, width, height, &channels, 4);
+        && *width > 0 && *height > 0 && *width <= 256 && *height <= 256) {
+        size_t needed = (size_t)*width * *height * 4;
+        if (art_png_room(needed)) pixels = stbi_load_from_memory(bytes, (int)size, width, height, &channels, 4);
+        else *deferred = needed;
     }
     SDL_free(bytes);
     if (!pixels) return NULL;
+    art_png_release((size_t)*width * *height * 4);
 
     SDL_Texture* texture = NULL;
     SDL_Surface* surface = SDL_CreateSurfaceFrom(*width, *height, SDL_PIXELFORMAT_RGBA32, pixels, *width * 4);
@@ -842,34 +891,56 @@ static SDL_Texture* art_inventory_png(tig_art_id_t id, int* width, int* height)
 }
 
 /* A full inventory cache must not prevent a newly opened sheet from
- * loading its background and controls. Reuse the least recent slot. */
+ * loading its background and controls. Use a vacant slot, then a new one,
+ * then the least recent. */
 static ArtTexture* art_store(tig_art_id_t id,SDL_Texture* texture,int w,int h,bool replacement,Uint64 stamp)
 {
     if(!texture)return NULL;
-    ArtTexture* slot;
-    if(art_count<(int)SDL_arraysize(arts))slot=&arts[art_count++];
-    else {
+    ArtTexture* slot=NULL;
+    for(int i=0;i<art_count && !slot;i++)if(!arts[i].texture)slot=&arts[i];
+    if(!slot && art_count<(int)SDL_arraysize(arts))slot=&arts[art_count++];
+    if(!slot) {
         slot=&arts[0];
         for(int i=1;i<art_count;i++)if(arts[i].last_use<slot->last_use)slot=&arts[i];
         if(slot->replacement)art_png_bytes-=(size_t)slot->width*slot->height*4;
         SDL_DestroyTexture(slot->texture);
     }
-    *slot=(ArtTexture){id,texture,w,h,stamp,replacement};
+    *slot=(ArtTexture){id,texture,w,h,stamp,art_frame,replacement,0};
     return slot;
+}
+
+/* Classic slot covers include a black backing and two shades of grid lines.
+ * The modern rack already supplies its own grid at a different scale. */
+static Uint32 equipment_cover_pixel(Uint32 rgb)
+{
+    if(rgb==0x000102 || rgb==0x2e333c)return 0;
+    if(rgb==0x50545b)rgb=0x292a2b; /* grid crossing the silhouette */
+    return rgb|0xff000000;
 }
 
 static ArtTexture* art_get(tig_art_id_t id)
 {
     static Uint64 stamp;
     stamp++;
-    for(int i=0;i<art_count;i++)if(arts[i].id==id) {
-        arts[i].last_use=stamp;
-        return &arts[i];
+    int png_width, png_height;
+    size_t deferred;
+    for(int i=0;i<art_count;i++)if(arts[i].texture && arts[i].id==id) {
+        ArtTexture* art=&arts[i];
+        if(art->png_deferred && art->last_frame!=art_frame && art_png_room(art->png_deferred)) {
+            SDL_Texture* png=art_inventory_png(id,&png_width,&png_height,&deferred);
+            art->png_deferred=deferred;
+            if(png) {
+                SDL_DestroyTexture(art->texture);
+                *art=(ArtTexture){id,png,png_width,png_height,stamp,art_frame,true,0};
+            }
+        }
+        art->last_use=stamp;
+        art->last_frame=art_frame;
+        return art;
     }
     TigArtFrameData fd;
     if (tig_art_frame_data(id,&fd)!=TIG_OK || fd.width<=0 || fd.height<=0) return NULL;
-    int png_width, png_height;
-    SDL_Texture* png = art_inventory_png(id, &png_width, &png_height);
+    SDL_Texture* png = art_inventory_png(id, &png_width, &png_height, &deferred);
     if(png)return art_store(id,png,png_width,png_height,true,stamp);
 
     TigVideoBufferCreateInfo ci = {0};
@@ -886,13 +957,18 @@ static ArtTexture* art_get(tig_art_id_t id)
     tig_video_buffer_data(vb,&bd);
     Uint32* pixels=malloc(fd.width*fd.height*4);
     if (!pixels) {tig_video_buffer_unlock(vb);tig_video_buffer_destroy(vb);return NULL;}
+    unsigned int ui_art=tig_art_type(id)==TIG_ART_TYPE_INTERFACE?tig_art_num_get(id):0;
+    bool cover=ui_art>=241 && ui_art<=249;
     for(int y=0;y<fd.height;y++) for(int x=0;x<fd.width;x++) {
-        Uint32 p=((Uint32*)((unsigned char*)bd.pixels+y*bd.pitch))[x];
-        pixels[y*fd.width+x]=(p&0xFFFFFF)==(ci.background_color&0xFFFFFF) ? 0 : (p|0xFF000000);
+        Uint32 p=((Uint32*)((unsigned char*)bd.pixels+y*bd.pitch))[x]&0xFFFFFF;
+        pixels[y*fd.width+x]=p==(ci.background_color&0xFFFFFF)?0:
+            cover?equipment_cover_pixel(p):(p|0xFF000000);
     }
     SDL_Texture* texture=rgba_texture(fd.width,fd.height,pixels);
     free(pixels);tig_video_buffer_unlock(vb);tig_video_buffer_destroy(vb);
-    return art_store(id,texture,fd.width,fd.height,false,stamp);
+    ArtTexture* art=art_store(id,texture,fd.width,fd.height,false,stamp);
+    if(art)art->png_deferred=deferred;
+    return art;
 }
 
 typedef enum {
@@ -1632,7 +1708,7 @@ static void draw_hud(void)
     draw_top_bar(controls_enabled);
     int64_t pc=combat_input_actor();
     if(!pc)pc=player_get_local_pc_obj();
-    draw_bottom_bar(pc,controls_enabled,false);
+    draw_bottom_bar(pc,controls_enabled,false,pc);
 }
 
 static bool visible(void)
@@ -2342,7 +2418,12 @@ bool modern_ui_confirm(const char* message)
 #include "modern_tutorial.inc"
 #include "modern_expert_prompt.inc"
 
-enum { OPTIONS_GAME_HELP_FOOTER = 27, OPTIONS_BACK_WIDTH = 144 };
+enum {
+    OPTIONS_GAME_HELP_FOOTER = 27,
+    OPTIONS_BACK_WIDTH = 144,
+    EDGE_SCROLL_LESS_ACTION = 458,
+    EDGE_SCROLL_MORE_ACTION = 459,
+};
 
 static float options_game_frame_height(float height, float top, float canvas_height)
 {
@@ -2528,13 +2609,21 @@ static void draw_menu(void)
         option_button((SDL_FRect){ox+option_label_width(ow),y+408,206,36},429,follow_camera?tr("Vue suivie","Follow Camera"):tr("Libre","Free"),false,!pending);
         text_draw(0,follow_camera?tr("Les touches de direction configurées déplacent le personnage.","Your movement keys move the character."):
             tr("Les touches de direction configurées déplacent la caméra.","Your movement keys pan the camera."),ox,y+448,MUTED);
-        option_section(ox,y+490,ow,tr("Lisibilité","Readability"));
+        int edge_speed = scroll_edge_speed_get();
+        char edge_value[16];
+        snprintf(edge_value, sizeof(edge_value), "%d %%", edge_speed);
+        option_choice(ox, y + 482, ow,
+            tr("Vitesse au bord de l’écran", "Edge scroll speed"), edge_value,
+            EDGE_SCROLL_LESS_ACTION, EDGE_SCROLL_MORE_ACTION,
+            !pending && edge_speed > SCROLL_EDGE_SPEED_MIN,
+            !pending && edge_speed < SCROLL_EDGE_SPEED_MAX, true);
+        option_section(ox,y+532,ow,tr("Lisibilité","Readability"));
         char scale[32];snprintf(scale,sizeof(scale),"%d %%",text_scale);
-        option_choice(ox,y+530,ow,tr("Taille du texte","Text size"),scale,426,427,!pending && text_scale>75,!pending && text_scale<150,true);
+        option_choice(ox,y+572,ow,tr("Taille du texte","Text size"),scale,426,427,!pending && text_scale>75,!pending && text_scale<150,true);
         snprintf(scale,sizeof(scale),"%d %%",button_scale);
-        option_choice(ox,y+578,ow,tr("Texte des boutons","Button text"),scale,474,475,!pending && button_scale>75,!pending && button_scale<150,true);
-        button_label(1,tr("Aperçu du texte","Text preview"),(SDL_FRect){ox,y+628,option_label_width(ow)-12,42},false,GOLD);
-        option_button((SDL_FRect){ox+option_label_width(ow),y+631,206,36},428,tr("Par défaut","Defaults"),false,!pending && (text_scale!=100 || button_scale!=100));
+        option_choice(ox,y+620,ow,tr("Texte des boutons","Button text"),scale,474,475,!pending && button_scale>75,!pending && button_scale<150,true);
+        button_label(1,tr("Aperçu du texte","Text preview"),(SDL_FRect){ox,y+670,option_label_width(ow)-12,42},false,GOLD);
+        option_button((SDL_FRect){ox+option_label_width(ow),y+673,206,36},428,tr("Par défaut","Defaults"),false,!pending && (text_scale!=100 || button_scale!=100));
         y -= 44;
     }
     if(options_tab!=0)rule(ox,y+h-116,ow,(SDL_Color){151,114,65,210});
@@ -2687,30 +2776,7 @@ static int64_t follow_control_actor(void)
 
 #include "modern_free_camera.inc"
 
-typedef struct CameraMotion {
-    Uint64 sample_time;
-    int64_t x, y;
-    double from_x, from_y, duration;
-} CameraMotion;
-
-static void follow_camera_target(CameraMotion* motion, Uint64 now, int64_t x, int64_t y,
-    double* target_x, double* target_y)
-{
-    double elapsed=(now-motion->sample_time)*1e-9;
-    if (!motion->sample_time || llabs(x-motion->x)>48 || llabs(y-motion->y)>48) {
-        *motion=(CameraMotion){now,x,y,(double)x,(double)y,0};
-    }
-    double phase=motion->duration>0 ? fmin(1.0,elapsed/motion->duration) : 1.0;
-    *target_x=motion->from_x+(motion->x-motion->from_x)*phase;
-    *target_y=motion->from_y+(motion->y-motion->from_y)*phase;
-    if (x==motion->x && y==motion->y) return;
-
-    // Spread a confirmed animation step over one pose interval. Start where
-    // the previous segment actually reached, even if this pose arrived early.
-    double interval=fmin(0.12,fmax(0.025,elapsed));
-    double duration=motion->duration>0 && elapsed<0.2 ? (motion->duration+interval)*0.5 : interval;
-    *motion=(CameraMotion){now,x,y,*target_x,*target_y,duration};
-}
+#include "modern_follow_camera.inc"
 
 static int64_t follow_render_actor;
 static int follow_render_dx, follow_render_dy;
@@ -2783,8 +2849,9 @@ void modern_follow_camera_tick(void)
         motion=(CameraMotion){0};
         return;
     }
-    if (follow_render_actor && follow_render_actor != pc) {
+    if (follow_render_actor != pc) {
         follow_render_clear();
+        motion=(CameraMotion){0};
     }
     TigRect pre_rect = {0};
     object_get_rect(pc, 0x7, &pre_rect);
@@ -2814,6 +2881,7 @@ void modern_follow_camera_tick(void)
     }
     int64_t raw_x=dx+origin_x-center_x;
     int64_t raw_y=dy+origin_y-center_y;
+    Uint64 previous=motion.frame_time;
     follow_camera_target(&motion,now,raw_x,raw_y,&target_x,&target_y);
     int64_t cam_x=llround(target_x);
     int64_t cam_y=llround(target_y);
@@ -2833,8 +2901,12 @@ void modern_follow_camera_tick(void)
     location_origin_get(&after_x,&after_y);
     int64_t actual_dx=after_x-origin_x;
     int64_t actual_dy=after_y-origin_y;
-    int new_dx=(large_jump || (step_x && !actual_dx)) ? 0 : (int)SDL_clamp(raw_x-cam_x,-48,48);
-    int new_dy=(large_jump || (step_y && !actual_dy)) ? 0 : (int)SDL_clamp(raw_y-cam_y,-48,48);
+    /* Fast runs can span more than 48 pixels across two poses. Keep the
+     * sprite centred up to a full tile without moving its simulation. */
+    int new_dx=(large_jump || (step_x && !actual_dx)) ? 0 : (int)SDL_clamp(raw_x-cam_x,-80,80);
+    int new_dy=(large_jump || (step_y && !actual_dy)) ? 0 : (int)SDL_clamp(raw_y-cam_y,-80,80);
+    follow_camera_log(now,previous,motion.pose_time==now,actual_dx,actual_dy,new_dx,new_dy,
+        actual_dx!=step_x || actual_dy!=step_y);
     int prev_dx=follow_render_dx;
     int prev_dy=follow_render_dy;
     int64_t prev_actor=follow_render_actor;
@@ -3016,11 +3088,7 @@ void modern_ui_menu_tick(void)
     case 409: if(!modern_graphics.deadline && modern_options_select(2))options_tab=2;break;
     case 446:
         if(type==MM_WINDOW_OPTIONS && !modern_graphics.deadline) {
-            char* executable=modern_maps_executable(NULL);
-            bool proceed=prepare_maps(executable,true);
-            SDL_free(executable);
-            pressed_action=-1;click_captured=false;button_count=0;
-            if(!proceed){SDL_Event quit={0};quit.type=SDL_EVENT_QUIT;SDL_PushEvent(&quit);}
+            prepare_maps_manual(NULL);
         }
         break;
     case 410: modern_graphics_mode(-1); break;
@@ -3036,6 +3104,18 @@ void modern_ui_menu_tick(void)
                 refresh_inventory_media();
             } else {
                 SDL_Log("Could not save the replacement media preference");
+            }
+        }
+        break;
+    case EDGE_SCROLL_LESS_ACTION:
+    case EDGE_SCROLL_MORE_ACTION:
+        if (type == MM_WINDOW_OPTIONS && options_tab < 0 && !modern_graphics.deadline) {
+            int speed = scroll_edge_speed_get();
+            int next = SDL_clamp(speed + (action == EDGE_SCROLL_MORE_ACTION ? 50 : -50),
+                SCROLL_EDGE_SPEED_MIN, SCROLL_EDGE_SPEED_MAX);
+            if (next != speed) {
+                settings_set_value(&settings, SCROLL_EDGE_SPEED_KEY, next);
+                settings_save(&settings);
             }
         }
         break;
@@ -3092,6 +3172,7 @@ void modern_ui_menu_tick(void)
 #include "modern_panels.inc"
 #include "modern_floating_health.inc"
 #include "modern_combat.inc"
+#include "modern_portrait_target.inc"
 #include "modern_party.inc"
 #include "modern_gamepad_ui.inc"
 #include "modern_confirmation.inc"
@@ -3301,6 +3382,7 @@ static void render_overlay(SDL_Renderer* target)
     bool menu=native_menu();
     if(!menu && !native_panel() && (!visible() || (!hud && !journal))) return;
     renderer=target;
+    art_frame++;
     if(journal && !capturing && !captured && SDL_getenv("ARCANUM_UI_CAPTURE_DIR")) capture_reviews();
     update_geometry();
     int ww,wh;
@@ -3399,6 +3481,7 @@ static void save_settings(void)
         fprintf(f,"FollowCamera=%d\nSkipMapGeneration=%d\n",(int)follow_camera,(int)skip_map_generation);
         fprintf(f,"CompareEquipment=%d\nShowMapNotes=%d\nJournalFavoritesOnly=%d\n",
             (int)inventory_compare,(int)memos_visible,(int)journal_favorites_default);
+        fprintf(f,"ShowMapExits=%d\n",(int)map_exits_visible);
         if (*configured_encoding) fprintf(f, "GameEncoding=%s\n", configured_encoding);
         if (*configured_legacy_encoding) fprintf(f, "LegacyGameEncoding=%s\n", configured_legacy_encoding);
         if(fclose(f)==0) SDL_RenamePath("modern-ui/settings.ini.tmp","modern-ui/settings.ini");
@@ -3432,7 +3515,7 @@ static void load_settings(void)
 {
     ProgressionRules defaults={50,100};
     text_scale=100;button_scale=0;follow_camera=false;skip_map_generation=false;
-    inventory_compare=true;memos_visible=true;journal_favorites_default=false;
+    inventory_compare=true;memos_visible=true;map_exits_visible=true;journal_favorites_default=false;
     FILE* file=fopen(GAME_TEXT_SETTINGS_PATH,"r");
     configured_encoding[0] = 0;
     configured_legacy_encoding[0] = 0;
@@ -3449,6 +3532,7 @@ static void load_settings(void)
         else if(sscanf(line,"SkipMapGeneration=%d",&value)==1)skip_map_generation=value==1;
         else if(sscanf(line,"FollowCamera=%d",&value)==1)follow_camera=value==1;
         else if(sscanf(line,"CompareEquipment=%1d %c",&value,&trailing)==1 && (value==0 || value==1))inventory_compare=value==1;
+        else if(sscanf(line,"ShowMapExits=%1d %c",&value,&trailing)==1 && (value==0 || value==1))map_exits_visible=value==1;
         else if(sscanf(line,"ShowMapNotes=%1d %c",&value,&trailing)==1 && (value==0 || value==1))memos_visible=value==1;
         else if(sscanf(line,"JournalFavoritesOnly=%1d %c",&value,&trailing)==1 && (value==0 || value==1))journal_favorites_default=value==1;
     }
@@ -3594,7 +3678,7 @@ static bool handle_binding_event(SDL_Event* event)
             follow_walk_taps|=1U<<(i-KB_UP);
         return true;
     }
-    const int actions[]={2,0,1,3,6,5,8,9,951,950,1100,-1,-1,-1,-1,7,-1,952,1112};
+    const int actions[]={2,0,1,3,6,5,8,9,951,950,1100,-1,-1,-1,-1,7,-1,952,1112,-1,1113,1114};
     int binding=-1;
     for(int i=0;i<KB_COUNT;i++)if(key_is(i,key,mods)){binding=i;break;}
     if(binding==KB_SORT)return true; /* Active only inside the inventory. */
@@ -3639,6 +3723,8 @@ static bool handle_ui_event(SDL_Event* event)
     bool menu=native_menu();
     if(event->type==SDL_EVENT_WINDOW_MOUSE_LEAVE || event->type==SDL_EVENT_WINDOW_FOCUS_LOST)
         menu_hover_sound(-1);
+    if(event->type==SDL_EVENT_WINDOW_MOUSE_LEAVE)pointer_outside=true;
+    else if(event->type==SDL_EVENT_MOUSE_MOTION || event->type==SDL_EVENT_MOUSE_BUTTON_DOWN)pointer_outside=false;
     if(in_game && fonts[0].texture && !mainmenu_ui_is_active()
         && (event->type==SDL_EVENT_KEY_DOWN || event->type==SDL_EVENT_KEY_UP)
         && event->key.scancode==SDL_SCANCODE_F9) {
@@ -3666,7 +3752,8 @@ static bool handle_ui_event(SDL_Event* event)
         bool over=menu || journal || (hud && hud_region(mouse_x,mouse_y));
         if(event->button.down && over) {
             tactical_pressed_actor=combat_input_actor();
-            click_captured=true;pressed_action=event->button.button==SDL_BUTTON_LEFT?hit(mouse_x,mouse_y):-1;
+            click_captured=true;pressed_button=event->button.button;pressed_action=hit(mouse_x,mouse_y);
+            if(!portrait_target_press(pressed_button,pressed_action))pressed_action=-1;
             if(pressed_action>=300 && pressed_action<320)pressed_action=300+(pressed_action-300)%10+hotbar_offset();
             if(menu)menu_button_sound(pressed_action,TIG_BUTTON_STATE_PRESSED);
             maintained_pressed_id=-1;
@@ -3679,7 +3766,8 @@ static bool handle_ui_event(SDL_Event* event)
         if(!event->button.down && click_captured) {
             int released_action=hit(mouse_x,mouse_y);
             if(released_action>=300 && released_action<320)released_action=300+(released_action-300)%10+hotbar_offset();
-            if(event->button.button==SDL_BUTTON_LEFT && pressed_action==released_action) {
+            if(event->button.button==pressed_button && pressed_action==released_action
+                && (pressed_button==SDL_BUTTON_LEFT || pressed_action>=0)) {
                 if(menu)menu_button_sound(pressed_action,TIG_BUTTON_STATE_RELEASED);
                 pending_action=pressed_action;
             }
@@ -3937,6 +4025,7 @@ typedef struct FollowWalk {
     int64_t pc, destination, start_tile;
     int direction;
     bool tapped;
+    bool stick; /* The gamepad stick owns this walk; otherwise the movement keys do. */
     AnimID id;
 } FollowWalk;
 
@@ -3989,6 +4078,14 @@ static AnimRunInfo* follow_walk_animation(void)
         || (run->goals[0].type!=AG_MOVE_TO_TILE && run->goals[0].type!=AG_RUN_TO_TILE)
         || run->goals[0].params[AGDATA_TARGET_TILE].loc!=follow_walk.destination) return NULL;
     return run;
+}
+
+/* The stick and the movement keys share one record, so a live record alone does
+ * not tell who is steering. A click or a map route goes elsewhere or in a
+ * run of its own, so it does not match the record. */
+static bool follow_walk_steered_by_stick(int64_t actor)
+{
+    return follow_walk.stick && follow_walk.pc==actor && follow_walk_animation();
 }
 
 static void follow_walk_stop(void)
@@ -4045,6 +4142,7 @@ static void follow_walk_stop(void)
         }
     }
     follow_walk.pc = 0;
+    follow_walk.stick = false;
     follow_walk.tapped = false;
     follow_walk.start_tile = 0;
 }
@@ -4190,7 +4288,10 @@ static bool pad_walk_tick(void)
     int64_t from = pad_stride_end(motion,tile);
     /* Renew a four-step mixed route after a pair. Renewing after three
      * repeatedly drops its last step and biases long runs towards an axis. */
-    if(motion && routed_heading==heading && location_dist(from,follow_walk.destination)>2)return true;
+    if(motion && routed_heading==heading && location_dist(from,follow_walk.destination)>2) {
+        follow_walk.stick=true; /* The stick may keep a route the keys began. */
+        return true;
+    }
     retry_at=now+80;
     int side = remainderf(angle - dir * sector, 8 * sector) >= 0 ? 1 : -1;
     const int candidates[] = {heading, 2*dir, 2*((dir+side+8)&7), 2*((dir-side+8)&7)};
@@ -4201,19 +4302,24 @@ static bool pad_walk_tick(void)
             int64_t destination;
             int try_dir;
             if(!pad_preview(actor,from,route,steps,&destination,&try_dir))continue;
-            if(destination==follow_walk.destination && follow_walk_animation())return true;
+            if(destination==follow_walk.destination && follow_walk_animation()) {
+                follow_walk.stick=true;
+                return true;
+            }
             bool moved=run?anim_goal_run_to_tile(actor,destination):anim_goal_walk_to_tile(actor,destination);
             follow_walk_log("pad-path",actor,try_dir,0,0,moved);
             if(moved && (follow_walk_find_id(actor,&follow_walk.id) || sub_423300(actor,&follow_walk.id))) {
                 routed_heading=route;
                 follow_walk.start_tile=prev_start?prev_start:tile;
                 follow_walk.pc=actor;follow_walk.destination=destination;follow_walk.direction=try_dir;
-                follow_walk.tapped=false;
+                follow_walk.tapped=false;follow_walk.stick=true;
                 modern_map_route_cancel_tracking();
             }
             return true;
         }
     }
+    // The last stride before an obstacle is still the stick's until its tile is entered.
+    if(motion && from==follow_walk.destination && tile!=from)return true;
     follow_walk_log("pad-blocked",actor,dir,0,0,0);
     follow_walk_stop();return true;
 }
@@ -4277,6 +4383,7 @@ static void follow_walk_tick(void)
             follow_walk.direction=direction;
             follow_walk.destination=destination;
             follow_walk.tapped=(held==0);
+            follow_walk.stick=false;
         }
         return;
     }
@@ -4365,7 +4472,7 @@ void modern_ui_exit(void)
     ui_translation_loaded = false;
     tig_video_set_overlay(NULL);tig_video_set_cursor_overlay(NULL);tig_message_set_native_filter(NULL);
     for(int i=0;i<FONT_COUNT;i++) {SDL_DestroyTexture(fonts[i].texture);fonts[i].texture=NULL;}
-    for(int i=0;i<art_count;i++) SDL_DestroyTexture(arts[i].texture);
+    for(int i=0;i<art_count;i++) if(arts[i].texture)SDL_DestroyTexture(arts[i].texture);
     art_count=0;
     art_png_bytes=0;
     SDL_DestroyTexture(wood_texture);SDL_DestroyTexture(paper_texture);
@@ -4385,6 +4492,7 @@ void modern_ui_exit(void)
     SDL_DestroyTexture(inventory_rack);inventory_rack=NULL;
     SDL_DestroyTexture(skill_icons_texture);skill_icons_texture=NULL;
     SDL_DestroyTexture(control_icons_texture);control_icons_texture=NULL;
+    map_exits_clear();
     SDL_DestroyTexture(map_texture);map_texture=NULL;
     map_cache_clear();
     SDL_DestroyTexture(inventory_actions_texture);inventory_actions_texture=NULL;

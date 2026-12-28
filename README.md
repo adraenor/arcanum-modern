@@ -202,7 +202,7 @@ game files. Allow about **8 GB** for Arcanum and Vormantown, plus temporary
 working space. Choose **Play now** to use the original maps or **Skip and don’t
 ask again** to hide the prompt.
 
-Start or resume generation from **Options → Graphics → HD maps**. Completed
+Start or resume generation from **Options → Graphics → Clearer local maps**. Completed
 tiles are reused. If preparation fails, check `modern-ui/.map-work/generation.log`
 in the game folder.
 
@@ -363,7 +363,7 @@ startup limit, as are subsequent playback reads and final close. A blocked
 replacement is abandoned without waiting for it at game shutdown.
 
 **Text size** adjusts the HUD, dialogues, descriptions and journal.
-**Button text** scales labels separately. Both range from 75% to 150%
+**Button label size** scales labels separately. Both range from 75% to 150%
 (default 100%). The journal’s **A− / A+** controls adjust reading size only.
 Long labels wrap or show their full text on hover. The original interface (F9)
 keeps its native fonts.

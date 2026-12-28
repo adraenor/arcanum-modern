@@ -556,7 +556,7 @@ static void check_gamepad_ui(void)
      * borderless mode disables the entire resolution row. */
     while(modern_graphics.selected.mode!=1)check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
     check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);assert(pad_focus_nodes[pad_focus_index].action==446);
-    /* The replacement media row sits between HD maps and camera mode. */
+    /* The replacement media row sits between local maps and camera mode. */
     for(int i=0;i<pad_focus_count;i++)if(pad_focus_nodes[i].action==425) {
         check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
         assert(pad_focus_nodes[pad_focus_index].action==425);

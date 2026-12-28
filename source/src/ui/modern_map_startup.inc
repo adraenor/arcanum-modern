@@ -24,11 +24,11 @@ static void draw_map_dialog(bool asking, bool manual, bool failed, const char* s
     StartupLine lines[]={
         {asking?tr("Générer les cartes HD ?", "Generate HD maps?"):tr("Préparation des cartes HD", "Preparing HD maps"),MENU_IVORY,0},
         {failed?tr("La préparation n’a pas pu se terminer.", "Preparation could not be completed.")
-              :tr("Les cartes sont créées à partir de votre installation du jeu.", "Maps are generated from your installed game files."),MUTED,12},
+              :tr("Les cartes des villes et des donjons sont créées à partir de votre installation du jeu.", "Maps of towns and dungeons are made from your installed game files."),MUTED,12},
         {failed?tr("Journal : modern-ui/.map-work/generation.log", "Log: modern-ui/.map-work/generation.log")
-              :tr("5 à 10 min selon votre PC  ·  Environ 8 Go sur le disque", "5 to 10 min depending on your PC  ·  About 8 GB on disk"),GOLD,4},
+              :tr("5 à 10 min selon votre PC  ·  Environ 8 Go sur le disque, plus un espace temporaire", "5 to 10 min depending on your PC  ·  About 8 GB on disk, plus temporary space"),GOLD,4},
         {asking?NULL:status,MENU_IVORY,failed?12:50},
-        {tr("Reprise possible dans Options > Graphismes > Cartes HD.", "Resume from Options > Graphics > HD maps."),MUTED,16},
+        {tr("Reprise possible dans Options > Graphismes > Cartes locales plus nettes.", "Resume from Options > Graphics > Clearer local maps."),MUTED,16},
     };
     int count=asking?MAP_CHOICES:1;
     draw_startup_panel(lines,SDL_arraysize(lines),choices,count);

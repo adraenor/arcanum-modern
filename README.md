@@ -247,6 +247,7 @@ Choose an AZERTY or QWERTY preset or customize controls in **Options → Key bin
 | Use a quick slot | 1–0 |
 | Assign a quick slot | Hover over an item, spell or skill and press 1–0, or drag it to the bar |
 | Second quick-slot bar | Hold Shift while using or assigning a slot |
+| Next / previous character in the inventory or character sheet | Tab / Shift + Tab, or click the portrait |
 | Sort inventory / transfer a stack | Middle-click / Shift-click |
 | Interact with scenery / attack it in combat | Left-click / Alt + left-click |
 | Choose a dialogue answer | 1–5, also on the number pad with Num Lock on |
@@ -258,6 +259,12 @@ shortcuts reactivate when you restock. **Transfer all** moves bag contents to
 or from a companion or container, leaving equipped and immovable items in place.
 When trading, select **Sellable** to see which items the merchant accepts.
 Items marked **!** cost more gold than the merchant has.
+Outside combat, press Tab or click the portrait to go through your party's
+inventories. The search and filter stay in place. Put down any item you are
+holding first. Closing the panel returns control to the character you had selected.
+The character sheet works the same way and stays on the open tab. Points already
+spent are kept, as when you close it. To change your hero's portrait while you
+have companions, click **...** on it.
 
 **Companions.** Click a portrait to control a companion during exploration
 and real-time combat. A grouped companion leads the party, including your
@@ -319,8 +326,9 @@ In combat, a red outline marks your selected target.
 | Right stick click (R3) | Cycle visible targets |
 | LT / RT (L2 / R2) | Zoom the world or map. In inventory, cycle item categories. |
 | LB / RB (L1 / R1) in inventory | Switch party members outside combat. Scroll when looting or trading. |
+| LB / RB (L1 / R1) on the character sheet | Switch party members. RT / R2 goes to the next section. Alone, LB / RB change section. |
 | LT / L2 on the character sheet | Hold and press left to remove a point or right to add one. Release the direction between adjustments. |
-| LB / RB (L1 / R1) in other panels | Cycle menu choices, tabs, journal chapters, character sheet sections or schematic disciplines. Turn pages in key bindings. |
+| LB / RB (L1 / R1) in other panels | Cycle menu choices, tabs, journal chapters or schematic disciplines. Turn pages in key bindings. |
 | Start / Options | Pause menu |
 | Back / View | Open the journal or skip an optional gamepad tutorial lesson |
 

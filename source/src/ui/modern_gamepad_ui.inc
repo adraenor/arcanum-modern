@@ -1,3 +1,4 @@
+static void pad_hint(int font,const char* text,SDL_FRect rect,bool center,SDL_Color color);
 /* Native controller navigation uses the same action IDs as the visible controls.
  * Inventory coordinates address the engine's inventory adapter, never OS input. */
 #include <float.h>
@@ -98,13 +99,11 @@ static void draw_pad_options(float x,float y,float w)
         const char* labels[]={tr("Déplacement / navigation","Movement / navigation"),tr("Curseur / sélection radiale","Pointer / radial selection"),
             tr("Valider / interagir","Confirm / interact"),menu_text(54),key_label(KB_INVENTORY),key_label(KB_COMBAT),
             tr("Raccourcis / barre Alt","Quick slots / Alt bar"),tr("Roue des menus (maintenir)","Menu wheel (hold)"),tr("Menu / journal","Menu / journal"),tr("Dézoomer / zoomer","Zoom out / in")};
-        const char* values[]={tr("Stick gauche / croix","Left stick / D-pad"),tr("Stick droit","Right stick"),
-            modern_pad_button_name(&gamepad,modern_pad_confirm(&gamepad)),modern_pad_button_name(&gamepad,modern_pad_back(&gamepad)),
-            modern_pad_button_name(&gamepad,SDL_GAMEPAD_BUTTON_WEST),modern_pad_button_name(&gamepad,SDL_GAMEPAD_BUTTON_NORTH),
-            "LB / LB + LT","RB / R1","Start / Back","LT / RT"};
+        const char* values[]={"[LS] / [D-pad]","[RS]","[A]","[B]","[X]","[Y]",
+            "LB / LB + LT","RB","Start / View","LT / RT"};
         for(int i=0;i<10;i++) {
             float row=y+230+i*39;option_row(x,row,w,labels[i],true);
-            button_label(0,values[i],(SDL_FRect){x+option_label_width(w),row,w-option_label_width(w),36},false,GOLD);
+            pad_hint(0,values[i],(SDL_FRect){x+option_label_width(w),row,w-option_label_width(w),36},false,GOLD);
         }
     } else {
         option_row(x,y+232,w,tr("Support manette","Gamepad support"),true);
@@ -113,8 +112,8 @@ static void draw_pad_options(float x,float y,float w)
         option_button((SDL_FRect){x+option_label_width(w),y+283,220,36},464,gamepad.rumble?tr("Activées","Enabled"):tr("Désactivées","Disabled"),false,true);
         option_row(x,y+328,w,tr("Valider / Retour","Confirm / Back"),true);
         char value[64];
-        const char* confirm_name = modern_pad_button_name(&gamepad, modern_pad_confirm(&gamepad));
-        const char* back_name = modern_pad_button_name(&gamepad, modern_pad_back(&gamepad));
+        const char* confirm_name = pad_button_text(modern_pad_confirm(&gamepad));
+        const char* back_name = pad_button_text(modern_pad_back(&gamepad));
         if (!gamepad.swap_confirm_override) {
             snprintf(value, sizeof(value), "Auto (%s / %s)", confirm_name, back_name);
         } else {
@@ -126,11 +125,13 @@ static void draw_pad_options(float x,float y,float w)
         snprintf(value,sizeof(value),"%d %%",gamepad.cursor_speed);
         option_choice(x,y+424,w,tr("Vitesse du curseur","Pointer speed"),value,467,468,gamepad.cursor_speed>25,gamepad.cursor_speed<200,true);
         char help[1024];
-        snprintf(help,sizeof(help),tr("%s : raccourci. %s : utiliser ou transférer. L3 : tout prendre, finir le tour ou changer de perso. R3 : cible suivante. Inventaire : LT/RT filtre. Carte : stick gauche. %s / %s / Start : passer une vidéo.",
-            "%s: quick slot. %s: use or transfer. L3: take all, end turn or switch member. R3: next target. Inventory: LT/RT filter. Map: left stick. %s / %s / Start: skip a movie."),
-            modern_pad_button_name(&gamepad,SDL_GAMEPAD_BUTTON_WEST),modern_pad_button_name(&gamepad,SDL_GAMEPAD_BUTTON_NORTH),
-            modern_pad_button_name(&gamepad,modern_pad_confirm(&gamepad)),modern_pad_button_name(&gamepad,modern_pad_back(&gamepad)));
-        menu_paragraph(help,(SDL_FRect){x,y+474,w,162},0,MUTED);
+        snprintf(help,sizeof(help),tr("%s : raccourci. %s : utiliser ou transférer. L3 : tout prendre, finir le tour ou changer de perso. R3 : cible suivante. Inventaire : LT/RT filtre. Carte : [LS]. %s / %s / Start : passer une vidéo.",
+            "%s: quick slot. %s: use or transfer. L3: take all, end turn or switch member. R3: next target. Inventory: LT/RT filter. Map: [LS]. %s / %s / Start: skip a movie."),
+            pad_button_text(SDL_GAMEPAD_BUTTON_WEST),pad_button_text(SDL_GAMEPAD_BUTTON_NORTH),
+            pad_button_text(modern_pad_confirm(&gamepad)),pad_button_text(modern_pad_back(&gamepad)));
+        char icons[sizeof(help)];
+        pad_format_prompt(icons,sizeof(icons),help);
+        menu_paragraph(icons,(SDL_FRect){x,y+474,w,162},0,MUTED);
     }
     button((SDL_FRect){x,y+648,36,36},469,"<",-1,false,pad_options_page>0);
     button_label(1,pad_options_page?"2 / 2":"1 / 2",(SDL_FRect){x+40,y+645,66,42},true,GOLD);
@@ -930,25 +931,17 @@ static void pad_ui_tick(void)
         modern_intgame_gamepad_hover((int)(mouse_x*hrp_iso_window_width_get()/canvas_w),(int)(mouse_y*hrp_iso_window_height_get()/canvas_h));
 }
 
-static void pad_glyph_symbol(SDL_FRect r,SDL_GamepadButton button)
-{
-    SDL_GamepadButtonLabel label=gamepad.device?SDL_GetGamepadButtonLabel(gamepad.device,button):SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
-    float cx=r.x+r.w/2,cy=r.y+r.h/2;
-    SDL_SetRenderDrawColor(renderer,GOLD.r,GOLD.g,GOLD.b,255);
-    if(label==SDL_GAMEPAD_BUTTON_LABEL_CROSS) {
-        SDL_RenderLine(renderer,cx-6,cy-6,cx+6,cy+6);SDL_RenderLine(renderer,cx+6,cy-6,cx-6,cy+6);
-    } else if(label==SDL_GAMEPAD_BUTTON_LABEL_SQUARE)outline((SDL_FRect){cx-6,cy-6,12,12},GOLD);
-    else if(label==SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE) {
-        SDL_FPoint p[]={{cx,cy-7},{cx+7,cy+6},{cx-7,cy+6},{cx,cy-7}};SDL_RenderLines(renderer,p,4);
-    } else if(label==SDL_GAMEPAD_BUTTON_LABEL_CIRCLE) {
-        SDL_FPoint p[25];for(int i=0;i<=24;i++){float a=i*6.2831853f/24;p[i]=(SDL_FPoint){cx+7*cosf(a),cy+7*sinf(a)};}SDL_RenderLines(renderer,p,25);
-    } else button_label(0,modern_pad_button_name(&gamepad,button),r,true,GOLD);
-}
-
 static void pad_glyph(SDL_FRect r,SDL_GamepadButton button)
 {
-    outline(r,GOLD);
-    pad_glyph_symbol(r,button);
+    float size=fminf(r.w,r.h);
+    pad_mark_draw(pad_button_mark(button),(SDL_FRect){r.x+(r.w-size)/2,r.y+(r.h-size)/2,size,size},GOLD);
+}
+
+static void pad_hint(int font,const char* text,SDL_FRect rect,bool center,SDL_Color color)
+{
+    char line[1024];
+    pad_format_prompt(line,sizeof(line),text);
+    button_label(font,line,rect,center,color);
 }
 
 #include "modern_gamepad_wheel.inc"
@@ -1211,12 +1204,12 @@ static void pad_draw(void)
         button_label(0,tr("Cible suivante","Next target"),(SDL_FRect){first+686,y+2,286,36},true,GOLD);
     }
     if(pad_sheet()) {
-        button_label(0,pad_action_available(2420)
+        pad_hint(0,pad_action_available(2420)
             ?tr("LT + gauche (-) / droite (+) · LB/RB (perso) · RT (zone)","LT + left (-) / right (+) · LB/RB (member) · RT (section)")
             :tr("LT + gauche (-) / droite (+) · LB/RB (zone)","LT + left (-) / right (+) · LB/RB (section)"),
             (SDL_FRect){x+365,y+2,width-373,36},true,MUTED);
     } else if(pad_options()) {
-        button_label(0,tr("Haut/bas : ligne · Gauche/droite : régler · LB/RB : onglets","Up/down: row · Left/right: adjust · LB/RB: tabs"),
+        pad_hint(0,tr("Haut/bas : ligne · Gauche/droite : régler · LB/RB : onglets","Up/down: row · Left/right: adjust · LB/RB: tabs"),
             (SDL_FRect){x+365,y+2,width-373,36},true,MUTED);
     } else if(binding) {
         pad_glyph((SDL_FRect){x+368,y+6,28,28},SDL_GAMEPAD_BUTTON_WEST);
@@ -1228,9 +1221,9 @@ static void pad_draw(void)
         } else if(inv_panel) {
             hint=tr("Raccourci · LT/RT : filtre","Assign quick slot · LT/RT: filter");
         }
-        button_label(0,hint,(SDL_FRect){x+404,y+2,width-412,36},true,GOLD);
-    } else if(native_panel()==3)button_label(0,tr("Stick gauche : déplacer · LT / RT : zoom","Left stick: pan · LT / RT: zoom"),(SDL_FRect){x+365,y+2,width-373,36},true,MUTED);
-    if(!modal)button_label(0,(!combat && !tactical_active() && party_count>0)
+        pad_hint(0,hint,(SDL_FRect){x+404,y+2,width-412,36},true,GOLD);
+    } else if(native_panel()==3)pad_hint(0,tr("[LS] : déplacer · LT / RT : zoom","[LS]: pan · LT / RT: zoom"),(SDL_FRect){x+365,y+2,width-373,36},true,MUTED);
+    if(!modal)pad_hint(0,(!combat && !tactical_active() && party_count>0)
         ? tr("LB : raccourcis · RB : menus · LT / RT : zoom · L3 : perso · Start : pause","LB: quick slots · RB: menus · LT / RT: zoom · L3: switch member · Start: pause")
         : tr("LB : raccourcis · RB : menus · LT / RT : zoom · Start : pause","LB: quick slots · RB: menus · LT / RT: zoom · Start: pause"),
         (SDL_FRect){x+8,y+38,width-16,34},true,MUTED);

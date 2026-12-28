@@ -896,7 +896,7 @@ static void draw_inventory(void)
         const char* take=tr("Tout transférer >","Transfer all >");
         char prompt[256];
         if(ready && inv.mode==INVEN_UI_MODE_LOOT && gamepad.active && gamepad.enabled && gamepad.device) {
-            snprintf(prompt,sizeof(prompt),"[%s] %s",modern_pad_button_name(&gamepad,SDL_GAMEPAD_BUTTON_LEFT_STICK),take);
+            snprintf(prompt,sizeof(prompt),"%s %s",pad_mark_text(PAD_L3),take);
             take=prompt;
         }
         menu_button((SDL_FRect){left,y+703,cw/2-3,42},2407,take,ready);

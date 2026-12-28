@@ -426,7 +426,8 @@ int main(int argc,char** argv)
     _set_error_mode(_OUT_TO_STDERR);
 #endif
     puts("Starting isolated typography capture");
-    if(SDL_getenv("ARCANUM_CHECK_GAMEPAD"))SDL_SetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT,"0x1209/0xa11c");
+    if(SDL_getenv("ARCANUM_CHECK_GAMEPAD") || SDL_getenv("ARCANUM_CHECK_TUTORIAL_GAMEPAD"))
+        SDL_SetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT,"0x1209/0xa11c");
     const char* check_video=SDL_getenv("ARCANUM_CHECK_GAMEPAD")?
         (!strcmp(SDL_GetPlatform(),"Windows")?"windows":"x11"):"dummy";
     if(SDL_getenv("ARCANUM_CHECK_GAMEPAD_HEADLESS")) {

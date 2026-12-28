@@ -289,6 +289,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python3 tests/test_gamepad_inventory.py
+          python3 tests/test_controller_icons.py
           python3 tests/test_inventory_members.py
           python3 tests/test_sheet_members.py
           python3 tests/test_sheet_shoulders.py

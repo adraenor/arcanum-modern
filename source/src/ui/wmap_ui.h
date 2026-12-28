@@ -28,6 +28,13 @@ typedef struct ModernLocalMap {
 } ModernLocalMap;
 bool modern_map_local_state(ModernLocalMap* state);
 bool modern_map_local_point(int index,int* x,int* y);
+typedef struct ModernMapExits ModernMapExits;
+typedef enum { MAP_UNKNOWN, MAP_TOWN, MAP_EXIT } ModernMapZone;
+ModernMapExits* modern_map_exits_create(void);
+ModernMapZone modern_map_zone(ModernMapExits* exits,int x,int y);
+bool modern_map_route_exits(ModernMapExits* exits);
+typedef struct ModernMapEdge { float x,y,dx,dy; uint64_t open; } ModernMapEdge;
+bool modern_map_exit_edge(ModernMapExits* exits,int* cursor,ModernMapEdge* edge);
 const char* modern_map_local_note(int x,int y);
 /* Absolute pixels in the active modern map, independent of pan and zoom. */
 bool modern_map_point_coords(int x,int y,int* west,int* south);
@@ -54,11 +61,14 @@ typedef struct ModernMapLabel {
 } ModernMapLabel;
 /* Labels and markers of the world map or the open town map. */
 int modern_map_travel_labels(ModernMapLabel* labels,int capacity);
+void modern_world_map_log(const char* line);
 typedef struct ModernMapMarker {
     int x,y;
     tig_art_id_t art_id;
     bool selectable;
+    int width,height;
 } ModernMapMarker;
 int modern_map_travel_markers(ModernMapMarker* markers,int capacity);
+int modern_map_local_markers(ModernMapMarker* markers,int capacity);
 
 #endif /* ARCANUM_UI_WMAP_UI_H_ */

@@ -13,7 +13,7 @@ places=source[begin:source.index('#include "modern_map_coordinates.inc"',begin)]
 types=header[header.index('typedef struct ModernMapLabel'):header.index('int modern_map_travel_markers(')]
 # The native window's note loop, drawn for the classic interface only.
 town=source.index('void wmap_town_refresh_rect(TigRect* rect)\n{')
-begin=source.index('    for (note = 0;',town)
+begin=source.index('    if (modern_map_hd) {',town)
 native=source[begin:source.index('sub_566A80(',begin)]
 code=r'''
 #include <assert.h>
@@ -64,7 +64,7 @@ static void tig_window_blit_art(int window,TigArtBlitInfo* info){(void)window;as
 '''+types+note+'\n'+places+r'''
 static void draw_native_notes(void){
  int note,offset_x,offset_y;
- TigRect bounds={0,0,501,365},dirty_rect=bounds,vb_dst_rect,art_dst_rect;
+ TigRect bounds={0,0,501,365},dirty_rect=bounds,vb_dst_rect,art_src_rect,art_dst_rect;
  TigArtBlitInfo art_blit_info;
 '''+native+r'''
 }
@@ -122,6 +122,6 @@ int main(void){
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-native-notes-') as folder:
  p=Path(folder);(p/'test.c').write_text(code)
- subprocess.run([*shlex.split(os.environ.get('CC','cc')),'-std=c17','-Wall','-Wextra','-Werror',str(p/'test.c'),'-o',str(p/'test')],check=True)
+ subprocess.run([*shlex.split(os.environ.get('CC','cc')),'-std=c17','-Wall','-Wextra','-Werror','-Wno-missing-field-initializers',str(p/'test.c'),'-o',str(p/'test')],check=True)
  subprocess.run([str(p/'test')],check=True)
 print('PASS: every place of the open town, city ownership, no doubled icons, unchanged world map, disabled/empty/overlapping notes, read-only and deduplicated diagnostics')

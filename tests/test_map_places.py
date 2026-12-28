@@ -21,10 +21,15 @@ code=r'''
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #define SDL_arraysize(a) (sizeof(a)/sizeof(*(a)))
 #define PLAYER_NOTE_LIMIT 250
 typedef uint32_t tig_art_id_t;
+typedef uint64_t Uint64;
+static Uint64 SDL_GetTicks(void){return 5000;}
+static int label_logs;
+static void modern_world_map_log(const char* line){(void)line;label_logs++;}
 typedef struct {float x,y,w,h;} SDL_FRect;
 typedef struct {unsigned char r,g,b,a;} SDL_Color;
 typedef struct {int offset_x,offset_y,width,height;} ModernMap;
@@ -40,10 +45,15 @@ static ModernMapLabel town_labels[200];
 static int marker_count,label_count,route_count,route_x[8],route_y[8],drawn;
 static SDL_FRect drawn_rects[240];
 int modern_map_travel_markers(ModernMapMarker* m,int n){assert(marker_count<=n);memcpy(m,town_markers,marker_count*sizeof(*m));return marker_count;}
+int modern_map_local_markers(ModernMapMarker* m,int n){ /* Every mark of the town, at its native size. */
+ assert(marker_count<=n);
+ for(int i=0;i<marker_count;i++){m[i]=town_markers[i];m[i].selectable=false;m[i].width=m[i].height=16;}
+ return marker_count;
+}
 int modern_map_travel_labels(ModernMapLabel* l,int n){assert(label_count<=n);memcpy(l,town_labels,label_count*sizeof(*l));return label_count;}
 static bool modern_map_local_point(int i,int* x,int* y){if(i<0 || i>route_count)return false;*x=route_x[i];*y=route_y[i];return true;}
 static bool inside(SDL_FRect r,float x,float y){return x>=r.x && x<r.x+r.w && y>=r.y && y<r.y+r.h;}
-static void draw_art_id(tig_art_id_t id,SDL_FRect r,bool fit){(void)id;assert(fit);drawn_rects[drawn++]=r;}
+static void draw_art_id(tig_art_id_t id,SDL_FRect r,bool fit){(void)id;assert(fit==!map_camera_local);drawn_rects[drawn++]=r;}
 static const char* game_text(const char* t){return t;}
 static const char* modern_ui_player_text(const char* t,int limit,char* out,size_t size){(void)limit;assert(size>=3*250);strcpy(out,t);return out;}
 static float text_measure(int font,const char* t){(void)font;return strlen(t)*10.0f;}
@@ -62,7 +72,8 @@ static ModernMap view(float x,float y,float scale){
  return (ModernMap){(int)x,(int)y,(int)(1000/scale),(int)(520/scale)};
 }
 static void draw(ModernMap map){
- drawn=0;draw_travel_markers(&map,map_destination,map_camera.scale);draw_travel_labels(&map,map_destination,map_camera.scale);
+ drawn=0;if(map_camera_local)draw_local_markers(&map,map_destination,map_camera.scale);
+ draw_travel_markers(&map,map_destination,map_camera.scale);draw_travel_labels(&map,map_destination,map_camera.scale);
 }
 static void check_labels(void){
  for(int i=0;i<map_label_count;i++){
@@ -98,7 +109,7 @@ int main(void){
   }
   assert(found);check_labels();
  }
- draw(view(0,0,0.25f));assert(drawn==3 && map_marker_count==4 && map_label_count==3); /* party avoided, not drawn twice */
+ draw(view(0,0,0.25f));assert(drawn==4 && map_marker_count==4 && map_label_count==3); /* the party too, each mark once */
 
  /* Icon and name lead to the place; its full name shows on the icon or a shortened name. */
  int x,y;
@@ -150,6 +161,6 @@ int main(void){
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-map-places-') as directory:
     path=Path(directory);(path/'test.c').write_text(code)
-    subprocess.run([*shlex.split(os.environ.get('CC','cc')),'-std=c17','-Wall','-Wextra','-Werror',str(path/'test.c'),'-lm','-o',str(path/'test')],check=True)
+    subprocess.run([*shlex.split(os.environ.get('CC','cc')),'-std=c17','-Wall','-Wextra','-Werror','-Wno-missing-field-initializers',str(path/'test.c'),'-lm','-o',str(path/'test')],check=True)
     subprocess.run([str(path/'test')],check=True)
 print('PASS: town places at every zoom and pan, constant icons, bounded names, full-name hover, clicks, waypoints, crowded towns and unchanged world map')

@@ -20,6 +20,7 @@ static bool zoom_pending, enabled=true, in_game=true;
 static void* window=(void*)1;
 static bool SDL_GetWindowSize(void* w,int* x,int* y){*x=output_w;*y=output_h;return true;}
 #define SDL_Log(...) ((void)0)
+#define world_zoom_log(...) ((void)0)
 static int hrp_iso_window_width_get(void){return actual_w;}
 static int hrp_iso_window_height_get(void){return actual_h;}
 static bool intgame_is_compact_interface(void){return false;}

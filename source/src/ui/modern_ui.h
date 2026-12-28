@@ -154,6 +154,7 @@ bool modern_examine_begin(int64_t pc,int64_t object);
 void modern_examine_end(void);
 void modern_inventory_details(int64_t pc,int64_t object,int kind,ModernDetails* details);
 const ModernDetails* modern_hover_details(void);
+int64_t modern_portrait_target(void);
 void modern_map_pan(int dx,int dy);
 int modern_fate_count(void);
 const char* modern_fate_text(int index);
@@ -207,6 +208,7 @@ typedef enum ModernSaleStatus {
 ModernSaleStatus modern_inventory_sale_status(int64_t item);
 void modern_inventory_toggle_sales(void);
 int64_t modern_inventory_at(int x,int y);
+int modern_inventory_silhouette(int slot);
 void modern_inventory_mouse(int x,int y,int event);
 bool modern_inventory_gamepad_equip(int64_t item);
 void modern_inventory_gamepad_activate(int x,int y,bool secondary);

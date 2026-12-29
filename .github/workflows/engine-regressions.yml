@@ -43,14 +43,17 @@ jobs:
             /source/first_party/tig/include/tig/text_encoding.h
             /source/first_party/tig/include/tig/font.h
             /source/first_party/tig/include/tig/color.h
+            /source/CMakeLists.txt
             /source/third_party/stb/
             /game/modern-ui/Book.ttf
+            /game/modern-ui/subtitles/
             /resources/aid/
             /resources/tutorial/
             /tools/tutorial/build-content.py
             /tutorial/
             /tools/generate-aid.py
             /tools/language-packs/
+            /tools/package-windows.py
             /tools/launcher/src/
             /tests/
       - name: Check gameplay and combat parity with Arcanum 1.0.7.4

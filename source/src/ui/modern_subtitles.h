@@ -4,11 +4,13 @@
 #include <SDL3/SDL.h>
 
 #define MODERN_SUBTITLES_KEY "modern subtitles"
+#define MODERN_SUBTITLES_BUNDLED "modern-ui/subtitles/en"
 
 typedef struct ModernSubtitles ModernSubtitles;
 
 /* Loads the SubRip file beside `media_path`: the selected language pack's
- * file if it has one, otherwise the campaign's through the game file system. Track 0 uses
+ * file if it has one, otherwise the campaign's through the game file system,
+ * otherwise the English file bundled under MODERN_SUBTITLES_BUNDLED. Track 0 uses
  * NAME.srt, another audio track NAME.TRACK.srt. Returns NULL when subtitles
  * are disabled or no usable file exists. `kind` names the media in the log. */
 ModernSubtitles* modern_subtitles_open(const char* media_path, int track, const char* kind);

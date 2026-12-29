@@ -109,7 +109,8 @@ second, no names or positions, and rotates at 1 MiB. See
 
 `ArcanumModern/subtitles.log` records each cinematic or ending slide that
 looks for subtitles: `loaded` with the media file name, audio track, `source`
-(`pack` for the selected language pack, `base` otherwise), cue count and
+(`pack` for the selected language pack, `base` for the campaign's own file,
+`bundled` for the English set in `modern-ui/subtitles/en`), cue count and
 skipped malformed blocks; `missing` when no file exists; `unusable` when a file
 is too large, not UTF-8 or has no valid cue; and `font_unavailable`. It holds
 no subtitle text, at most 20 records per second, and rotates at 1 MiB.

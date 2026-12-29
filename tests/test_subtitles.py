@@ -3,9 +3,11 @@
 
 The engine reads NAME.srt (NAME.TRACK.srt for another audio track) beside a
 movie or slide narration through the game file system, so the selected
-language pack overrides the campaign's own file. This compiles the SubRip
-parser under ASan/UBSan, then checks that movies, slides, the setting and the
-Options toggle use it, and that the log records file names and counts only.
+language pack overrides the campaign's own file, and the English set bundled
+in modern-ui/subtitles/en fills in when neither has one. This compiles the
+SubRip parser under ASan/UBSan, then checks that movies, slides, the setting
+and the Options toggle use it, that the log records file names and counts
+only, and that every bundled file is valid and shipped in the packages.
 """
 from pathlib import Path
 import os
@@ -13,6 +15,8 @@ import re
 import shlex
 import subprocess
 import tempfile
+import importlib.util
+import unicodedata
 
 root = Path(__file__).resolve().parents[1]
 src = root / 'source/src'
@@ -94,8 +98,11 @@ assert 'settings_get_value(&settings, MODERN_SUBTITLES_KEY)' in subtitles
 # The campaign directory is mounted after the pack, so the pack file is read
 # directly and first; the campaign's file only when the pack has none.
 opener = subtitles[subtitles.index('ModernSubtitles* modern_subtitles_open('):]
-assert '"modern-ui/language-packs/%s/module/%s"' in subtitles
-assert opener.index('pack_file(path, pack)') < opener.index('SDL_LoadFile(pack, &size)') < opener.index('base_file(path, &data, &size)')
+assert '"modern-ui/language-packs/%s/module"' in subtitles
+assert '#define MODERN_SUBTITLES_BUNDLED "modern-ui/subtitles/en"' in header
+assert (opener.index('pack_file(path, pack)') < opener.index('SDL_LoadFile(pack, &size)')
+        < opener.index('base_file(path, &data, &size)') < opener.index('disk_file(MODERN_SUBTITLES_BUNDLED, path, pack)')
+        < opener.index('source = "bundled";')), 'pack, then campaign, then the bundled English file'
 # Log: names and counts only, rotated, rate-limited.
 log = subtitles[subtitles.index('static void subtitles_log'):subtitles.index('static const char* base_name')]
 assert '"ArcanumModern/subtitles.log"' in log and '"ArcanumModern/subtitles.previous.log"' in log
@@ -136,6 +143,37 @@ for good in ('module/movies/01138.srt', 'module/movies/02112.1.srt', 'module/sou
     assert re.fullmatch(pack_rule, good), good
 for bad in ('global/movies/01138.srt', 'module/movies/A0021.srt', 'module/sound/speech/01324/v1_m.srt'):
     assert not re.fullmatch(pack_rule, bad), bad
+
+# The bundled English set: paths a pack may use, UTF-8 NFC SubRip with
+# ordered times, and every file in the release asset list.
+bundled = root / 'game/modern-ui/subtitles/en'
+files = sorted(bundled.rglob('*'))
+assert files, 'bundled English subtitles'
+stamp = r'(\d\d):(\d\d):(\d\d),(\d{3})'
+def ms(m, i):
+    h, mi, sec, milli = (int(m.group(i + k)) for k in range(4))
+    return ((h * 60 + mi) * 60 + sec) * 1000 + milli
+for path in files:
+    if path.is_dir():
+        continue
+    name = path.relative_to(bundled).as_posix()
+    assert re.fullmatch(pack_rule, 'module/' + name), name
+    data = path.read_bytes().decode('utf-8')
+    assert unicodedata.is_normalized('NFC', data) and '\r' not in data, name
+    blocks = [b.split('\n') for b in data.strip('\n').split('\n\n')]
+    previous = 0
+    for block in blocks:
+        m = re.fullmatch(stamp + ' --> ' + stamp, block[1])
+        assert block[0].isdigit() and m and len(block) > 2 and all(line.strip() for line in block[2:]), (name, block)
+        start, end = ms(m, 1), ms(m, 5)
+        assert previous <= start < end, (name, block[1])
+        previous = start
+spec = importlib.util.spec_from_file_location('windows_package', root / 'tools/package-windows.py')
+package = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(package)
+shipped = {name for name in package.ASSETS if name.startswith('subtitles/')}
+assert shipped == {path.relative_to(bundled.parent.parent).as_posix() for path in files if path.is_file()}
+print(f'PASS: {len(shipped)} bundled English subtitle files are valid and packaged')
 
 cmake = (root / 'source/CMakeLists.txt').read_text(encoding='utf-8')
 assert '"src/ui/modern_subtitle_cues.c"' in cmake and '"src/ui/modern_subtitles.c"' in cmake

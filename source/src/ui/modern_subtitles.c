@@ -68,9 +68,21 @@ static bool subtitle_path(const char* media_path, int track, char* out, size_t s
     return written > 0 && (size_t)written < size;
 }
 
-/* The selected language pack's own file, lowercase as packs store it. The
- * campaign directory is mounted after the pack and would otherwise shadow it,
- * so the pack file is read directly. */
+/* A file on disk under `root`, lowercase as packs and the bundled set store it. */
+static bool disk_file(const char* root, const char* path, char out[TIG_MAX_PATH])
+{
+    int n = snprintf(out, TIG_MAX_PATH, "%s/%s", root, path);
+    if (n <= 0 || n >= TIG_MAX_PATH) return false;
+    for (char* c = out; *c; c++) {
+        *c = *c == '\\' ? '/' : (char)SDL_tolower((unsigned char)*c);
+    }
+    SDL_PathInfo info;
+    return SDL_GetPathInfo(out, &info) && info.type == SDL_PATHTYPE_FILE;
+}
+
+/* The selected language pack's own file. The campaign directory is mounted
+ * after the pack and would otherwise shadow it, so the pack file is read
+ * directly. */
 static bool pack_file(const char* path, char pack[TIG_MAX_PATH])
 {
     const char* language = SDL_getenv("ARCANUM_UI_LANGUAGE");
@@ -78,13 +90,9 @@ static bool pack_file(const char* path, char pack[TIG_MAX_PATH])
         || strspn(language, "abcdefghijklmnopqrstuvwxyz-") != strlen(language)) {
         return false;
     }
-    int n = snprintf(pack, TIG_MAX_PATH, "modern-ui/language-packs/%s/module/%s", language, path);
-    if (n <= 0 || n >= TIG_MAX_PATH) return false;
-    for (char* c = pack; *c; c++) {
-        *c = *c == '\\' ? '/' : (char)SDL_tolower((unsigned char)*c);
-    }
-    SDL_PathInfo info;
-    return SDL_GetPathInfo(pack, &info) && info.type == SDL_PATHTYPE_FILE;
+    char root[64];
+    snprintf(root, sizeof(root), "modern-ui/language-packs/%s/module", language);
+    return disk_file(root, path, pack);
 }
 
 /* Reads the campaign's file through the game file system. Returns false
@@ -127,6 +135,13 @@ ModernSubtitles* modern_subtitles_open(const char* media_path, int track, const 
     } else {
         source = "base";
         found = base_file(path, &data, &size);
+    }
+    if (!found && disk_file(MODERN_SUBTITLES_BUNDLED, path, pack)) {
+        // English captions shipped with Renaissance, used when neither the
+        // language pack nor the campaign has its own file.
+        source = "bundled";
+        found = true;
+        data = SDL_LoadFile(pack, &size);
     }
     if (!found) {
         snprintf(line, sizeof(line), "event=missing kind=%s media=%s track=%d", kind, name, track);

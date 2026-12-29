@@ -13,27 +13,44 @@ LAUNCHERS = {
 }
 
 
-def check(dist, tag, work, version, revision):
-    print(f"Testing launcher {version}", flush=True)
+def check(dist, tag, work, version, revision, previous):
+    print(f"Testing launcher {version or revision}", flush=True)
     subprocess.run(["git", "archive", "--format=tar", "-o", str(work / "launcher.tar"),
                     revision, "Cargo.toml", "Cargo.lock", "source/Cargo.toml",
-                    "source/src/ui",
-                    "shared", "tools/launcher", "tools/uap"], check=True)
+                    "source/src/ui", "shared", "tools/launcher", "tools/uap"], check=True)
     subprocess.run(["tar", "xf", "launcher.tar"], cwd=work, check=True)
-    # Append only a test. Keep the published unpacking and installation code intact.
+    # Append tests only. Keep the published unpacking and installation code intact.
     with (work / "tools/launcher/src/install_tests.rs").open("ab") as tests:
-        tests.write(b"\n" + Path("tests/legacy_update_test.rs").read_bytes())
+        if version:
+            tests.write(b"\n" + Path("tests/legacy_update_test.rs").read_bytes())
+        if previous:
+            tests.write(b"\n" + Path("tests/previous_launcher.rs").read_bytes())
     # Historical launchers share a Cargo package version. Isolate their build outputs.
     env = dict(os.environ, CARGO_TARGET_DIR=str(work / "target"), RELEASE_TAG=tag,
-               OLD_VERSION=version, RENAISSANCE_LAUNCHER_PACKAGE=str(dist / "ArcanumModern-linux-x64.zip"))
-    subprocess.run(["cargo", "test", "--locked", "--release", "-p", "renaissance-launcher",
-                    "distributed_package"], cwd=work, env=env, check=True)
+               OLD_VERSION=version, RENAISSANCE_LAUNCHER_PACKAGE=str(dist / "ArcanumModern-linux-x64.zip"),
+               RENAISSANCE_UPDATE_DIR=str(dist),
+               CANDIDATE_LAUNCHER_CONFIG=str(Path("tools/launcher/launcher.json").resolve()))
+    cases = ["distributed_package", "distributed_package_upgrade"] if version else []
+    if previous:
+        cases.append("previous_launcher_upgrade")
+    for case in cases:
+        # Cargo also succeeds when the filter matches zero tests.
+        result = subprocess.run(["cargo", "test", "--locked", "--release", "-p", "renaissance-launcher",
+                                 "install::tests::" + case, "--", "--exact", "--nocapture"],
+                                cwd=work, env=env, check=True, stdout=subprocess.PIPE, text=True)
+        print(result.stdout, flush=True)
+        if "test result: ok. 1 passed;" not in result.stdout:
+            raise RuntimeError(f"Missing test in {revision}: {case}")
 
 
 if __name__ == "__main__":
     if sys.argv[1] == "--revisions":
         print(*LAUNCHERS.values())
     else:
-        for version, revision in LAUNCHERS.items():
+        # Test the latest stable build even if it is newer than our fixed baselines.
+        previous = sys.argv[3]
+        builds = {revision: version for version, revision in LAUNCHERS.items()}
+        builds.setdefault(previous, "")
+        for revision, version in builds.items():
             with tempfile.TemporaryDirectory() as tmp:
-                check(Path(sys.argv[1]).resolve(), sys.argv[2], Path(tmp), version, revision)
+                check(Path(sys.argv[1]).resolve(), sys.argv[2], Path(tmp), version, revision, revision == previous)

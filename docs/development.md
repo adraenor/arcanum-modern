@@ -500,7 +500,9 @@ The workflow verifies each built ZIP, stages its public name and writes
 stable. The website resolves links from the published index. Direct updates to
 2.8.0 require launcher 2.5.2 or later. Earlier launchers reject new subtitle
 paths and need a one-time manual installation. The release workflow tests the
-2.5.2, 2.6.0 and 2.7.3 installers against the Linux ZIP in temporary game folders. See [moving the update service](launcher.md#moving-the-update-service)
+2.5.2, 2.6.0 and 2.7.3 launchers against the Linux ZIP in temporary game folders.
+It also runs the latest public launcher's update flow using the candidate ZIP,
+checksums and index. See [moving the update service](launcher.md#moving-the-update-service)
 for repository or hosting changes.
 
 When a release has been published, Windows users can choose the setup to select

@@ -134,6 +134,9 @@ jobs:
           TSAN_OPTIONS=halt_on_error=1 python3 tests/test_movie_worker_runtime.py --worker build/linux-x64/check-movie-worker-tsan
           build/linux-x64/check-name-input
           build/linux-x64/check-gamepad
+          cargo build --locked --release -p hd-media-helper
+          cmake --build build/linux-x64 --target check-hd-files
+          python3 -B tests/hd_files/check.py build/linux-x64/check-hd-files target/release/hd-media-helper
           python3 tools/package-linux.py --exe build/linux-x64/arcanum-ce --build-dir build/linux-x64
           python3 tests/test_linux_package.py dist/ArcanumModern-linux-x64.zip
           python3 tests/test_dependency_source_packages.py dist/ArcanumModern-linux-x64.zip dist/ArcanumModern-dependency-sources-linux-x64.zip

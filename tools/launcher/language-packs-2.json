@@ -1,6 +1,6 @@
 {
   "format": 2,
-  "revision": 8,
+  "revision": 9,
   "packs": [
     {
       "format": 1,
@@ -287,6 +287,28 @@
       "repo": "adraenor/arcanum-renaissance-german-pack",
       "asset": "arcanum-de-1.0.0.zip",
       "sha256": "6b58e2c5349a9691b4b6c31814c21ac943fd58430f978a7d07f1e49072eb9a23"
+    },
+    {
+      "format": 1,
+      "locale": "pl",
+      "name": "Polski",
+      "author": "Play-It (Polish edition), Eselter (Spolszczenie Arcanum 1.7); Arcanum Renaissance contributors",
+      "license": "See notices/credits.txt and notices/aid-mit.txt. Third-party terms are unchanged.",
+      "version": "1.0.0",
+      "minimum": "2.7.3",
+      "maximum": "2.99.99",
+      "editions": [
+        "en"
+      ],
+      "uap": "2.0.2",
+      "hotfix": "1.2.0",
+      "modules": [
+        "Arcanum"
+      ],
+      "encoding": "utf-8",
+      "repo": "ginkokun/arcanum-renaissance-polish-pack",
+      "asset": "arcanum-pl-1.0.0.zip",
+      "sha256": "9133c37363e0500176f28d0ac2e3101e92c3ebf341cfe9c41dd7b61f23ca046a"
     }
   ]
 }

@@ -537,6 +537,8 @@ static void check_skip(void)
     desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
     desc.button_mask = (1u << SDL_GAMEPAD_BUTTON_COUNT) - 1;
     desc.name = "Movie skip test";
+    desc.vendor_id = 0x1209;
+    desc.product_id = 0xa11c;
     assert(SDL_InitSubSystem(SDL_INIT_GAMEPAD));
     SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
     pad = SDL_OpenJoystick(id);
@@ -579,7 +581,7 @@ static void wait_for_worker(void)
 static void expect_timeout(void)
 {
     Uint64 elapsed = play();
-    fprintf(stderr, "fallback after %d ms\n", (int)elapsed);
+    fprintf(stderr, "fallback after %d ms (preparation %d ms)\n", (int)elapsed, (int)preparation_ms);
     assert(shown_width == ORIGINAL_WIDTH && pictures == 2);
     assert(preparation_ms >= 1999 && preparation_ms <= 2100);
     assert(elapsed < 3500);
@@ -648,10 +650,13 @@ int main(int argc, char** argv)
     assert(SDL_CreateDirectory("modern-ui/hd-movies/1440"));
     write_movie("original.bik", ORIGINAL_WIDTH, ORIGINAL_HEIGHT, 0, INTACT);
 
+    /* Only the virtual controller sends the test skip, even on a connected handheld. */
+    SDL_SetHint(SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT, "0x1209/0xa11c");
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
     SDL_SetHintWithPriority(SDL_HINT_RENDER_DRIVER, "software", SDL_HINT_OVERRIDE);
     SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
-    assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO));
+    /* The running game keeps its input subsystem alive between movies. */
+    assert(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_GAMEPAD));
     assert(SDL_CreateWindowAndRenderer("movies", 800, 600, SDL_WINDOW_RESIZABLE, &window, &window_renderer));
     modern_movie_init();
 

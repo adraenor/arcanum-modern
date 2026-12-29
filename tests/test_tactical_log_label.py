@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The English compact log label fits the real font; locale, journal and action stay intact."""
+"""Check tactical log and round labels with the real interface font."""
 from pathlib import Path
 import os
 import shlex
@@ -19,6 +19,7 @@ combat = (ui / 'modern_combat.inc').read_text()
 modern = (ui / 'modern_ui.c').read_text()
 bar = (ui / 'modern_bottom_bar.inc').read_text()
 text = (ui / 'modern_button_text.inc').read_text()
+assert "draw_tactical_round((SDL_FRect){tx+29,18,77,22},round);" in combat
 assert 'tactical_button(log,1106,tactical_log_button_text(),tactical_log_open,true);' in combat
 assert 'if(action==1106){tactical_log_open=!tactical_log_open;return true;}' in combat
 assert 'game_text(modern_intgame_text(1004))' in modern  # full Modern journal caption
@@ -45,6 +46,13 @@ typedef struct {float x,y,w,h;} SDL_FRect;
 typedef struct {int unused;} SDL_Texture;
 typedef struct {stbtt_packedchar glyphs[GLYPH_COUNT];SDL_Texture* texture;float size,density;} NativeFont;
 static NativeFont fonts[1];
+typedef struct {int r,g,b,a;} SDL_Color;
+#define MUTED ((SDL_Color){0})
+static SDL_FRect frame;
+static const char* expected_round;
+static void fill(SDL_FRect r,SDL_Color c) {frame=r;(void)c;}
+static void outline(SDL_FRect r,SDL_Color c) {assert(r.y==frame.y);(void)c;}
+static void text_draw_scaled(int,const char*,float,float,SDL_Color,float);
 static float canvas_w,canvas_h,density;
 static SDL_Texture atlas;
 static SDL_Texture* rgba_texture(int w,int h,Uint32* pixels)
@@ -66,6 +74,7 @@ static const char* game_text(const char* value) {return value;}
     function(bar, 'static SDL_FRect bottom_bar_message_rect('),
     text[text.index('typedef struct ButtonTextLayout'):text.index('static bool button_label(')],
     function(combat, 'static const char* tactical_log_button_text('),
+    function(combat, 'static void draw_tactical_round('),
 )) + f'''
 static float ink_width(void)
 {{
@@ -75,6 +84,18 @@ static float ink_width(void)
 }}
 #define INK_HEIGHT ({height}-{box_vert})
 ''' + r'''
+static void text_draw_scaled(int font,const char* label,float x,float y,SDL_Color color,float scale)
+{
+    assert(expected_round && !strcmp(label,expected_round));
+    SDL_FRect ink=button_text_bounds(font,label);
+    float left=x+scale*ink.x-frame.x, top=y+scale*ink.y-frame.y;
+    assert(left>=2.99f && top>=2.99f && scale>0 && scale<=1);
+    assert(fabsf(2*left+scale*ink.w-frame.w)<.001f);
+    assert(fabsf(2*top+scale*ink.h-frame.h)<.001f);
+    if(ink.w<=frame.w-6 && ink.h<=frame.h-6)assert(scale==1);
+    expected_round=NULL;
+    (void)color;
+}
 static void expect(const char* locale,const char* level_text,const char* full,const char* wanted)
 {
     language=locale;level=level_text;caption=full;
@@ -106,13 +127,19 @@ int main(int argc,char** argv)
         density=(float)screens[i][1]/900;canvas_w=screens[i][0]/density;canvas_h=screens[i][1]/density;
         for(int scale=75;scale<=150;scale+=25) {
             assert(make_font(&fonts[0],font,20*scale/100.0f));
+            const char* rounds[]={"Tour 1","Tour 12","Round 123","Раунд 42","Turno 100"};
+            for(size_t n=0;n<sizeof(rounds)/sizeof(rounds[0]);n++){
+                expected_round=rounds[n];
+                draw_tactical_round((SDL_FRect){(canvas_w-930)/2+29,18,77,22},expected_round);
+                assert(!expected_round);
+            }
             ButtonTextLayout label=button_text_layout(0,tactical_log_button_text(),ink_width(),INK_HEIGHT);
             assert(label.count==1 && !label.shortened && !strcmp(label.lines[0],"Log"));
             assert(label.ink[0].w<=ink_width() && label.height<=INK_HEIGHT);
         }
     }
     free(font);
-    puts("PASS: real Book.ttf tactical Log fits at 75–150%; other locales and full caption preserved");
+    puts("PASS: real Book.ttf round centred and tactical Log fits at 75–150%; other locales and full caption preserved");
 }
 '''
 

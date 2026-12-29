@@ -1,0 +1,331 @@
+# HD files
+
+`hd-media-helper` downloads, checks, installs and removes optional HD movies,
+portraits and story slides. The game does not start it yet and no package contains
+it. Showing the slides in the game is a separate change. No source is listed in this repository, so an ordinary build downloads nothing.
+Listing one requires established distribution rights.
+
+## Files
+
+| Path under `modern-ui/` | Content |
+| --- | --- |
+| `hd-movies/<preset>/<original name>.bik` | Installed movies; `<preset>` is `800`, `1080` or `1440` |
+| `hd-portraits/<original name>.png` | Installed portraits, preset `portraits` |
+| `hd-slides/<module>-<original name>.png` | Installed story slides, preset `slides` |
+| `hd-movies/*.bik` | The player's own replacements; never changed or removed |
+| `hd-media/installed.json` | Movies the helper has put in place, with size and SHA-256 |
+| `hd-media/pending-<preset>.json` | The change in progress; not yet proof that a movie is the helper's |
+| `hd-media/unresolved-<preset>-<name>.json` | A change that waits until the player has moved an unknown file out of the movie's place |
+| `hd-media/<preset>-<name>.<sha256>.removed` | Says that this movie of the helper is given up; empty or with the movie's content |
+| `hd-media/wanted` | Presets agreed to and not finished |
+| `hd-media/complete` | Presets that were complete once; `cancel` keeps their movies |
+| `hd-media/<sha256>.part` | Partial downloads |
+| `hd-media/partials` | Partial downloads the helper started; others are never touched |
+| `hd-media/catalogue` | The signed source list that was accepted last, for all components |
+| `hd-media/progress` | `stage preset done total` in bytes |
+| `hd-media/helper.log` | Outcomes and errors, limited to two 64 KiB files |
+| `hd-media/{portraits,slides}/` | Independently owned state for each picture component: the same manifest, installed, wanted, complete, partials, pending notes, part and removal files, never movie state |
+
+A movie preset is received and checked completely before any of its movies is put
+in place; pictures are enabled one by one. The one exception is a preset that holds the same movie under two names:
+the second is received after the first is in place. The session service must not
+list such a preset; the helper refuses it.
+
+A file is enabled only after its size and SHA-256 match. They are checked once
+more right before the move, under the private `.part` name that the game does not
+read, and again after the move, before the movie is recorded as installed. The
+file stays open in between: Windows moves that very file, and nobody can write,
+move or delete it until it is recorded. macOS and Linux move it by name and then
+compare the file that arrived with the open one. If it was changed, it goes back;
+if another file came along, that one is kept as `<sha256>.part.unknown`. The
+earlier movie returns, the run ends with exit 1, and the next one goes on. This is
+for accidents, not against a program of the same user that wants to interfere, and
+it does not guard a recorded movie against later changes by its owner.
+Files in a preset
+folder that the helper did not install, or that were edited later, are kept and
+count as installed; delete such a file to download the original again.
+
+After an install a movie preset is exactly what its list says: a movie of the helper
+that the list no longer has is deleted once all listed ones are in place, so
+going back to an earlier list also undoes what the later one added. Until then
+`needed` is at least 1.
+
+The installed picture folders have no preset subfolder and also hold the
+player's own files. Removing a preset deletes only what the helper installed.
+Movies, portraits and slides keep separate state. Only the lock, progress, the
+helper log and the drive-test files are shared, and the lock admits one changing
+helper at a time, status refresh included.
+
+Removal and updates stop without touching movies if `modern-ui`, `hd-movies` or
+the preset folder is a link or junction. A file is deleted only while it is
+still the one that was checked. A movie being updated, and on macOS and Linux
+one being deleted, is first moved to `hd-media/<preset>-<name>.updating` or
+`.removing`. After an interruption the next `install` or `cancel` puts it back,
+and `remove` deletes it.
+
+A movie belongs to the helper only after it was moved into place. Before the
+move, `pending-<preset>.json` notes the identity of the file itself, not only its
+content. After an interruption the movie is accepted only if it is that very
+file with the listed content. That very file with other content was changed on the
+way: it goes back to the state folder and the earlier movie returns. An identical
+copy of the new movie, or any file that came while the helper's own were still in
+their places, is the player's and is kept.
+
+If an update has taken the earlier movie aside, or the new movie has left the state
+folder without being recorded, and an unknown file is in the place, nobody can tell
+whose it is. The helper then leaves that file and the earlier movie alone and notes
+it in `unresolved-<preset>-<name>.json`. Only this movie waits: the others and other
+presets are installed, and `cancel` works. The preset is not ready, `install` ends
+with exit 1, and `helper.log` and `status` (`unresolved` in JSON) name the file. The
+game may play that file. Move it away, and the next `install` brings the earlier or
+the new movie; or `remove` the preset, which deletes the earlier movie and leaves
+the unknown file. This also applies to a drive that gives a moved file a new
+identity, if its content is not the listed one.
+
+While any such note exists, the preset is not ready, even if the present list no
+longer has that movie or the whole preset, and an agreement to it stays. `removable` includes earlier movies that lie aside.
+
+After that a movie is recognized by its content, so that the game folder can be
+moved or copied. A movie the helper installed, deleted by the player and copied
+back unchanged therefore still counts as the helper's.
+
+The helper gives up a movie before it deletes it. If the disk is too full to
+record that, the movie is renamed to `.removed` and emptied; that name stands in
+until the record fits.
+
+`remove` and `cancel` end the agreement in `wanted` last. If they fail, it is
+unchanged and they can be repeated.
+
+Files are moved only in a way that cannot replace another file. Before the first
+move, the helper tests this on the drive with two files of its own: a move onto a
+taken name must be refused and leave both unchanged, and a move onto a free name
+must work. Otherwise it stops with exit code 8, before anything is downloaded or
+changed. The result depends on the drive's format and on the driver of the system
+version, mostly for FAT, exFAT, network drives and `ntfs-3g`. All component
+state and installed preset folders must be on the very filesystem of the
+shared drive-test folder; the helper compares open-directory filesystem
+identities before caching or modifying the component, and checks handles
+again before moves. A separately mounted state or target filesystem is
+refused (exit 8); its ability to perform a non-clobbering move is not inferred
+from the shared drive test.
+
+The test may cost one of its two files, so nothing else ever takes their place.
+If the disk is too full even for these few bytes, installing or removing movies
+stops with exit code 4 and changes nothing; free some space and repeat.
+
+## Helper
+
+Build it with `cargo build --locked --release -p hd-media-helper`. In a package it
+belongs in `ArcanumModern/hd/`.
+
+```sh
+ArcanumModern/hd/hd-media-helper status --game "$PWD" --refresh --json
+ArcanumModern/hd/hd-media-helper install --game "$PWD" --preset 800
+ArcanumModern/hd/hd-media-helper remove --game "$PWD" --preset 800
+ArcanumModern/hd/hd-media-helper cancel --game "$PWD"
+ArcanumModern/hd/hd-media-helper status --game "$PWD" --component slides --refresh --json
+ArcanumModern/hd/hd-media-helper install --game "$PWD" --component slides --preset slides
+ArcanumModern/hd/hd-media-helper cancel --game "$PWD" --component slides
+ArcanumModern/hd/hd-media-helper remove --game "$PWD" --component slides --preset slides
+```
+
+`--help` lists every option. On Windows, redirect or pipe the output to read it.
+
+`install --instead` cancels the other unfinished presets once the new one is
+known to be listed and to fit. It concerns the three movie sizes only: pictures
+neither cancel movies nor are cancelled by them. If that cannot be checked, for example without a
+connection, both stay agreed to and continue later.
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Done |
+| 1 | Failed; see `helper.log` |
+| 2 | Wrong usage |
+| 3 | Another helper is working |
+| 4 | Not enough disk space; 64 MiB stays free |
+| 5 | Source unavailable; partial files are kept |
+| 6 | Size or SHA-256 mismatch at the source |
+| 7 | Stopped with the game |
+| 8 | The drive did not prove that it moves a file without replacing another one |
+
+`--component media` takes the portraits, the story slides and then the movies as one job. Each keeps its own state, one that fails does not stop the others,
+and the first failure gives the exit code. Every choice is recorded before the first
+download. `install` without `--preset` continues all that was agreed to, `--instead`
+without a movie size gives up unfinished movies, and `--pictures-only` leaves them for
+later. `status` names the source of each component in a line `component NAME SOURCE`.
+A component that cannot be used is named in `helper.log` and missing from that answer. With `--source PLACE` the pictures
+are expected in `PLACE/pictures/<component>/`.
+
+All commands default to the movie component. For pictures alone, use
+`--component portraits|slides` and that component's preset (same name).
+`status --json` reports only the selected component; a listed complete preset
+has `"needed": 0`. A component without a configured source is not offered.
+If its source becomes unavailable, an already agreed install returns exit 5
+and keeps consent and tracked partials. Checksum failure and a movie size
+removed from a new movie list keep their existing meanings.
+
+`status` reports `removable` for each preset, and beside them the partial downloads of
+an earlier list, which any `remove` of the component deletes.
+
+## Sources and the file list
+
+Each component has a separate immutable, versioned base and its own format-1
+`manifest.json`. Movie bases list any of the 800/1080/1440 presets;
+picture bases list only their own preset. For example:
+
+```text
+movies-v1/manifest.json
+movies-v1/800/50000.bik
+movies-v1/1080/50000.bik
+slides-v1/manifest.json
+slides-v1/slides/arcanum-NAME.png
+portraits-v1/manifest.json
+portraits-v1/portraits/NAME.png
+```
+
+Slides carry the module name, because modules reuse file names for different
+pictures, and are lower case. A portrait is named after the
+64-pixel original, with its exact case, never the _b name.
+
+Build the manifest from one component base only:
+
+```sh
+python3 tools/build-hd-media-manifest.py /path/to/movies-v1
+python3 tools/build-hd-media-manifest.py /path/to/slides-v1 --component slides
+```
+
+Before publishing a movie base, check that every preset lists all ten movies of
+the release. The builder itself accepts a partial folder:
+
+```sh
+python3 tools/check-hd-movie-list.py /path/to/movies-v1/manifest.json
+```
+
+It reads only the list, names every missing, unexpected or repeated movie and
+exits with 1. `--preset 1080` checks one size.
+
+The builder prints totals and SHA-256 as JSON and rejects a mixed base or unusable
+file. The manifest format stays 1 (preset, name, byte count and SHA-256).
+The compiled sources configuration is format 2, mapping component names
+to lists of HTTPS mirrors. All mirrors for a component must pin the same
+manifest hash. Missing component means not offered. Example structure
+(the placeholders are illustrative, not configured sources):
+
+```json
+{"format": 2, "components": {
+  "movies": [{"base":"https://example.org/movies-v1/", "manifest_sha256":"…"}],
+  "slides": [{"base":"https://example.org/slides-v1/", "manifest_sha256":"…"}]
+}}
+```
+
+Changing the compiled list requires a new immutable base/pin and build.
+
+### The signed catalogue
+
+A signed catalogue takes the place of the compiled list, so that the project can
+change sources and versions, go back to an earlier version or stop a component
+without a new build. `tools/hd-media/catalogue.json` names whom a build trusts:
+the public keys, the addresses of the catalogue (copies at different providers)
+and the origins that a catalogue may name. **It is empty in this repository**, so
+an ordinary build asks nobody and uses the compiled list.
+
+The file is an Ed25519 signature in 128 hexadecimal digits, a line feed, and then
+the signed bytes, at most 64 KiB in all. Before them, the text
+`Arcanum Renaissance HD source catalogue` and a line feed are signed too, but not sent.
+
+```json
+{"format": 1, "revision": 3, "expires": 1830000000,
+ "sources": {"format": 2, "components": {"movies": ["…as in the compiled list…"]}}}
+```
+
+- **When:** `status --refresh` and `install` ask all addresses at once, without
+  following redirects, and take the highest revision. Nothing else asks.
+- **Refused as a whole:** a wrong signature, an unknown format or field, an expired
+  catalogue, an origin that is not approved, mirrors that pin different lists, a
+  lower revision than the one kept or compiled in, and other content under the same
+  revision. The one in force stays, and `helper.log` says why.
+- **Contradiction:** if the highest acceptable revision arrives with two different contents,
+  neither is used and nothing is downloaded this time, also not by the kept catalogue, which
+  stays unchanged. A size asked for in that moment is not added to the agreed downloads, as it
+  would be without a connection. Identical copies are normal, and a higher revision settles it.
+- **Kept:** the accepted file replaces the earlier one under the lock, by a rename
+  after a flush. `install` stops if it cannot be kept, since an older one could
+  then be accepted later. It is checked again at each use.
+- **Going back** is a higher revision that points to the earlier, unchanged base and
+  pin. Like every other version it is only offered: the player starts the change.
+- **Stopping:** a component without a source in the catalogue is not downloaded from
+  anywhere, also not from the compiled list. Installed files, agreements and partial
+  files stay. `status --refresh` then reports `none`.
+- **Without a connection** the kept catalogue counts until it expires. After that, or
+  if the kept file is damaged, nothing is downloaded until a good one arrives; the
+  compiled list does not step in, because it may be what the project has stopped.
+  Installed files play in any case. A computer whose clock is far ahead has no downloads.
+- **The compiled list** counts while no catalogue has been kept, and in a build whose
+  `catalogue.json` has a higher `revision` than the kept one. Set that number to the
+  revision that the compiled list corresponds to.
+
+An unknown component or field refuses the whole catalogue, so a later format needs an
+address of its own; earlier builds keep the one they know. A trial source
+(`--source`, `ARCANUM_HD_MEDIA_SOURCE`) ignores the catalogue.
+
+Sign with OpenSSL 3, away from this repository. The private key belongs neither in
+Git nor in a package or the delivery service:
+
+```sh
+openssl genpkey -algorithm ed25519 -out /private/place/key.pem
+python3 tools/sign-hd-catalogue.py --key /private/place/key.pem --public
+python3 tools/sign-hd-catalogue.py --key /private/place/key.pem --revision 3 --days 90 \
+  --sources movies-v1.json --output catalogue
+```
+
+A private trial of the whole path needs a build of its own, which alone may use HTTP
+on localhost. It trusts the file named when it is built; there is no such choice when it
+runs. No release does this:
+
+```sh
+HD_MEDIA_STAGE_TRUST=/absolute/stage.json cargo build --locked --release -p hd-media-helper --features stage
+```
+
+A source with `"access": "session"` is the project's delivery service. Its base
+ends in the version, `https://example.org/v1/packs/VERSION/`. The helper asks
+`session` once with an empty `POST`, then gets the list as `parts/manifest.json`
+and a movie as `parts/800-a0021.bik`, the preset and the name in lower case, with
+the session in the `Authorization` header. It renews a session only when the
+service answers `session_expired`. When the answer is `rate_limited`, an install
+waits as long as `Retry-After` says, at most twice and at most 60 seconds in all
+for one request (the session, the list or one part); a longer wait ends the run,
+and `status` never waits. There is no common limit for a whole install: each later
+request has its own minute. Any other refusal ends this run without another
+source, and the next start asks again. That includes redirects, which are not
+followed, every other status that is not a session or a part, with or without a
+readable reason, and an unusable session. The one exception is 416 for the rest
+of a partial file, which is then received from the start. A broken connection, or
+a part with the wrong length or range, is retried as with any other source.
+Each component is a version of its own and needs its own session: three for one status
+with `--refresh`, and three more for the download that follows. A limit on new sessions
+must allow at least 20 a minute from one address, or a player waits in between.
+For trials: `session+http://127.0.0.1:8000/v1/packs/1/`.
+
+For a disposable local trial, pass an absolute component base or localhost URL
+using `--source`, or for movies the environment variable:
+
+```sh
+ARCANUM_HD_MEDIA_SOURCE=/path/to/movies-v1 ArcanumModern/hd/hd-media-helper install --game "$PWD" --preset 800
+ArcanumModern/hd/hd-media-helper install --game "$PWD" --component slides --preset slides --source /path/to/slides-v1
+```
+
+A server without Range support restarts the interrupted file. A mirror that
+supports Range resumes the same hash from accumulated bytes. A newer list for
+the same component preserves installed or partial file content when its
+preset/name/hash is unchanged. Other component files and state are never
+reconciled by this command.
+
+## Verification
+
+These need neither game data nor a network:
+
+```sh
+cargo test --locked -p hd-media-helper
+python3 -B tests/test_hd_media_manifest.py
+python3 -B tests/test_hd_movie_list.py
+```

@@ -231,6 +231,7 @@ void modern_inventory_item_act(int64_t item);
 int modern_inventory_give_blocked(int64_t item);
 int modern_inventory_give_reason(int64_t item,int64_t to,int quantity);
 void modern_inventory_give(int64_t item,int64_t to);
+void modern_inventory_give_held(int64_t to);
 int modern_inventory_drop_reason(int64_t item);
 void modern_inventory_drop(int64_t item);
 /* Explains a refusal beside the pointer. The engine message is sent separately. */

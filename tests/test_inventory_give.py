@@ -72,6 +72,8 @@ static bool pile_transfer(int64_t from,int64_t to,int n,int64_t i){assert(parent
     f[i][QUANTITY]-=n;memcpy(f[PILE],f[i],sizeof(f[i]));f[PILE][QUANTITY]=n;parent[PILE]=to;return true;}
 static bool item_gold_transfer(int64_t a,int64_t b,int n,int64_t i){assert(f[i][OBJ_F_TYPE]==OBJ_TYPE_GOLD);return pile_transfer(a,b,n,i);}
 static bool item_ammo_transfer(int64_t a,int64_t b,int n,int t,int64_t i){assert(t==7 && f[i][OBJ_F_TYPE]==OBJ_TYPE_AMMO);return pile_transfer(a,b,n,i);}
+static int dword_68346C;
+static void sub_575770(void){assert(!dword_68346C);inven_ui_drag_item_obj=0;}
 static void item_inventory_slots_get(int64_t o,int* s){assert(o==inven_ui_pc_obj && s);}
 static void redraw_inven(bool full){(void)full;refreshed++;}
 static void intgame_refresh_cursor(void){}
@@ -190,6 +192,15 @@ int main(void)
     reset();modern_inventory_give(GOLD,VIRGIL);turns=true;assert(confirm(10) && f[GOLD][QUANTITY]==50 && last_reason==ITEM_GIVE_COMBAT);
     reset();modern_inventory_give(GOLD,VIRGIL);inven_ui_pc_obj=MAGNUS;assert(confirm(10) && f[GOLD][QUANTITY]==50 && !moved);
     reset();modern_inventory_give(GOLD,VIRGIL);inven_ui_created=false;assert(confirm(10) && f[GOLD][QUANTITY]==50 && !moved);
+
+    /* Dragging onto a portrait: the item goes back to its place before the checks. */
+    reset();dword_68346C=1;inven_ui_drag_item_obj=SWORD;f[SWORD][PLACE]=1004;
+    modern_inventory_give_held(VIRGIL);assert(parent[SWORD]==VIRGIL && !inven_ui_drag_item_obj && moved==1);
+    reset();capacity[VIRGIL]=0;inven_ui_drag_item_obj=SWORD;f[SWORD][PLACE]=1004;
+    modern_inventory_give_held(VIRGIL);assert(parent[SWORD]==HERO && f[SWORD][PLACE]==1004 && !inven_ui_drag_item_obj && engine_refusals==1);
+    inven_ui_drag_item_obj=SWORD;modern_inventory_give_held(HERO);assert(!inven_ui_drag_item_obj && !ui_refusals && engine_refusals==1);
+    inven_ui_drag_item_obj=GOLD;modern_inventory_give_held(MAGNUS);assert(amount_windows==1 && confirm(9) && f[GOLD][QUANTITY]==41);
+    reset();inven_ui_mode=INVEN_UI_MODE_LOOT;inven_ui_drag_item_obj=SWORD;modern_inventory_give_held(VIRGIL);assert(inven_ui_drag_item_obj==SWORD);
 
     /* Dropping. */
     reset();

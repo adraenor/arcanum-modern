@@ -376,7 +376,7 @@ the camera follows the active character.
 
 Set **Replacement media** to **Originals only** to use the game's original
 portraits, inventory icons, story slides and cinematics. **When available** uses
-installed replacements by default.
+installed replacements by default. The Renaissance death screen stays in both cases.
 
 Replacement story slides are PNG files in `modern-ui/hd-slides/`, named
 `<module>-<slide>.png` in lower case, for example `arcanum-tale.png` for `slide\Tale.bmp`

@@ -89,7 +89,7 @@ static bool slide_ui_load_native(int slide, const char* bmp_path, int original_w
     SDL_Renderer* renderer;
     if (tig_video_renderer_get(&renderer) != TIG_OK) return false;
     SDL_Surface* image = grave ? SDL_LoadPNG("modern-ui/death-background.png") : NULL;
-    if (!image) image = modern_hd_slide_load(gamelib_current_module_name_get(), bmp_path, original_width, original_height);
+    if (!image) image = modern_hd_slide_load(gamelib_loaded_module_name_get(), bmp_path, original_width, original_height);
     if (!image) return false;
     slide_ui_native_width = image->w;
     slide_ui_native_height = image->h;

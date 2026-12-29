@@ -115,6 +115,7 @@ int item_weapon_known_min_strength(int64_t item_obj, int64_t critter_obj);
 tig_art_id_t sub_465020(int64_t obj);
 void item_wield_best(int64_t critter_obj, int inventory_location, int64_t target_obj);
 void item_wield_best_all(int64_t critter_obj, int64_t target_obj);
+void item_repair_virgil_dexterity(void);
 void item_rewield(int64_t obj);
 bool item_in_rewield(void);
 int item_location_get(int64_t obj);

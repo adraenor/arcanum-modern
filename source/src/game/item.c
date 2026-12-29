@@ -10,6 +10,8 @@
 #include "game/critter.h"
 #include "game/description.h"
 #include "game/descriptions.h"
+#include "game/effect.h"
+#include "game/gamelib.h"
 #include "game/invensource.h"
 #include "game/magictech.h"
 #include "game/mes.h"
@@ -3096,6 +3098,65 @@ void item_wield_best_all(int64_t critter_obj, int64_t target_obj)
     for (inventory_location = FIRST_WEAR_INV_LOC; inventory_location <= LAST_WEAR_INV_LOC; inventory_location++) {
         item_wield_best(critter_obj, inventory_location, target_obj);
     }
+}
+
+/* Stock charged rings attach effect 118 (+1 DX) through script 28012.
+ * Old saves do not identify the source item. Only repair the observed single
+ * orphan on Virgil, and leave unrecognized equipment and active bonuses alone. */
+static bool item_virgil_has_possible_dexterity_source(int64_t obj)
+{
+    for (int slot = FIRST_WEAR_INV_LOC; slot <= LAST_WEAR_INV_LOC; slot++) {
+        int64_t item = item_wield_get(obj, slot);
+        if (!item) continue;
+        int prototype = sub_49B290(item);
+        if (prototype == BP_CHARGED_RING
+            || obj_field_int32_get(item, OBJ_F_ITEM_SPELL_1) != 10000) return true;
+
+        Script wear = { 0 };
+        obj_arrayfield_script_get(item, OBJ_F_SCRIPTS_IDX, SAP_WIELD_ON, &wear);
+        switch (wear.num) {
+        case 0:
+            break;
+        case 28012:
+            if (((wear.hdr.counters >> 16) & 0xFF) == 118) return true;
+            break;
+        case 28014: // War gauntlets
+            if (prototype != BP_WAR_GAUNTLETS) return true;
+            break;
+        case 30013: // Medallion
+            if (prototype != BP_MEDALLION) return true;
+            break;
+        case 30291: // Mystic helmet
+            if (prototype != BP_MYSTIC_HELMET) return true;
+            break;
+        default:
+            return true;
+        }
+    }
+    return false;
+}
+
+void item_repair_virgil_dexterity(void)
+{
+    if (!modern_campaign_combat() || !effect_is_single_stat_adjustment(118, STAT_DEXTERITY, 1)) return;
+    int64_t pc = player_get_local_pc_obj();
+    if (!pc) return;
+
+    ObjectList followers;
+    object_list_followers(pc, &followers);
+    for (ObjectNode* node = followers.head; node; node = node->next) {
+        int64_t obj = node->obj;
+        if (obj_field_int32_get(obj, OBJ_F_DESCRIPTION) != 31073) continue;
+        Script dialog = { 0 };
+        obj_arrayfield_script_get(obj, OBJ_F_SCRIPTS_IDX, SAP_DIALOG, &dialog);
+        if (dialog.num != 1324 || effect_count_effects_of_type(obj, 118) != 1
+            || item_virgil_has_possible_dexterity_source(obj)) continue;
+
+        if (effect_remove_one_with_cause(obj, 118, EFFECT_CAUSE_ITEM)) {
+            gamelib_save_log("load_finalize_recovery", "orphan_item_dexterity");
+        }
+    }
+    object_list_destroy(&followers);
 }
 
 // 0x465530

@@ -259,7 +259,9 @@ Choose an AZERTY or QWERTY preset or customize controls in **Options → Key bin
 shortcuts reactivate when you restock. **Transfer all** moves bag contents to
 or from a companion or container, leaving equipped and immovable items in place.
 When trading, select **Sellable** to see which items the merchant accepts.
-Items marked **!** cost more gold than the merchant has.
+Items marked **!** cost more gold than the merchant has. Each shop has its own
+buying list. For example, inventors normally buy pocket watch parts and
+eyeglasses but decline Eye Gear. Expert Haggle bypasses these lists.
 Outside combat, press Tab or click a portrait above the window to go through your
 party's inventories. The search and filter stay in place. Put down any item you are
 holding first. Closing the panel returns control to the character you had selected.

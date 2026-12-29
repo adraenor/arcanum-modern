@@ -1447,6 +1447,7 @@ static bool gamelib_load_internal(const char* name, bool* recovered_progression)
         return false;
     }
 
+    item_repair_virgil_dexterity();
     ui_progressbar_update(MODULE_COUNT + 2);
 
     in_load = false;

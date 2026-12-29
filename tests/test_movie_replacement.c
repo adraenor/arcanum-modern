@@ -15,6 +15,8 @@
 #include <libavformat/avformat.h>
 #include <tig/tig.h>
 
+#include "movie_test_subtitles.inc"
+
 static int test_open(AVFormatContext** format, const char* path, const AVInputFormat* input, AVDictionary** options);
 static void test_close(AVFormatContext** format);
 static bool test_regular(const char* path);
@@ -390,6 +392,7 @@ static Uint64 play(void)
     preparation_ms = 0;
     gmovie_play_path("movies\\test.bik", GAME_MOVIE_NO_FINAL_FLIP, track);
     assert(gsound_locks == 0 && prepared_start == 0);
+    assert(!test_captions.open && !pending_captions);
     return SDL_GetTicks() - start;
 }
 
@@ -397,6 +400,7 @@ static void expect(int line, bool original, int opens)
 {
     int width = original ? ORIGINAL_WIDTH : WIDTH;
     play();
+    assert(test_captions.track == track && test_captions.frames > 0);
     if (shown_width != width || pictures != 2 || extractions != original
         || atomic_load(&replacement_opens) != opens || atomic_load(&still_open) != 0) {
         fprintf(stderr, "line %d: showed %dx%d, %d pictures, %d opens, %d extractions; expected width %d, %d opens\n",

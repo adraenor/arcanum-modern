@@ -1,6 +1,6 @@
 {
   "format": 2,
-  "revision": 6,
+  "revision": 7,
   "packs": [
     {
       "format": 1,
@@ -243,6 +243,28 @@
       "repo": "ginkokun/arcanum-renaissance-ukrainian-pack",
       "asset": "arcanum-uk-1.0.7.zip",
       "sha256": "dfdebc82ffbbac39de8349d1c86c56c934297496421f83d9118ef36ce9e74e0f"
+    },
+    {
+      "format": 1,
+      "locale": "it",
+      "name": "Italiano",
+      "author": "Tommaso (Sololuminoso), Michele (MicheleLopsDev) and Renaissance contributors",
+      "license": "GPL-3.0-or-later; AID descriptions under MIT (see notices/gpl3.txt, notices/credits.txt and notices/aid-mit.txt)",
+      "version": "1.0.4",
+      "minimum": "2.6.0",
+      "maximum": "2.99.99",
+      "editions": [
+        "en"
+      ],
+      "uap": "2.0.2",
+      "hotfix": "1.2.0",
+      "modules": [
+        "Arcanum"
+      ],
+      "encoding": "utf-8",
+      "repo": "adraenor/arcanum-renaissance-italian-pack",
+      "asset": "arcanum-it-1.0.4.zip",
+      "sha256": "90f2e13c7af10c764ae3d3d4bb1f2573f9a8b7a1a6f350ca66ed1fc72cb7f8d1"
     }
   ]
 }

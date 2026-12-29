@@ -930,6 +930,49 @@ fn cyrillic_pack_requirements() -> Result<()> {
 }
 
 #[test]
+fn published_italian_pack() -> Result<()> {
+    let Some(src) = std::env::var_os("RENAISSANCE_ITALIAN_PACK_TEST") else {
+        return Ok(());
+    };
+    let _labels = TEST_LABELS.lock().unwrap();
+    let (root, mut s) = fixture("en", false);
+    s.engine = BUILD_VERSION.into();
+    let latest = s.release("it").unwrap().clone();
+    assert_eq!(latest.repo, "adraenor/arcanum-renaissance-italian-pack");
+    if src != "github" {
+        let zip = regular(Path::new(&src), PACK_LIMIT)?;
+        let url = format!("https://github.com/{}/releases/download/v{}/{}", latest.repo, latest.meta.version, latest.asset);
+        s.fetch = Box::new(move |requested, _, _, _| {
+            if requested == catalogue_url() {
+                return Ok(BUNDLED.to_vec());
+            }
+            assert_eq!(requested, url);
+            Ok(zip.clone())
+        });
+    }
+    // A local copy of the previous release also exercises the startup upgrade
+    // without requiring the original repository to keep serving its ZIP.
+    if let Some(old) = std::env::var_os("RENAISSANCE_ITALIAN_PREVIOUS") {
+        s.install(&regular(Path::new(&old), PACK_LIMIT)?, None)?;
+        s.select("it")?;
+        assert_eq!(s.local("it")?.meta.version, "1.0.3");
+        let app = App::new(root.path().to_owned(), vec![], false);
+        app.set_phase(Phase::Current);
+        app.update_selected_pack(&mut s, &|| false);
+    } else {
+        s.choose_game_language("it", true, &|| false, || true)?;
+    }
+    let fresh = Store::open(root.path(), BUILD_VERSION)?;
+    assert_eq!(fresh.choice(), "it");
+    assert_eq!(fresh.local("it")?.meta, latest.meta);
+    assert_eq!(fresh.load_labels(), "it");
+    assert_eq!(localized("it", "Envoyer à", "Send to"), "Invia a");
+    assert_eq!(environment(root.path())[ENCODING], "utf-8");
+    set_labels("", "", HashMap::new());
+    Ok(())
+}
+
+#[test]
 fn published_cyrillic_packs() -> Result<()> {
     if std::env::var("RENAISSANCE_CYRILLIC_PACK_TEST").as_deref() != Ok("github") {
         return Ok(());

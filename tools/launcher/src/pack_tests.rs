@@ -701,6 +701,7 @@ fn utf8_packs_name_the_encoding_of_older_saves() -> Result<()> {
         ("es", "utf-8", Some("windows-1252")),
         ("fr", "utf-8", Some("windows-1252")),
         ("it", "utf-8", Some("windows-1252")),
+        ("pl", "utf-8", Some("windows-1250")),
         ("ru", "utf-8", Some("windows-1251")),
         ("uk", "utf-8", Some("windows-1251")),
         ("zz", "utf-8", None),

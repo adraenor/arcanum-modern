@@ -513,6 +513,8 @@ no original game data in its standard packages.
 - [Italian pack](https://github.com/adraenor/arcanum-renaissance-italian-pack) translated by
   [Tommaso (Sololuminoso)](https://github.com/Sololuminoso/arcanum-traduzione) and adapted for Renaissance by
   [Michele (MicheleLopsDev)](https://github.com/MicheleLopsDev/arcanum-renaissance-italian-pack).
+- [Polish pack](https://github.com/ginkokun/arcanum-renaissance-polish-pack) by ginkokun, based on the Polish
+  edition by Play-It and [Spolszczenie Arcanum 1.7](https://www.moddb.com/mods/spolszczenie-arcanum) by Eselter.
 - **Noto fonts**: [SIL Open Font License](game/modern-ui/FONT-LICENSE.txt).
 - **FFmpeg**: LGPL 2.1 or later. Runtime packages include license notices;
   matching dependency sources and build scripts are distributed as separate

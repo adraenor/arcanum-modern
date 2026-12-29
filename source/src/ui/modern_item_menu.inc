@@ -1,6 +1,6 @@
-/* Right-click menu of the inventory. It keeps its own rows outside buttons[],
- * so the controller's focus order and the panel below do not change. */
-enum { ITEM_MENU_USE = -1, ITEM_MENU_DROP = -2, ITEM_MENU_PREVIOUS = -3, ITEM_MENU_NEXT = -4, ITEM_MENU_NOTHING = -5 };
+/* Menu of an inventory item: right-click, or X on a controller. It keeps its own
+ * rows outside buttons[], so the panel's focus order below does not change. */
+enum { ITEM_MENU_USE = -1, ITEM_MENU_DROP = -2, ITEM_MENU_PREVIOUS = -3, ITEM_MENU_NEXT = -4, ITEM_MENU_NOTHING = -5, ITEM_MENU_ASSIGN = -6 };
 enum { ITEM_MENU_ROWS = 8, ITEM_MENU_PARTY = 129 };
 
 typedef struct ItemMenuRow {
@@ -13,6 +13,8 @@ static struct {
     int64_t item, actor, to;
     float x, y, width, height;
     bool combat, pressed_down;
+    bool pad, assign; /* Opened by the controller, which can also offer a quick slot. */
+    int focus;        /* Its highlighted option, as in ItemMenuRow. */
     int page, pressed, choice; /* The option chosen, applied by the next tick to `to`. */
     Uint8 button;
 } item_menu;
@@ -42,7 +44,7 @@ static bool item_menu_owned(int64_t item, int64_t actor)
 static bool item_menu_valid(void)
 {
     ModernInventory inv;
-    return item_menu.item && enabled && !gamepad.active && native_panel() == 2 && !mainmenu_ui_is_active()
+    return item_menu.item && enabled && gamepad.active == item_menu.pad && native_panel() == 2 && !mainmenu_ui_is_active()
         && modern_inventory_state(&inv) && inv.mode == INVEN_UI_MODE_INVENTORY && inv.pc == item_menu.actor
         && intgame_mode_get() == INTGAME_MODE_INVEN && !inven_ui_drag_item_obj_get()
         && item_menu.combat == item_menu_combat()
@@ -50,12 +52,11 @@ static bool item_menu_valid(void)
         && item_menu_owned(item_menu.item, item_menu.actor);
 }
 
-/* False leaves the click to the engine, as in trades and while aiming. */
-static bool item_menu_open(int64_t item)
+static bool item_menu_open_with(int64_t item, bool pad)
 {
     ModernInventory inv;
     item_menu_close();
-    if (gamepad.active || binding_pressed || mainmenu_ui_is_active() || tig_net_is_active()
+    if (gamepad.active != pad || binding_pressed || mainmenu_ui_is_active() || tig_net_is_active()
         || intgame_mode_get() != INTGAME_MODE_INVEN || inven_ui_drag_item_obj_get()
         || !modern_inventory_state(&inv) || inv.mode != INVEN_UI_MODE_INVENTORY
         || !item_menu_owned(item, inv.pc)) return false;
@@ -67,7 +68,15 @@ static bool item_menu_open(int64_t item)
     item_menu.height = canvas_h;
     item_menu.combat = item_menu_combat();
     item_menu.page = 0;
+    item_menu.pad = pad;
+    item_menu.assign = false;
     return true;
+}
+
+/* False leaves the click to the engine, as in trades and while aiming. */
+static bool item_menu_open(int64_t item)
+{
+    return item_menu_open_with(item, false);
 }
 
 /* The hero first, then the companions, without the item's owner. */
@@ -97,7 +106,7 @@ static const char* item_menu_action_text(ModernItemAction action)
 typedef struct ItemMenuLayout {
     SDL_FRect box, header, line;
     ItemMenuRow rows[ITEM_MENU_ROWS + 4];
-    int row_count, count, pages;
+    int row_count, count, pages, page, per_page;
     int64_t members[ITEM_MENU_PARTY];
     int reasons[ITEM_MENU_ROWS], blocked, drop;
     ModernItemAction action;
@@ -125,9 +134,11 @@ static ItemMenuLayout item_menu_layout(void)
     menu.drop = modern_inventory_drop_reason(item_menu.item);
 
     /* As many members per page as fit on one side of the pointer, eight at most. */
-    float fixed = 2 * pad + (menu.action ? row : 0) + header + separator + row;
+    float fixed = 2 * pad + (menu.action ? row : 0) + (item_menu.assign ? row : 0) + header + separator + row;
     float below = canvas_h - 8 - (item_menu.y - pad - row / 2), above = item_menu.y + pad + row / 2 - 8;
-    bool reversed = above > below && fixed + SDL_min(menu.count, ITEM_MENU_ROWS) * row > below;
+    /* The controller has its own highlight, so its menu keeps one order and may move. */
+    if (item_menu.pad) below = canvas_h - 16;
+    bool reversed = !item_menu.pad && above > below && fixed + SDL_min(menu.count, ITEM_MENU_ROWS) * row > below;
     int per_page = SDL_clamp((int)(((reversed ? above : below) - fixed) / row), 2, ITEM_MENU_ROWS);
     menu.pages = 1;
     if (menu.count > per_page) {
@@ -136,6 +147,8 @@ static ItemMenuLayout item_menu_layout(void)
     }
     int page = SDL_clamp(item_menu.page, 0, menu.pages - 1);
     int first = page * per_page;
+    menu.page = page;
+    menu.per_page = per_page;
     int shown = SDL_min(per_page, menu.count - first);
     /* Every page has the same height, so the arrows stay in place. */
     int slots = menu.pages > 1 ? per_page + 1 : shown;
@@ -143,6 +156,7 @@ static ItemMenuLayout item_menu_layout(void)
     float width = 230;
     char text[2048];
     if (menu.action) width = fmaxf(width, button_text_bounds(BUTTON_FONT, item_menu_action_text(menu.action)).w + 2 * pad + 56);
+    if (item_menu.assign) width = fmaxf(width, button_text_bounds(BUTTON_FONT, tr("Affecter un raccourci", "Assign quick slot")).w + 2 * pad + 56);
     for (int i = 0; i < shown; i++) {
         int64_t to = menu.members[first + i];
         menu.reasons[i] = menu.blocked ? menu.blocked : modern_inventory_give_reason(item_menu.item, to, 1);
@@ -163,8 +177,9 @@ static ItemMenuLayout item_menu_layout(void)
     }
     width = ceilf(fminf(width, fminf(600, canvas_w - 16)));
 
-    float height = 2 * pad + (menu.action ? row : 0) + (menu.count ? header + slots * row : 0)
-        + (menu.action || menu.count ? separator : 0) + row;
+    bool actions = menu.action || item_menu.assign;
+    float height = 2 * pad + (menu.action ? row : 0) + (item_menu.assign ? row : 0) + (menu.count ? header + slots * row : 0)
+        + (actions || menu.count ? separator : 0) + row;
     float lead = menu.action ? row : menu.count && !reversed ? header : -pad;
     float x = SDL_clamp(item_menu.x - 22, 8.f, fmaxf(8, canvas_w - width - 8));
     float y = item_menu.y - pad - lead / 2;
@@ -179,8 +194,12 @@ static ItemMenuLayout item_menu_layout(void)
         at += row;
         menu.line = (SDL_FRect) { x + pad + 4, at + 5, inner - 8, 2 };
         if (menu.action || menu.count) at += separator;
-    } else if (menu.action) {
-        at += row;
+    } else {
+        if (menu.action) at += row;
+        if (item_menu.assign) {
+            item_menu_row(&menu, (SDL_FRect) { x + pad, at, inner, row }, ITEM_MENU_ASSIGN, true);
+            at += row;
+        }
     }
     if (menu.count) {
         menu.header = (SDL_FRect) { x + pad + 6, at, inner - 12, header };
@@ -198,7 +217,7 @@ static ItemMenuLayout item_menu_layout(void)
     if (reversed) {
         action.y = at;
     } else {
-        if (menu.action || menu.count) {
+        if (actions || menu.count) {
             menu.line = (SDL_FRect) { x + pad + 4, at + 5, inner - 8, 2 };
             at += separator;
         }
@@ -230,6 +249,55 @@ static void item_menu_page(const ItemMenuLayout* menu, int step)
     item_menu.page = SDL_clamp(item_menu.page + step, 0, menu->pages - 1);
 }
 
+/* The controller's order, from the top: the actions, everyone on every page, Drop. */
+static void item_menu_step(int step)
+{
+    ItemMenuLayout menu = item_menu_layout();
+    int order[ITEM_MENU_PARTY + 3], count = 0, at = 0;
+    if (menu.action) order[count++] = ITEM_MENU_USE;
+    if (item_menu.assign) order[count++] = ITEM_MENU_ASSIGN;
+    for (int i = 0; i < menu.count; i++) order[count++] = i;
+    order[count++] = ITEM_MENU_DROP;
+    for (int i = 0; i < count; i++) {
+        if (order[i] == item_menu.focus) at = i;
+    }
+    item_menu.focus = order[SDL_clamp(at + step, 0, count - 1)];
+    if (item_menu.focus >= 0) item_menu.page = item_menu.focus / menu.per_page;
+}
+
+/* To the first person on the next or previous page. */
+static void item_menu_turn(int step)
+{
+    ItemMenuLayout menu = item_menu_layout();
+    int page = SDL_clamp(menu.page + step, 0, menu.pages - 1);
+    if (page == menu.page) return;
+    item_menu.page = page;
+    item_menu.focus = page * menu.per_page;
+}
+
+/* Puts the highlighted option in item_menu.choice, unless it is greyed. */
+static bool item_menu_confirm(void)
+{
+    ItemMenuLayout menu = item_menu_layout();
+    for (int i = 0; i < menu.row_count; i++) {
+        if (menu.rows[i].choice != item_menu.focus || !menu.rows[i].enabled) continue;
+        item_menu.choice = item_menu.focus;
+        item_menu.to = item_menu.focus >= 0 ? menu.members[item_menu.focus] : 0;
+        return true;
+    }
+    return false;
+}
+
+/* Starts on the first option. */
+static bool item_menu_open_pad(int64_t item, bool assign)
+{
+    if (!item_menu_open_with(item, true)) return false;
+    item_menu.assign = assign;
+    ItemMenuLayout menu = item_menu_layout();
+    item_menu.focus = menu.action ? ITEM_MENU_USE : assign ? ITEM_MENU_ASSIGN : menu.count ? 0 : ITEM_MENU_DROP;
+    return true;
+}
+
 static bool item_menu_event(SDL_Event* event)
 {
     if (event->type == SDL_EVENT_WINDOW_FOCUS_LOST) {
@@ -253,6 +321,8 @@ static bool item_menu_event(SDL_Event* event)
         /* Escape only closes the menu. Other keys keep their meaning. */
         return event->key.scancode == SDL_SCANCODE_ESCAPE;
     }
+    /* Moving the mouse hands over to it, which closes the controller's menu. */
+    if (item_menu.pad) return false;
 
     int ww, wh;
     SDL_GetWindowSize(window, &ww, &wh);
@@ -349,10 +419,10 @@ static void draw_item_menu(void)
     for (int i = 0; i < menu.row_count; i++) {
         const ItemMenuRow* row = &menu.rows[i];
         SDL_FRect r = row->rect;
-        bool over = row->enabled && inside(r, mouse_x, mouse_y);
+        bool over = item_menu.pad ? row->choice == item_menu.focus : row->enabled && inside(r, mouse_x, mouse_y);
         if (over) {
-            fill(r, (SDL_Color) { 112, 24, 18, 235 });
-            outline(r, UI_RED);
+            fill(r, row->enabled ? (SDL_Color) { 112, 24, 18, 235 } : (SDL_Color) { 46, 34, 24, 235 });
+            outline(r, row->enabled ? UI_RED : MUTED);
         }
         SDL_Color color = row->enabled ? ivory : faded;
         if (row->choice == ITEM_MENU_PREVIOUS || row->choice == ITEM_MENU_NEXT) {
@@ -378,6 +448,8 @@ static void draw_item_menu(void)
         } else if (row->choice == ITEM_MENU_DROP) {
             text = tr("Déposer", "Drop");
             reason = menu.drop;
+        } else if (row->choice == ITEM_MENU_ASSIGN) {
+            text = tr("Affecter un raccourci", "Assign quick slot");
         } else {
             text = item_menu_action_text(menu.action);
         }

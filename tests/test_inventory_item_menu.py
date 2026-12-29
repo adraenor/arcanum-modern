@@ -201,7 +201,44 @@ int main(void)
     /* The panel below keeps the item lit, not what is under the moving pointer. */
     clear();mouse_x=5;item_menu_hold_pointer();assert(mouse_x==5);
     open_at(700,300);mouse_x=5;item_menu_hold_pointer();assert(mouse_x==700 && mouse_y==300);
-    puts("PASS: item menu contents, first option, place on screen, pages, clicks, closing and unchanged right clicks");
+    /* The controller: its own highlight, one fixed order, and quick slots. */
+    clear();gamepad.active=true;mouse_x=700;mouse_y=300;
+    assert(!item_menu_open(SWORD) && item_menu_open_pad(SWORD,true) && item_menu_valid());
+    assert(!strcmp(draw(),"Send to|Assign quick slot|Person 2|Person 3|Person 4|Equip|Drop|") || strstr(draw(),"Assign quick slot|"));
+    assert(item_menu.focus==ITEM_MENU_USE);
+    assert(row(ITEM_MENU_USE).y<row(ITEM_MENU_ASSIGN).y && row(ITEM_MENU_ASSIGN).y<row(0).y && row(2).y<row(ITEM_MENU_DROP).y);
+    item_menu_step(-1);assert(item_menu.focus==ITEM_MENU_USE);
+    const int order[]={ITEM_MENU_ASSIGN,0,1,2,ITEM_MENU_DROP,ITEM_MENU_DROP};
+    for(int i=0;i<6;i++){item_menu_step(1);assert(item_menu.focus==order[i]);}
+    item_menu_step(-1);assert(item_menu.focus==2 && item_menu_confirm());item_menu_tick();assert(given==SWORD && given_to==4 && !acted && !dropped);
+    clear();gamepad.active=true;item_menu_open_pad(SWORD,false);assert(!row(ITEM_MENU_ASSIGN).w);item_menu_confirm();item_menu_tick();assert(acted==SWORD);
+    clear();gamepad.active=true;item_menu_open_pad(SWORD,true);item_menu_step(1);assert(item_menu_confirm() && item_menu.choice==ITEM_MENU_ASSIGN);
+    /* Greyed options can be read, not chosen. */
+    clear();gamepad.active=true;heavy=2;item_menu_open_pad(SWORD,true);item_menu_step(1);item_menu_step(1);
+    assert(item_menu.focus==0 && strstr(draw(),"Too heavy.") && !item_menu_confirm());item_menu_tick();assert(!given && item_menu.item);
+    clear();gamepad.active=true;turns=true;item_menu_open_pad(SWORD,true);item_menu_step(1);item_menu_step(1);assert(item_menu.focus==0 && !item_menu_confirm());
+    clear();gamepad.active=true;first=ITEM_ACTION_NONE;item_menu_open_pad(SWORD,true);assert(item_menu.focus==ITEM_MENU_ASSIGN);
+    item_menu_open_pad(SWORD,false);assert(item_menu.focus==0);companions=0;item_menu_open_pad(SWORD,false);assert(item_menu.focus==ITEM_MENU_DROP);
+    /* Everyone in a big party can be reached, anywhere on small screens. */
+    for(int people=1;people<=128;people=people*3+1)for(int small=0;small<2;small++)for(int place=0;place<3;place++) {
+        clear();gamepad.active=true;companions=people;if(small){canvas_w=1200;canvas_h=720;}
+        mouse_x=place*canvas_w/2;mouse_y=place*canvas_h/2;assert(item_menu_open_pad(SWORD,true));
+        int seen=0;
+        for(int i=0;i<people+2;i++) {
+            SDL_FRect at=row(item_menu.focus);assert(at.w>0 && at.y>=0 && at.y+at.h<=canvas_h);draw();
+            if(item_menu.focus>=0)seen++;
+            item_menu_step(1);
+        }
+        assert(seen==people && item_menu.focus==ITEM_MENU_DROP);
+        ItemMenuLayout m=item_menu_layout();item_menu_turn(-99);assert(item_menu.focus==(m.pages>1?0:ITEM_MENU_DROP));
+        for(int i=1;i<m.pages;i++){item_menu_turn(1);assert(item_menu.focus==i*m.per_page && row(item_menu.focus).w>0);}
+    }
+    /* Changing to the mouse closes it; neither input opens the other's menu. */
+    clear();gamepad.active=true;item_menu_open_pad(SWORD,true);SDL_Event moved={.type=SDL_EVENT_MOUSE_MOTION};assert(!item_menu_event(&moved));
+    gamepad.active=false;assert(!item_menu_valid());item_menu_tick();assert(!item_menu.item && !item_menu_open_pad(SWORD,true));
+    clear();gamepad.active=true;inv_mode=INVEN_UI_MODE_LOOT;assert(!item_menu_open_pad(SWORD,true));clear();gamepad.active=true;held=1;assert(!item_menu_open_pad(SWORD,true));
+    clear();gamepad.active=true;assert(!item_menu_open_pad(0,true));owner=9;assert(!item_menu_open_pad(SWORD,true));
+    puts("PASS: item menu contents, first option, place on screen, pages, clicks, closing, controller and unchanged right clicks");
 }
 '''
 

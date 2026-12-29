@@ -299,6 +299,7 @@ jobs:
           python3 tests/test_inventory_refusal_cleared.py
           python3 tests/test_inventory_give.py
           python3 tests/test_inventory_item_menu.py
+          python3 tests/test_gamepad_item_menu.py
           python3 tests/test_inventory_transfer_all.py
           python3 tests/test_general_stores.py
           python3 tests/test_panel_preferences.py

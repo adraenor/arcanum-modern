@@ -218,6 +218,9 @@ void modern_inventory_gamepad_activate(int x,int y,bool secondary);
 void modern_inventory_action(int action);
 void modern_inventory_scroll(int direction);
 const char* modern_inventory_text(int number);
+/* Explains a refusal beside the pointer. The engine message is sent separately. */
+void modern_ui_item_refused(int64_t item,int64_t critter,int reason);
+void modern_ui_item_moved(void);
 typedef struct ModernMap {
     int mode, x, y, width, height, offset_x, offset_y, map;
     int townmap, origin_x, origin_y;

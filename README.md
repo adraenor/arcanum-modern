@@ -266,6 +266,12 @@ The character sheet works the same way and stays on the open tab. Points already
 spent are kept, as when you close it. To change your hero's portrait while you
 have companions, click **...** on it.
 
+A triangle on an item means a penalty for the character shown, such as too little
+strength for a weapon. A barred red circle means that character cannot use it, for
+example armor of another size. A companion's belongings are judged for that
+companion. Highlight the item to read the reason. A refused item also explains why
+where you dropped it.
+
 **Companions.** Click a portrait to control a companion during exploration
 and real-time combat. A grouped companion leads the party, including your
 hero, while selected. Outside combat, click `=` to detach or `/` to regroup

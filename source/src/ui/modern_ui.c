@@ -3416,6 +3416,7 @@ void modern_ui_menu_tick(void)
 #include "modern_party.inc"
 #include "modern_inventory_members.inc"
 #include "modern_sheet_members.inc"
+#include "modern_item_menu.inc"
 #include "modern_gamepad_ui.inc"
 #include "modern_confirmation.inc"
 #include "modern_save_directory_ui.inc"
@@ -3672,18 +3673,22 @@ static void render_overlay(SDL_Renderer* target)
         drawing_play_panel=true;
         if(journal || native_panel())button_count=0;
         if(journal) draw_journal();
+        float pointer_x=mouse_x,pointer_y=mouse_y;
+        item_menu_hold_pointer();
         draw_play_panels();
         draw_binding_bar();
+        mouse_x=pointer_x;mouse_y=pointer_y;
         tutorial_draw_lesson();
         drawing_play_panel=false;
     }
-    if(key_edit<0 && !*button_overflow_hint && !tutorial_pad_visible)for(int i=button_count-1;i>=0;i--)if(inside(buttons[i].rect,mouse_x,mouse_y)) {
+    if(!menu && item_menu_valid()){button_overflow_hint[0]=0;draw_item_menu();}
+    else if(key_edit<0 && !*button_overflow_hint && !tutorial_pad_visible)for(int i=button_count-1;i>=0;i--)if(inside(buttons[i].rect,mouse_x,mouse_y)) {
         int action=buttons[i].action,binding=key_for_action(action);char hint[256]="";
         action_binding_hint(binding,!gamepad.active,hint,sizeof(hint));
         if(*hint)hud_control_hint(hint,buttons[i].rect,mouse_x,450);
         break;
     }
-    if(!menu && !journal)draw_quickslot_hint();
+    if(!menu && !journal && !item_menu_valid())draw_quickslot_hint();
     if(*button_overflow_hint) {
         float width=fminf(540,canvas_w-24);
         SDL_FRect box={fmaxf(12,fminf(canvas_w-width-12,mouse_x-width/2)),0,width,0};
@@ -3974,6 +3979,7 @@ static bool handle_ui_event(SDL_Event* event)
             lesson_pressed=false;tutorial_skip=over;return true;
         }
     }
+    if(item_menu_event(event))return true;
     if(inventory_sort_event(event))return true;
     if(slide_ui_is_active())return false;
     bool menu=native_menu();
@@ -4694,6 +4700,7 @@ void modern_ui_tick(void)
     modern_written_sync(enabled);
     if(!enabled) {modern_followers_sync(false);return;}
     in_game=true;
+    item_menu_tick();
     panels_tick();
     if(pending_action>=0) {int action=pending_action;pending_action=-1;activate(action);}
     bool active=visible();

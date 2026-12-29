@@ -248,6 +248,7 @@ Choose an AZERTY or QWERTY preset or customize controls in **Options → Key bin
 | Assign a quick slot | Hover over an item, spell or skill and press 1–0, or drag it to the bar |
 | Second quick-slot bar | Hold Shift while using or assigning a slot |
 | Next / previous character in the inventory or character sheet | Tab / Shift + Tab, or click the portrait |
+| Item menu: equip, read, use, send or drop | Right-click an item in your own inventory |
 | Sort inventory / transfer a stack | Middle-click / Shift-click |
 | Interact with scenery / attack it in combat | Left-click / Alt + left-click |
 | Choose a dialogue answer | 1–5, also on the number pad with Num Lock on |
@@ -265,6 +266,14 @@ holding first. Closing the panel returns control to the character you had select
 The character sheet works the same way and stays on the open tab. Points already
 spent are kept, as when you close it. To change your hero's portrait while you
 have companions, click **...** on it.
+
+Right-click an item to equip, take off, read or use it, send it to another party
+member, or drop it. The main action opens under the pointer, so a second click
+runs it. A greyed name cannot take the item, and the reason is shown beside it.
+Items cannot be sent during combat. In trades, containers and shared inventories,
+right-click still moves the item. With a controller, press **X / Square** for the same
+menu: move with the D-pad or left stick, choose with **A / Cross**, close with
+**B / Circle**. **Y / Triangle** still equips or uses the item directly.
 
 A triangle on an item means a penalty for the character shown, such as too little
 strength for a weapon. A barred red circle means that character cannot use it, for
@@ -324,7 +333,7 @@ In combat, a red outline marks your selected target.
 | Right stick | Point at objects, targets or map locations |
 | A / Cross | Confirm or interact with the object ahead or under the pointer |
 | B / Circle | Cancel or go back |
-| X / Square | Open inventory or assign a quick slot in the inventory, spells or skills panel |
+| X / Square | Open inventory. On an item in your own inventory, open its menu: use, assign a quick slot, send or drop. In trades, containers, spells and skills, assign a quick slot. |
 | Y / Triangle | Ready weapons, equip or remove gear, use or transfer an item, or open orders from a companion’s portrait |
 | Hold LB / L1 | Open quick slots. Hold LT / L2 for the second bar. |
 | Hold RB / R1 | Open the menu wheel |

@@ -60,6 +60,11 @@ static void item_requirement_text(const char* name,const char* minimum,int64_t c
  * matters. A refusal keeps it; the description has little room. */
 static void item_reason_text(int64_t item,int64_t critter,int reason,bool refusal,char* text,size_t capacity)
 {
+    if(reason<0) {
+        if(reason==ITEM_GIVE_COMBAT)SDL_strlcpy(text,tr("Impossible en combat.","Not during combat."),capacity);
+        else snprintf(text,capacity,tr("%s ne peut pas prendre cet objet.","%s cannot take this item."),actor_name(critter));
+        return;
+    }
     const char* sentence=item_error_str(reason);
     text[0]=0;
     if(sentence)SDL_strlcpy(text,game_text(sentence),capacity);

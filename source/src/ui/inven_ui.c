@@ -243,6 +243,7 @@ static mes_file_handle_t inven_ui_mes_file;
 static bool dword_6810FC;
 static bool filter_sales;
 static void inventory_refresh_sales(void);
+static bool inventory_give_amount(int quantity);
 
 // 0x681100
 static tig_button_handle_t inven_ui_cycle_left_btn;
@@ -3861,6 +3862,10 @@ void sub_578B80(int a1)
 {
     Packet81* pkt;
 
+    if (inventory_give_amount(a1)) {
+        return;
+    }
+
     pkt = (Packet81*)MALLOC(sizeof(*pkt));
     pkt->type = 81;
     pkt->field_5C = dword_739F84;
@@ -4591,6 +4596,8 @@ bool modern_inventory_gamepad_equip(int64_t item)
     }
     return true;
 }
+
+#include "modern_inventory_give.inc"
 
 /* One controller press picks up; the next places. The legacy drag flag must
  * not remain held when switching back to a physical mouse. */

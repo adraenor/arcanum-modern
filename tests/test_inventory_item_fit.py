@@ -12,6 +12,7 @@ item = (source / "game/item.c").read_text(encoding="utf-8")
 inven = (source / "ui/inven_ui.c").read_text(encoding="utf-8")
 panels = (source / "ui/modern_panels.inc").read_text(encoding="utf-8")
 fit = (source / "ui/modern_item_fit.inc").read_text(encoding="utf-8")
+give = re.search(r"enum \{ ITEM_GIVE_REFUSED[^}]*\};", (source / "ui/modern_ui.h").read_text(encoding="utf-8"))
 cannot = re.search(r"typedef enum ItemCannot \{.*?\} ItemCannot;", (source / "game/item.h").read_text(encoding="utf-8"), re.S)
 
 
@@ -32,7 +33,7 @@ code = r'''
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-''' + cannot.group(0) + r'''
+''' + cannot.group(0) + give.group(0) + r'''
 #define OBJ_HANDLE_NULL 0
 #define TIG_OK 0
 enum { OSF_POLYMORPHED=1, OSF_BODY_OF_WATER=2, OSF_BODY_OF_FIRE=4, OSF_BODY_OF_EARTH=8, OSF_BODY_OF_AIR=16 };
@@ -247,6 +248,10 @@ int main(void)
     line=20;
 
     /* Refusals speak for companions as for the hero, then go away. */
+    /* Reasons of the item menu that the game has no sentence for. */
+    modern_ui_item_refused(BOW,VIRGIL,ITEM_GIVE_REFUSED);assert(!strcmp(item_refusal.text,"Virgil cannot take this item."));
+    modern_ui_item_refused(BOW,VIRGIL,ITEM_GIVE_COMBAT);assert(!strcmp(item_refusal.text,"Not during combat."));
+    modern_ui_item_moved();
     held=MAIL;inven_ui_refused(PLATE,VIRGIL,ITEM_CANNOT_WRONG_WEARABLE_SIZE);
     assert(engine_messages==1 && message_time==item_refusal.shown);HAS(message_text,"Wrong size. Size: small, large. Size worn by Virgil: medium.");
     held=0;assert(item_refusal_visible(VIRGIL));

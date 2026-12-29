@@ -107,6 +107,7 @@ static void dialog_copy_npc_not_enough_money_msg(int64_t a,int64_t b,char* t){(v
 static void redraw_inven(bool full){(void)full;}
 static void inventory_refresh_sales(void){}
 static void modern_pad_log(const char* e,int a,int b){(void)a;(void)b;assert(e);}
+static bool inventory_give_amount(int n){assert(n>=0);return false;}
 static void sub_578B80(int a1);
 static bool sub_578EA0(Packet81* pkt);
 ''' + "".join(map(function, ("sub_5788C0", "sub_578B80", "sub_578EA0", "modern_inventory_gamepad_equip"))) + r'''

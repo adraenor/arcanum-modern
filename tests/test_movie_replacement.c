@@ -19,6 +19,7 @@ static int test_open(AVFormatContext** format, const char* path, const AVInputFo
 static void test_close(AVFormatContext** format);
 static bool test_regular(const char* path);
 static Sint64 test_texture_limit(SDL_PropertiesID props, const char* name, Sint64 fallback);
+static bool test_output(SDL_Renderer* renderer, int* width, int* height);
 static bool test_picture(SDL_Renderer* renderer, int width, int height, SDL_RendererLogicalPresentation mode);
 static bool test_sound(SDL_AudioStream* stream, const void* data, int length);
 static bool test_extract(const char* path, char* physical);
@@ -32,9 +33,11 @@ static void test_poll(void);
 #undef MOVIE_FILE_REGULAR
 #define SDL_UpdateJoysticks test_poll
 #define SDL_GetNumberProperty test_texture_limit
+#define SDL_GetRenderOutputSize test_output
 #include "../source/src/ui/modern_movie_file.c"
 #undef SDL_UpdateJoysticks
 #undef SDL_GetNumberProperty
+#undef SDL_GetRenderOutputSize
 #define SDL_SetRenderLogicalPresentation test_picture
 #define SDL_PutAudioStreamData test_sound
 #define SDL_GetKeyboardFocus test_focus
@@ -70,6 +73,7 @@ static atomic_bool released;
 /* A worker that was given up may still read these. */
 static atomic_int hang_open, hang_lookup, slow_ms;
 static Sint64 texture_limit;
+static int output_width, output_height;
 static bool original_missing, skip_movie;
 static int track;
 static void (*observe_input)(void*, const SDL_Event*);
@@ -151,6 +155,14 @@ static bool test_regular(const char* path)
 static Sint64 test_texture_limit(SDL_PropertiesID props, const char* name, Sint64 fallback)
 {
     return texture_limit != 0 ? texture_limit : SDL_GetNumberProperty(props, name, fallback);
+}
+
+static bool test_output(SDL_Renderer* renderer, int* width, int* height)
+{
+    if (output_width == 0) return SDL_GetRenderOutputSize(renderer, width, height);
+    *width = output_width;
+    *height = output_height;
+    return true;
 }
 
 static bool test_picture(SDL_Renderer* renderer, int width, int height, SDL_RendererLogicalPresentation mode)
@@ -339,9 +351,28 @@ static void add(int tracks, Damage damage)
     write_movie(REPLACEMENT, WIDTH, HEIGHT, tracks, damage);
 }
 
+/* One generated movie per size folder. */
+static const struct {
+    const char* path;
+    int width, height;
+} sizes[] = {
+    { "modern-ui/hd-movies/800/test.bik", 1600, 800 },
+    { "modern-ui/hd-movies/1080/test.bik", 2160, 1080 },
+    { "modern-ui/hd-movies/1440/test.bik", 2880, 1440 },
+};
+
+static void add_size(int size, Damage damage)
+{
+    write_movie(sizes[size].path, sizes[size].width, sizes[size].height, 1, damage);
+}
+
 static void reset(void)
 {
     SDL_RemovePath(REPLACEMENT);
+    for (size_t i = 0; i < SDL_arraysize(sizes); i++) {
+        SDL_RemovePath(sizes[i].path);
+    }
+    output_width = output_height = 0;
     atomic_store(&hang_open, 0);
     atomic_store(&hang_lookup, 0);
     atomic_store(&released, false);
@@ -421,6 +452,63 @@ static void check_damage(void)
     /* The renderer cannot show the replacement. */
     texture_limit = 400;
     EXPECT_ORIGINAL(1);
+}
+
+static void expect_width(int line, int screen_width, int screen_height, int width)
+{
+    output_width = screen_width;
+    output_height = screen_height;
+    play();
+    if (shown_width != width || pictures != 2 || extractions != (width == ORIGINAL_WIDTH)
+        || atomic_load(&still_open) != 0) {
+        fprintf(stderr, "line %d: a %dx%d screen showed %dx%d, %d pictures; expected width %d\n",
+            line, screen_width, screen_height, shown_width, shown_height, pictures, width);
+        abort();
+    }
+}
+#define EXPECT_WIDTH(screen_width, screen_height, width) expect_width(__LINE__, screen_width, screen_height, width)
+
+/* The size follows the screen, and every unusable file leads to the next one. */
+static void check_sizes(void)
+{
+    enum { LOOSE_WIDTH = 640 };
+    reset();
+    write_movie(REPLACEMENT, LOOSE_WIDTH, 320, 1, INTACT);
+    EXPECT_WIDTH(1280, 800, LOOSE_WIDTH);
+    for (int i = 0; i < 3; i++) add_size(i, INTACT);
+    EXPECT_WIDTH(1280, 800, 1600); /* Steam Deck */
+    assert(atomic_load(&replacement_opens) == 1);
+    EXPECT_WIDTH(1600, 1000, 1600); /* the width alone is filled */
+    EXPECT_WIDTH(3440, 800, 1600); /* the height alone is filled */
+    EXPECT_WIDTH(1601, 801, 2160);
+    EXPECT_WIDTH(1920, 1080, 2160);
+    EXPECT_WIDTH(2560, 1440, 2880);
+    EXPECT_WIDTH(3840, 2160, 2880); /* nothing fills it: the largest */
+    EXPECT_WIDTH(1280, 800, 1600); /* chosen anew for each movie */
+
+    /* A damaged size: the next larger one, then the largest smaller one. */
+    add_size(0, TRUNCATED);
+    EXPECT_WIDTH(1280, 800, 2160);
+    add_size(0, INTACT);
+    add_size(2, BAD_AUDIO);
+    EXPECT_WIDTH(2560, 1440, 2160);
+    add_size(1, NOT_BINK);
+    EXPECT_WIDTH(2560, 1440, 1600);
+    add_size(0, EMPTY);
+    EXPECT_WIDTH(2560, 1440, LOOSE_WIDTH);
+    SDL_RemovePath(REPLACEMENT);
+    EXPECT_WIDTH(2560, 1440, ORIGINAL_WIDTH);
+
+    /* A size that the renderer cannot show is passed over. */
+    for (int i = 0; i < 3; i++) add_size(i, INTACT);
+    texture_limit = 2160;
+    EXPECT_WIDTH(2560, 1440, 2160);
+    texture_limit = 0;
+
+    /* "Originals only" covers the sizes too. */
+    assert(modern_media_set(false));
+    EXPECT_WIDTH(1280, 800, ORIGINAL_WIDTH);
+    assert(modern_media_set(true));
 }
 
 /* Only the requested sound track is checked and played. */
@@ -524,10 +612,10 @@ static void check_time_limit(void)
     /* Lookup and opening share the limit: neither is too slow by itself. */
     reset();
     add(0, INTACT);
-    atomic_store(&slow_ms, 1200);
+    atomic_store(&slow_ms, 450);
     expect_timeout();
     wait_for_worker();
-    atomic_store(&slow_ms, 300);
+    atomic_store(&slow_ms, 200);
     EXPECT_REPLACEMENT();
     atomic_store(&slow_ms, 0);
 }
@@ -555,7 +643,9 @@ static void check_quit(bool never_return)
 
 int main(int argc, char** argv)
 {
-    assert(SDL_CreateDirectory("modern-ui/hd-movies"));
+    assert(SDL_CreateDirectory("modern-ui/hd-movies/800"));
+    assert(SDL_CreateDirectory("modern-ui/hd-movies/1080"));
+    assert(SDL_CreateDirectory("modern-ui/hd-movies/1440"));
     write_movie("original.bik", ORIGINAL_WIDTH, ORIGINAL_HEIGHT, 0, INTACT);
 
     SDL_SetHint(SDL_HINT_VIDEO_DRIVER, "dummy");
@@ -571,12 +661,13 @@ int main(int argc, char** argv)
     }
     check_choice();
     check_damage();
+    check_sizes();
     check_sound_track();
     check_skip();
     check_time_limit();
     check_quit(false);
 
     reset();
-    puts("PASS: replacement movies, damaged files, sound tracks, skipping, shared time limit and fallback");
+    puts("PASS: replacement movies, screen sizes, damaged files, sound tracks, skipping, shared time limit and fallback");
     return 0;
 }

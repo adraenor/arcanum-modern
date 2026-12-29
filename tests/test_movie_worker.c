@@ -17,6 +17,7 @@ static bool test_regular(const char* path);
 #undef MOVIE_FILE_REGULAR
 
 static atomic_bool entered, release_probe;
+static int lookups; // the one worker only
 
 static void delay(void)
 {
@@ -32,7 +33,9 @@ static bool test_regular(const char* path)
 {
     atomic_store(&entered, true);
     while (!atomic_load(&release_probe)) delay();
-    assert(strcmp(path, "missing.bik") == 0);
+    // Each size is looked up once, and the loose file last.
+    static const char* const expected[] = { "800/missing.bik", "1080/missing.bik", "1440/missing.bik", "missing.bik" };
+    assert(strcmp(path, expected[lookups++ % 4]) == 0);
     // Exercise the real path probe on a definitely missing file.
     return movie_file_regular(path);
 }
@@ -48,15 +51,16 @@ int main(void)
     for (int i = 0; i < 30; ++i) {
         atomic_store(&entered, false);
         atomic_store(&release_probe, false);
-        MovieFile* file = movie_file_start("missing.bik", 0, 1024);
+        lookups = 0;
+        MovieFile* file = movie_file_start("missing.bik", 0, 1024, 800, 600);
         assert(file);
         wait_true(&entered, true);
         assert(movie_file_poll(file, false) == MOVIE_FILE_RUNNING);
-        assert(!movie_file_start("second.bik", 0, 1024));
+        assert(!movie_file_start("second.bik", 0, 1024, 800, 600));
         if (i % 2 == 0) {
             // Main wins terminal CAS; no subsequent access to file.
             assert(movie_file_poll(file, true) == MOVIE_FILE_ABANDONED);
-            assert(!movie_file_start("second.bik", 0, 1024));
+            assert(!movie_file_start("second.bik", 0, 1024, 800, 600));
             atomic_store(&release_probe, true);
             wait_true(&movie_file_busy, false);
         } else {
@@ -64,7 +68,7 @@ int main(void)
             atomic_store(&release_probe, true);
             for (int n = 0; n < 5000 && atomic_load(&file->state) != MOVIE_FILE_DONE; ++n) delay();
             assert(movie_file_poll(file, true) == MOVIE_FILE_DONE);
-            assert(!movie_file_usable(file));
+            assert(!movie_file_usable(file) && lookups == 4);
             movie_file_close(file);
         }
     }

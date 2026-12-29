@@ -9,8 +9,9 @@ struct AVPacket;
 // An open replacement movie, already checked up to its first picture.
 typedef struct MovieFile MovieFile;
 
-// Opens and checks a replacement and keeps it open for the next movie. Returns
-// false within two seconds if it is missing or unusable. Until then the file is
+// Opens and checks a replacement and keeps it open for the next movie. The same
+// name in 800/, 1080/ or 1440/ beside it is preferred, whichever suits the screen.
+// Returns false within two seconds if none is usable. Until then the files are
 // only touched on a worker thread.
 bool movie_file_prepare(const char* path, int sound_track);
 

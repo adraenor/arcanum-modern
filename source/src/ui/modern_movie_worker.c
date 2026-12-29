@@ -1,6 +1,7 @@
 #include "ui/modern_movie_worker.h"
 
 #include <stdatomic.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -13,14 +14,20 @@
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 
+// Folders beside the loose replacement, by picture height, and then the loose file.
+static const char* const movie_file_folders[MOVIE_FILE_VARIANTS] = { "800/", "1080/", "1440/", "" };
+
 struct MovieFile {
-    char* path;
+    char* paths[MOVIE_FILE_VARIANTS];
+    int variant;
     int sound_track;
     int64_t texture_limit;
+    int output_width;
+    int output_height;
 
     atomic_int state;
     bool usable;
-    const char* problem;
+    const char* problems[MOVIE_FILE_VARIANTS];
 
     AVFormatContext* format;
     // At most one sound and one picture packet, read during the check.
@@ -39,16 +46,24 @@ static int movie_file_interrupted(void* context)
     return atomic_load(&file->state) == MOVIE_FILE_ABANDONED;
 }
 
+static void movie_file_clear(MovieFile* file)
+{
+    for (int i = 0; i < file->packet_count; i++) {
+        av_packet_free(&file->packets[i]);
+    }
+    file->packet_count = 0;
+    avformat_close_input(&file->format);
+}
+
 void movie_file_close(MovieFile* file)
 {
     if (file == NULL) {
         return;
     }
-    for (int i = 0; i < file->packet_count; i++) {
-        av_packet_free(&file->packets[i]);
+    movie_file_clear(file);
+    for (int i = 0; i < MOVIE_FILE_VARIANTS; i++) {
+        free(file->paths[i]);
     }
-    avformat_close_input(&file->format);
-    free(file->path);
     free(file);
 }
 
@@ -74,7 +89,7 @@ static const char* movie_file_header(MovieFile* file)
         return "memory";
     }
     file->format->interrupt_callback = (AVIOInterruptCB) { movie_file_interrupted, file };
-    if (avformat_open_input(&file->format, file->path, NULL, NULL) < 0) {
+    if (avformat_open_input(&file->format, file->paths[file->variant], NULL, NULL) < 0) {
         return "format";
     }
 
@@ -174,21 +189,49 @@ static bool movie_file_regular(const char* path)
 #define MOVIE_FILE_REGULAR movie_file_regular
 #endif
 
-// Leaves a usable file open.
+// Letterboxing scales by the smaller ratio, so one filled side is enough.
+static bool movie_file_fills_output(MovieFile* file)
+{
+    AVCodecParameters* video = movie_file_stream(file, AVMEDIA_TYPE_VIDEO)->codecpar;
+    return video->width >= file->output_width || video->height >= file->output_height;
+}
+
+// Leaves a usable file open. If asked, a file that the screen would enlarge
+// is only noted there.
+static bool movie_file_try(MovieFile* file, int variant, bool* enlarged)
+{
+    file->variant = variant;
+    if (movie_file_interrupted(file) || !MOVIE_FILE_REGULAR(file->paths[variant]) || movie_file_interrupted(file)) {
+        return false;
+    }
+    const char* problem = movie_file_header(file);
+    if (problem == NULL && enlarged != NULL && !movie_file_fills_output(file)) {
+        *enlarged = true;
+    } else if (problem == NULL && movie_file_first_picture(file)) {
+        return true;
+    } else {
+        file->problems[variant] = problem != NULL ? problem : "first picture";
+    }
+    movie_file_clear(file);
+    return false;
+}
+
+// The smallest size that fills the screen, else the largest one, else the loose file.
 static bool movie_file_check(MovieFile* file)
 {
-    if (!MOVIE_FILE_REGULAR(file->path) || movie_file_interrupted(file)) return false;
-    file->problem = movie_file_header(file);
-    if (file->problem == NULL && !movie_file_first_picture(file)) {
-        file->problem = "first picture";
+    bool enlarged[MOVIE_FILE_LOOSE] = { false };
+    for (int i = 0; i < MOVIE_FILE_LOOSE; i++) {
+        if (movie_file_try(file, i, &enlarged[i])) return true;
     }
-    return file->problem == NULL;
+    for (int i = MOVIE_FILE_LOOSE - 1; i >= 0; i--) {
+        if (enlarged[i] && movie_file_try(file, i, NULL)) return true;
+    }
+    return movie_file_try(file, MOVIE_FILE_LOOSE, NULL);
 }
 
 static void movie_file_worker(MovieFile* file)
 {
     file->usable = movie_file_check(file);
-    if (!file->usable) avformat_close_input(&file->format);
 
     int expected = MOVIE_FILE_RUNNING;
     if (atomic_compare_exchange_strong(&file->state, &expected, MOVIE_FILE_DONE)) {
@@ -214,7 +257,21 @@ static void* movie_file_thread(void* context)
 }
 #endif
 
-MovieFile* movie_file_start(const char* path, int sound_track, int64_t texture_limit)
+static bool movie_file_name_variants(MovieFile* file, const char* path)
+{
+    const char* slash = strrchr(path, '/');
+    int folder = slash != NULL ? (int)(slash + 1 - path) : 0;
+    for (int i = 0; i < MOVIE_FILE_VARIANTS; i++) {
+        size_t size = strlen(path) + strlen(movie_file_folders[i]) + 1;
+        file->paths[i] = malloc(size);
+        if (file->paths[i] == NULL) return false;
+        snprintf(file->paths[i], size, "%.*s%s%s", folder, path, movie_file_folders[i], path + folder);
+    }
+    return true;
+}
+
+MovieFile* movie_file_start(const char* path, int sound_track, int64_t texture_limit,
+    int output_width, int output_height)
 {
     bool expected = false;
     if (!atomic_compare_exchange_strong(&movie_file_busy, &expected, true)) return NULL;
@@ -223,10 +280,9 @@ MovieFile* movie_file_start(const char* path, int sound_track, int64_t texture_l
         atomic_init(&file->state, MOVIE_FILE_RUNNING);
         file->sound_track = sound_track;
         file->texture_limit = texture_limit;
-        size_t length = strlen(path) + 1;
-        file->path = malloc(length);
-        if (file->path != NULL) {
-            memcpy(file->path, path, length);
+        file->output_width = output_width;
+        file->output_height = output_height;
+        if (movie_file_name_variants(file, path)) {
 #ifdef _WIN32
             uintptr_t thread = _beginthreadex(NULL, 0, movie_file_thread, file, 0, NULL);
             if (thread) {
@@ -266,7 +322,9 @@ MovieFileState movie_file_poll(MovieFile* file, bool deadline)
 }
 
 bool movie_file_usable(MovieFile* file) { return file->usable; }
-const char* movie_file_problem(MovieFile* file) { return file->problem; }
+const char* movie_file_path(MovieFile* file, int variant) { return file->paths[variant]; }
+int movie_file_variant(MovieFile* file) { return file->variant; }
+const char* movie_file_problem(MovieFile* file, int variant) { return file->problems[variant]; }
 
 AVFormatContext* movie_file_format(MovieFile* file)
 {

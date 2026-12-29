@@ -285,15 +285,7 @@ static const char* actor_name(int64_t obj)
     if(obj)object_examine_display(obj,player_get_local_pc_obj(),text,sizeof(text));
     return game_text(text);
 }
-static void inventory_weapon_warning(int64_t actor,int64_t item,SDL_FRect slot)
-{
-    if(!actor || obj_field_int32_get(item,OBJ_F_TYPE)!=OBJ_TYPE_WEAPON)return;
-    if(stat_level_get(actor,STAT_STRENGTH)<item_weapon_min_strength(item,actor)
-        || !modern_weapon_usable(actor,item)) {
-        outline(slot,UI_RED_BORDER);
-        outline((SDL_FRect){slot.x+1,slot.y+1,slot.w-2,slot.h-2},UI_RED_BORDER);
-    }
-}
+#include "modern_item_fit.inc"
 
 static void inventory_grid(SDL_FRect r,int legacy_x,int legacy_y,int rows,int scroll,int64_t actor)
 {
@@ -337,7 +329,6 @@ static void inventory_grid(SDL_FRect r,int legacy_x,int legacy_y,int rows,int sc
                     "ArcanumModern/inventory-icons.previous.log", message);
             }
         }
-        inventory_weapon_warning(actor,obj,footprint);
         int quantity_field;
         if(sub_462410(obj,&quantity_field)!=-1) {
             char quantity[32];snprintf(quantity,sizeof(quantity),"%d",obj_field_int32_get(obj,quantity_field));
@@ -350,6 +341,7 @@ static void inventory_grid(SDL_FRect r,int legacy_x,int legacy_y,int rows,int sc
             fill((SDL_FRect){mark.x+6,mark.y+3,2,7},GOLD);
             fill((SDL_FRect){mark.x+6,mark.y+12,2,2},GOLD);
         }
+        draw_item_fit(obj,actor,footprint);
     }
     SDL_SetRenderClipRect(renderer,NULL);
 }
@@ -434,7 +426,6 @@ static void equipment_slots(SDL_FRect r,int side,int mode,int64_t actor)
                 inventory_hover = obj;
                 fill(slot, (SDL_Color) { 150, 98, 30, 105 });
             }
-            inventory_weapon_warning(actor,obj,slot);
             slot.x+=3;slot.y+=3;slot.w-=6;slot.h-=6;
             int art_field=OBJ_F_ITEM_INV_AID;
             switch(obj_field_int32_get(obj,OBJ_F_TYPE)) {
@@ -442,6 +433,7 @@ static void equipment_slots(SDL_FRect r,int side,int mode,int64_t actor)
             case OBJ_TYPE_ARMOR:art_field=OBJ_F_ARMOR_PAPER_DOLL_AID;break;
             }
             draw_art_id(obj_field_int32_get(obj,art_field),slot,true);
+            draw_item_fit(obj,actor,slot);
         } else {
             inventory_stat_icon(modern_inventory_silhouette(i),slot);
             if(inside(slot,mouse_x,mouse_y) || inven_ui_drag_item_obj_get())outline(slot,MUTED);
@@ -571,9 +563,14 @@ static int inventory_detail_card(SDL_FRect r,ModernDetails* details,int scroll,i
         content.y+=offset;content.h-=offset;
     }
     int rows=menu_paragraph(body,(SDL_FRect){0,0,content.w,0},0,GOLD);
-    int maximum=rows-(int)(content.h/text_line_height());if(maximum<0)maximum=0;
+    int reason=draw_item_reason(item,pc,(SDL_FRect){0,0,content.w,0},INT_MAX);
+    int visible=(int)(content.h/text_line_height());
+    int maximum=rows+reason-visible;if(maximum<0)maximum=0;
     if(scroll>maximum)scroll=maximum;
-    menu_paragraph(body,content,scroll,SHEET_IVORY);
+    if(reason)draw_item_reason(item,pc,content,scroll);
+    int above=reason>scroll?reason-scroll:0;
+    if(above<visible)menu_paragraph(body,(SDL_FRect){content.x,content.y+above*text_line_height(),content.w,
+        content.h-above*text_line_height()},scroll>reason?scroll-reason:0,SHEET_IVORY);
     if(maximum) {
         menu_button((SDL_FRect){r.x+r.w-42,r.y+119,28,38},action,"^",scroll>0);
         menu_button((SDL_FRect){r.x+r.w-42,r.y+r.h-52,28,38},action+1,"v",scroll<maximum);
@@ -726,6 +723,7 @@ static void inventory_stock(const ModernInventory* inv,SDL_FRect r)
             fill(row, UI_RED_WASH);
         }
         draw_art_id(obj_field_int32_get(obj,OBJ_F_ITEM_INV_AID),(SDL_FRect){row.x+6,row.y+3,60,row.h-6},true);
+        draw_item_fit(obj,inv->pc,(SDL_FRect){row.x+2,row.y+1,50,row.h-2});
         char name[MAX_STRING],label[GAME_TEXT_PRESENTATION_CAPACITY+32],price[32];int field;
         object_examine_display(obj,inv->pc,name,sizeof(name));
         if(sub_462410(obj,&field)!=-1)snprintf(label,sizeof(label),"%s  ×%d",game_text(name),obj_field_int32_get(obj,field));
@@ -771,8 +769,9 @@ static void draw_inventory(void)
     binding_dock=(SDL_FRect){x+w*.28f,y+footer,w*.44f,48};
     SDL_FRect feedback={left,y+698,detail-left-15,58};
     if(inv.transfer_all){feedback.x+=cw+12;feedback.w-=cw+12;}
+    bool refused=item_refusal_visible(inv.pc);
     int feedback_source=inv.feedback && *inv.feedback?1:
-        *message_text && SDL_GetTicks()-message_time<12000?2:0;
+        *message_text && message_time!=item_refusal.shown && SDL_GetTicks()-message_time<12000?2:0;
     float actions_bottom=feedback.y-8;
     bool barter=inv.mode==INVEN_UI_MODE_BARTER;
     SDL_FRect identity=inventory_identity(&inv,(SDL_FRect){left,y+20,cw,single || barter?134:95},single);
@@ -788,7 +787,7 @@ static void draw_inventory(void)
         else if(inv.target_paperdoll)equipment_slots(rack,1,inv.mode,inv.target);
         else if(inv.rows==12 && !inv.scroll_limit) {
             float tw=fminf(cw,rack.h*10/12);
-            inventory_grid((SDL_FRect){left+(cw-tw)/2,rack_y,tw,0},8,209,inv.rows,0,inv.target);
+            inventory_grid((SDL_FRect){left+(cw-tw)/2,rack_y,tw,0},8,209,inv.rows,0,inv.pc);
         } else {
             float tw=fminf(cw-50,510);
             inventory_grid((SDL_FRect){left,rack_y,tw,0},8,inv.mode==INVEN_UI_MODE_BARTER?209:177,inv.rows,inv.scroll,inv.pc);
@@ -919,6 +918,7 @@ static void draw_inventory(void)
     const char* quote=feedback_source==1?game_text(inv.feedback):feedback_source==2?message_text:NULL;
     int feedback_rows=quote?menu_paragraph(quote,feedback,0,GOLD):0;
     inventory_feedback_log(inv.mode,feedback_source,feedback_rows,feedback,actions_bottom);
+    if(refused)draw_item_refusal();
     int64_t drag=inven_ui_drag_item_obj_get();
     if(drag)draw_art_id(obj_field_int32_get(drag,OBJ_F_ITEM_INV_AID),(SDL_FRect){mouse_x+12,mouse_y+12,72,88},true);
     if(intgame_mode_get()==INTGAME_MODE_QUANTITY) {

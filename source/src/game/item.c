@@ -56,7 +56,6 @@ static void sub_466A50(int64_t key_obj, int64_t key_ring_obj);
 static void sub_466AA0(int64_t critter_obj, int64_t a2);
 static void sub_466BD0(int64_t key_ring_obj);
 static bool sub_466EF0(int64_t obj, int64_t loc);
-static char* item_error_str(int reason);
 static int find_free_inv_loc_horizontal(int64_t item_obj, int64_t parent_obj, int* slots);
 static int find_free_inv_loc_vertical(int64_t item_obj, int64_t parent_obj, int* slots);
 static void item_equipped(int64_t item_obj, int64_t parent_obj, int inventory_location);
@@ -2701,17 +2700,61 @@ bool sub_464C80(int64_t item_obj)
     return true;
 }
 
+/* Rules shared by equipping and by the marks in the modern inventory. */
+static bool item_critter_transformed(int64_t critter_obj)
+{
+    return (obj_field_int32_get(critter_obj, OBJ_F_SPELL_FLAGS) & (OSF_POLYMORPHED | OSF_BODY_OF_WATER | OSF_BODY_OF_FIRE | OSF_BODY_OF_EARTH | OSF_BODY_OF_AIR)) != 0;
+}
+
+static bool item_repels_critter(int64_t item_obj, int64_t critter_obj)
+{
+    return obj_field_int32_get(item_obj, OBJ_F_ITEM_MAGIC_TECH_COMPLEXITY) > 0
+        && background_get(critter_obj) == BACKGROUND_MAGICK_ALLERGY;
+}
+
+static bool item_weapon_art_usable(int64_t weapon_obj, tig_art_id_t art_id)
+{
+    int item_subtype = tig_art_item_id_subtype_get(obj_field_int32_get(weapon_obj, OBJ_F_ITEM_USE_AID_FRAGMENT));
+    art_id = tig_art_critter_id_weapon_set(art_id, item_subtype);
+    return tig_art_critter_id_weapon_get(art_id) == item_subtype && tig_art_exists(art_id) == TIG_OK;
+}
+
+static int item_armor_fit(int64_t armor_obj, int64_t critter_obj)
+{
+    unsigned int armor_flags = obj_field_int32_get(armor_obj, OBJ_F_ARMOR_FLAGS);
+    if ((item_armor_size(stat_level_get(critter_obj, STAT_RACE)) & armor_flags) == 0) {
+        return ITEM_CANNOT_WRONG_WEARABLE_SIZE;
+    }
+    if ((armor_flags & OARF_MALE_ONLY) != 0) {
+        if (stat_level_get(critter_obj, STAT_GENDER) != GENDER_MALE) {
+            return ITEM_CANNOT_WRONG_WEARABLE_GENDER;
+        }
+    } else if ((armor_flags & OARF_FEMALE_ONLY)) {
+        if (stat_level_get(critter_obj, STAT_GENDER) != GENDER_FEMALE) {
+            return ITEM_CANNOT_WRONG_WEARABLE_GENDER;
+        }
+    }
+    return ITEM_CANNOT_OK;
+}
+
+static bool item_armor_art_usable(int64_t armor_obj, int64_t critter_obj)
+{
+    tig_art_id_t art_id = obj_field_int32_get(critter_obj, OBJ_F_CURRENT_AID);
+    return tig_art_type(art_id) != TIG_ART_TYPE_UNIQUE_NPC
+        && sub_465AE0(armor_obj, critter_obj, &art_id)
+        && tig_art_exists(art_id) == TIG_OK;
+}
+
 // 0x464D20
 int sub_464D20(int64_t item_obj, int inventory_location, int64_t critter_obj)
 {
     int item_obj_type;
     unsigned int weapon_flags;
-    int item_subtype;
     tig_art_id_t art_id;
     int64_t weapon_obj;
-    unsigned int armor_flags;
+    int reason;
 
-    if ((obj_field_int32_get(critter_obj, OBJ_F_SPELL_FLAGS) & (OSF_POLYMORPHED | OSF_BODY_OF_WATER | OSF_BODY_OF_FIRE | OSF_BODY_OF_EARTH | OSF_BODY_OF_AIR))) {
+    if (item_critter_transformed(critter_obj)) {
         return ITEM_CANNOT_NOT_WIELDABLE;
     }
 
@@ -2719,8 +2762,7 @@ int sub_464D20(int64_t item_obj, int inventory_location, int64_t critter_obj)
         inventory_location = 1001;
     }
 
-    if (obj_field_int32_get(item_obj, OBJ_F_ITEM_MAGIC_TECH_COMPLEXITY) > 0
-        && background_get(critter_obj) == BACKGROUND_MAGICK_ALLERGY) {
+    if (item_repels_critter(item_obj, critter_obj)) {
         return ITEM_CANNOT_WIELD_MAGIC_ITEMS;
     }
 
@@ -2751,14 +2793,7 @@ int sub_464D20(int64_t item_obj, int inventory_location, int64_t critter_obj)
             }
         }
 
-        item_subtype = tig_art_item_id_subtype_get(obj_field_int32_get(item_obj, OBJ_F_ITEM_USE_AID_FRAGMENT));
-        art_id = sub_4650D0(critter_obj);
-        art_id = tig_art_critter_id_weapon_set(art_id, item_subtype);
-        if (tig_art_critter_id_weapon_get(art_id) != item_subtype) {
-            return ITEM_CANNOT_NOT_WIELDABLE;
-        }
-
-        if (tig_art_exists(art_id) != TIG_OK) {
+        if (!item_weapon_art_usable(item_obj, sub_4650D0(critter_obj))) {
             return ITEM_CANNOT_NOT_WIELDABLE;
         }
         break;
@@ -2784,36 +2819,80 @@ int sub_464D20(int64_t item_obj, int inventory_location, int64_t critter_obj)
         }
         break;
     case ITEM_INV_LOC_ARMOR:
-        armor_flags = obj_field_int32_get(item_obj, OBJ_F_ARMOR_FLAGS);
-        if ((item_armor_size(stat_level_get(critter_obj, STAT_RACE)) & armor_flags) == 0) {
-            return ITEM_CANNOT_WRONG_WEARABLE_SIZE;
+        reason = item_armor_fit(item_obj, critter_obj);
+        if (reason != ITEM_CANNOT_OK) {
+            return reason;
         }
-        if ((armor_flags & OARF_MALE_ONLY) != 0) {
-            if (stat_level_get(critter_obj, STAT_GENDER) != GENDER_MALE) {
-                return ITEM_CANNOT_WRONG_WEARABLE_GENDER;
-            }
-        } else if ((armor_flags & OARF_FEMALE_ONLY)) {
-            if (stat_level_get(critter_obj, STAT_GENDER) != GENDER_FEMALE) {
-                return ITEM_CANNOT_WRONG_WEARABLE_GENDER;
-            }
-        }
-
-        art_id = obj_field_int32_get(critter_obj, OBJ_F_CURRENT_AID);
-        if (tig_art_type(art_id) == TIG_ART_TYPE_UNIQUE_NPC) {
-            return ITEM_CANNOT_NOT_WIELDABLE;
-        }
-
-        if (!sub_465AE0(item_obj, critter_obj, &art_id)) {
-            return ITEM_CANNOT_NOT_WIELDABLE;
-        }
-
-        if (tig_art_exists(art_id) != TIG_OK) {
+        if (!item_armor_art_usable(item_obj, critter_obj)) {
             return ITEM_CANNOT_NOT_WIELDABLE;
         }
         break;
     }
 
     return ITEM_CANNOT_OK;
+}
+
+/* Read-only: why this critter can never use the item. Leaves out what can
+ * change in play: full hands, injuries, another shape or a heavy load. */
+int item_unsuited(int64_t item_obj, int64_t critter_obj)
+{
+    int type = obj_field_int32_get(item_obj, OBJ_F_TYPE);
+    tig_art_id_t art_id;
+
+    if (tig_art_item_id_destroyed_get(obj_field_int32_get(item_obj, OBJ_F_CURRENT_AID)) != 0) {
+        return ITEM_CANNOT_BROKEN;
+    }
+
+    if (type == OBJ_TYPE_SCROLL) {
+        /* The requirement would give away the spell of an unidentified scroll. */
+        return item_is_identified(item_obj)
+                && spell_min_intelligence(obj_field_int32_get(item_obj, OBJ_F_ITEM_SPELL_1)) > stat_level_get(critter_obj, STAT_INTELLIGENCE)
+            ? ITEM_CANNOT_DUMB
+            : ITEM_CANNOT_OK;
+    }
+
+    int inventory_location = item_location_get(item_obj);
+    if (!IS_WEAR_INV_LOC(inventory_location)) return ITEM_CANNOT_OK;
+    if (item_repels_critter(item_obj, critter_obj)) return ITEM_CANNOT_WIELD_MAGIC_ITEMS;
+
+    if (inventory_location == ITEM_INV_LOC_ARMOR) {
+        int reason = item_armor_fit(item_obj, critter_obj);
+        if (reason != ITEM_CANNOT_OK) return reason;
+    }
+
+    /* The current shape says nothing about the critter's own. */
+    if (item_critter_transformed(critter_obj)) return ITEM_CANNOT_OK;
+
+    art_id = sub_4650D0(critter_obj);
+    switch (inventory_location) {
+    case ITEM_INV_LOC_WEAPON:
+        if (!item_weapon_art_usable(item_obj, tig_art_critter_id_shield_set(art_id, 0))) return ITEM_CANNOT_NOT_WIELDABLE;
+        break;
+    case ITEM_INV_LOC_SHIELD:
+        if (type == OBJ_TYPE_ARMOR
+            && tig_art_exists(tig_art_critter_id_shield_set(tig_art_critter_id_weapon_set(art_id, TIG_ART_WEAPON_TYPE_UNARMED), 1)) != TIG_OK
+            && tig_art_exists(tig_art_critter_id_shield_set(tig_art_critter_id_weapon_set(art_id, TIG_ART_WEAPON_TYPE_SWORD), 1)) != TIG_OK) {
+            return ITEM_CANNOT_NOT_WIELDABLE;
+        }
+        break;
+    case ITEM_INV_LOC_ARMOR:
+        if (!item_armor_art_usable(item_obj, critter_obj)) return ITEM_CANNOT_NOT_WIELDABLE;
+        break;
+    }
+
+    return ITEM_CANNOT_OK;
+}
+
+/* The classic slot shows the real requirement once the weapon is wielded.
+ * Until then an unidentified weapon keeps its magical adjustment to itself. */
+int item_weapon_known_min_strength(int64_t item_obj, int64_t critter_obj)
+{
+    int min_strength = item_weapon_min_strength(item_obj, critter_obj);
+    if (!item_is_identified(item_obj)
+        && item_inventory_location_get(item_obj) != ITEM_INV_LOC_WEAPON) {
+        min_strength -= item_adjust_magic(item_obj, critter_obj, obj_field_int32_get(item_obj, OBJ_F_WEAPON_MAGIC_MIN_STRENGTH_ADJ));
+    }
+    return min_strength;
 }
 
 // 0x465010

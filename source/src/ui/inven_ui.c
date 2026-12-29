@@ -1589,6 +1589,31 @@ static inline bool inven_ui_message_filter_handle_mouse_lbutton_down(int x, int 
     return false;
 }
 
+/* item_error_msg only speaks to the hero. A companion's inventory is open on
+ * the same screen, so its refusals are shown too. */
+static void inven_ui_refused(int64_t item_obj, int64_t critter_obj, int reason)
+{
+    UiMessage ui_message;
+
+    ui_message.type = UI_MSG_TYPE_EXCLAMATION;
+    ui_message.str = item_error_str(reason);
+    if (ui_message.str == NULL) return;
+
+    ui_display_msg(&ui_message);
+    modern_ui_item_refused(item_obj, critter_obj, reason);
+}
+
+/* The same test as item_use_on_obj, which refuses a companion silently. */
+static bool inven_ui_scroll_refused(int64_t item_obj)
+{
+    if (obj_field_int32_get(item_obj, OBJ_F_TYPE) != OBJ_TYPE_SCROLL
+        || spell_min_intelligence(obj_field_int32_get(item_obj, OBJ_F_ITEM_SPELL_1)) <= stat_level_get(inven_ui_pc_obj, STAT_INTELLIGENCE)) {
+        return false;
+    }
+    inven_ui_refused(item_obj, inven_ui_pc_obj, ITEM_CANNOT_DUMB);
+    return true;
+}
+
 // 0x574559
 static inline bool inven_ui_message_filter_handle_mouse_lbutton_up(int x, int y, bool* v45)
 {
@@ -1701,8 +1726,9 @@ static inline bool inven_ui_message_filter_handle_mouse_lbutton_up(int x, int y,
             } else {
                 int64_t item_obj = inven_ui_drag_item_obj;
                 sub_575770();
-                if (!combat_turn_based_is_active()
-                    || combat_turn_based_whos_turn_get() == inven_ui_pc_obj) {
+                if ((!combat_turn_based_is_active()
+                        || combat_turn_based_whos_turn_get() == inven_ui_pc_obj)
+                    && !inven_ui_scroll_refused(item_obj)) {
                     if (tig_kb_get_modifier(SDL_KMOD_SHIFT)) {
                         item_use_on_obj(inven_ui_pc_obj, item_obj, inven_ui_pc_obj);
                     } else {
@@ -1757,7 +1783,7 @@ static inline bool inven_ui_message_filter_handle_mouse_lbutton_up(int x, int y,
                                             dword_683470 = 0;
                                             sub_5754C0(-1, -1);
                                         } else {
-                                            item_error_msg(parent_obj, transfer_reason);
+                                            inven_ui_refused(old_item_obj, parent_obj, transfer_reason);
                                             item_insert(old_item_obj, parent_obj, old_inventory_location);
                                             sub_575930();
                                         }
@@ -1767,7 +1793,7 @@ static inline bool inven_ui_message_filter_handle_mouse_lbutton_up(int x, int y,
                                     }
                                 } else {
                                     if (parent_obj == inven_ui_pc_obj) {
-                                        item_error_msg(parent_obj, unwield_reason);
+                                        inven_ui_refused(old_item_obj, parent_obj, unwield_reason);
                                     }
                                 }
                             } else {
@@ -1786,7 +1812,7 @@ static inline bool inven_ui_message_filter_handle_mouse_lbutton_up(int x, int y,
                             inven_ui_drag_item_obj = OBJ_HANDLE_NULL;
                         }
                     } else {
-                        item_error_msg(parent_obj, wield_reason);
+                        inven_ui_refused(inven_ui_drag_item_obj, parent_obj, wield_reason);
                         sub_575770();
                     }
                 } else {
@@ -1850,8 +1876,9 @@ static inline bool inven_ui_message_filter_handle_mouse_rbutton_up(int x, int y,
             inventory_location = item_location_get(v1);
             if (inventory_location == -1
                 && sub_462C30(inven_ui_pc_obj, v1) == ITEM_CANNOT_OK) {
-                if (!combat_turn_based_is_active()
-                    || combat_turn_based_whos_turn_get() == inven_ui_pc_obj) {
+                if ((!combat_turn_based_is_active()
+                        || combat_turn_based_whos_turn_get() == inven_ui_pc_obj)
+                    && !inven_ui_scroll_refused(v1)) {
                     item_use_on_obj(inven_ui_pc_obj, v1, inven_ui_pc_obj);
                 }
 
@@ -1873,7 +1900,7 @@ static inline bool inven_ui_message_filter_handle_mouse_rbutton_up(int x, int y,
 
         rc = item_check_insert(v1, v3, &v5);
         if (rc != ITEM_CANNOT_OK) {
-            item_error_msg(v2, rc);
+            inven_ui_refused(v1, v3, rc);
             return true;
         }
 
@@ -3779,11 +3806,12 @@ void sub_5788C0(int64_t item_obj, int64_t target_obj, int new_inventory_location
                 item_insert(item_obj, parent_obj, old_inventory_location);
             } else {
                 item_insert(item_obj, target_obj, new_inventory_location);
+                modern_ui_item_moved();
             }
             critter_encumbrance_recalc_feedback_enable();
         } else {
             if (item_parent(item_obj, &parent_obj)) {
-                item_error_msg(item_obj, reason);
+                inven_ui_refused(item_obj, target_obj, reason);
             }
         }
 
@@ -4070,7 +4098,7 @@ bool sub_578EA0(Packet81* pkt)
                 }
             } else if ((flags & 0x02) != 0) {
                 if (!tig_net_is_active() || tig_net_is_host()) {
-                    item_drop(v2);
+                    error = !item_drop(v2);
                 }
                 if (v6 != OBJ_HANDLE_NULL) {
                     int sound_id = sfx_item_sound(v2, v3, OBJ_HANDLE_NULL, ITEM_SOUND_DROP);
@@ -4132,6 +4160,10 @@ bool sub_578EA0(Packet81* pkt)
         } else {
             gsound_play_sfx(8158, 1);
         }
+    }
+
+    if (!error) {
+        modern_ui_item_moved();
     }
 
     // 85
@@ -4532,12 +4564,14 @@ bool modern_inventory_gamepad_equip(int64_t item)
         && item_wield_get(owner, ITEM_INV_LOC_RING2) == OBJ_HANDLE_NULL) {
         slot = ITEM_INV_LOC_RING2;
     }
+    int64_t refused = item;
     int reason = item_check_remove(item);
     if (!worn && reason == ITEM_CANNOT_OK) {
         reason = sub_464D20(item, slot, owner);
         int64_t previous = item_wield_get(owner, slot);
         if (reason == ITEM_CANNOT_OK && previous != OBJ_HANDLE_NULL) {
             reason = item_check_remove(previous);
+            refused = previous;
         }
     }
     if (reason == ITEM_CANNOT_OK && !(worn ? sub_464C80(item) : item_wield_set(item, slot))) {
@@ -4546,9 +4580,10 @@ bool modern_inventory_gamepad_equip(int64_t item)
     modern_pad_log(worn ? "inventory-unequip" : carried ? "inventory-equip-held" : "inventory-equip",
         worn ? from : slot, reason);
     if (reason != ITEM_CANNOT_OK) {
-        item_error_msg(owner, reason);
-    } else if (!carried) {
-        gsound_play_sfx(sfx_item_sound(item, owner, OBJ_HANDLE_NULL, ITEM_SOUND_DROP), 1);
+        inven_ui_refused(refused, owner, reason);
+    } else {
+        modern_ui_item_moved();
+        if (!carried) gsound_play_sfx(sfx_item_sound(item, owner, OBJ_HANDLE_NULL, ITEM_SOUND_DROP), 1);
     }
     if (inven_ui_created) {
         item_inventory_slots_get(inven_ui_pc_obj, dword_68111C);

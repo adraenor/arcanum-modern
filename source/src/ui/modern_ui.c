@@ -3187,6 +3187,7 @@ void modern_ui_menu_tick(void)
 #include "modern_party.inc"
 #include "modern_inventory_members.inc"
 #include "modern_sheet_members.inc"
+#include "modern_inventory_party.inc"
 #include "modern_item_menu.inc"
 #include "modern_gamepad_ui.inc"
 #include "modern_confirmation.inc"

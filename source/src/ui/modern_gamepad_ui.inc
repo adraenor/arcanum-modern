@@ -1141,6 +1141,43 @@ static void pad_draw_interaction(void)
     if(*name)text_compact(name,left+42,prompt.y+(height-text_line_height())/2,width-50,false,MENU_IVORY);
 }
 
+static const char* pad_binding_hint(void)
+{
+    ModernInventory inv={0};
+    if(native_panel()!=2)return tr("Affecter un raccourci","Assign quick slot");
+    if(!modern_inventory_state(&inv) || inv.mode!=INVEN_UI_MODE_INVENTORY)
+        return tr("Raccourci · LB/RB : défiler · LT/RT : filtre","Assign quick slot · LB/RB: scroll · LT/RT: filter");
+    if(party_count>0 && !combat_turn_based_is_active() && !combat_realtime_active())
+        return tr("Raccourci · LB/RB : perso · LT/RT : filtre","Assign quick slot · LB/RB: member · LT/RT: filter");
+    return tr("Raccourci · LT/RT : filtre","Assign quick slot · LT/RT: filter");
+}
+
+/* The inventory's tips side by side, ending at the given place. Returns their
+ * width, or 0 while no controller is in use. */
+static float pad_inventory_tips(float right,float y,bool draw)
+{
+    if(!gamepad.active || !gamepad.enabled || !gamepad.device)return 0;
+    const SDL_GamepadButton glyphs[]={modern_pad_confirm(&gamepad),modern_pad_back(&gamepad),SDL_GAMEPAD_BUTTON_WEST};
+    char binding[256];
+    pad_format_prompt(binding,sizeof(binding),pad_binding_hint());
+    const char* labels[]={tr("Valider","Confirm"),tr("Retour","Back"),binding};
+    float widths[3],total=16+2*14;
+    for(int i=0;i<3;i++) {
+        widths[i]=ceilf(button_text_bounds(0,labels[i]).w)+8;
+        total+=28+6+widths[i];
+    }
+    if(!draw)return total;
+    float x=right-total;
+    fill((SDL_FRect){x,y,total,40},(SDL_Color){12,9,7,220});
+    x+=8;
+    for(int i=0;i<3;i++) {
+        pad_glyph((SDL_FRect){x,y+6,28,28},glyphs[i]);
+        button_label(0,labels[i],(SDL_FRect){x+34,y+2,widths[i],36},true,GOLD);
+        x+=34+widths[i]+14;
+    }
+    return total;
+}
+
 static void pad_draw(void)
 {
     if(pad_screen()!=4)pad_collect_focus(); /* Dialogues collect before drawing the answers. */
@@ -1171,9 +1208,15 @@ static void pad_draw(void)
     bool inv_panel=native_panel()==2;
     ModernInventory inv_state={0};
     bool inv_single=inv_panel && modern_inventory_state(&inv_state) && inv_state.mode==INVEN_UI_MODE_INVENTORY;
-    bool inv_member_switch=inv_single && !combat_turn_based_is_active() && !combat_realtime_active() && party_count>0;
     bool binding=inv_panel || native_panel()==5;
     float width=modal?((pad_options() || pad_sheet())?fminf(1160,canvas_w-24):inv_panel?fminf(1200,canvas_w-24):binding?740:native_panel()==3?980:360):fminf(1200,canvas_w-24);
+    if(inv_single && inventory_party.count) {
+        /* The party's portraits share this row. */
+        SDL_FRect last=inventory_party.tiles[inventory_party.count-1];
+        float right=inventory_party.right,room=right-last.x-last.w-12;
+        if(pad_inventory_tips(right,last.y+(last.h-40)/2,false)<=room)pad_inventory_tips(right,last.y+(last.h-40)/2,true);
+        return;
+    }
     float x=(canvas_w-width)/2;
     /* The tactical maintained-spells panel occupies y=82..146. */
     float y=modal?8:tactical_active()?154:top_bar_rect(0,0,0,TOP_BAR_SOURCE_HEIGHT).h+8;
@@ -1213,15 +1256,7 @@ static void pad_draw(void)
             (SDL_FRect){x+365,y+2,width-373,36},true,MUTED);
     } else if(binding) {
         pad_glyph((SDL_FRect){x+368,y+6,28,28},SDL_GAMEPAD_BUTTON_WEST);
-        const char* hint=tr("Affecter un raccourci","Assign quick slot");
-        if(inv_member_switch) {
-            hint=tr("Raccourci · LB/RB : perso · LT/RT : filtre","Assign quick slot · LB/RB: member · LT/RT: filter");
-        } else if(inv_panel && !inv_single) {
-            hint=tr("Raccourci · LB/RB : défiler · LT/RT : filtre","Assign quick slot · LB/RB: scroll · LT/RT: filter");
-        } else if(inv_panel) {
-            hint=tr("Raccourci · LT/RT : filtre","Assign quick slot · LT/RT: filter");
-        }
-        pad_hint(0,hint,(SDL_FRect){x+404,y+2,width-412,36},true,GOLD);
+        pad_hint(0,pad_binding_hint(),(SDL_FRect){x+404,y+2,width-412,36},true,GOLD);
     } else if(native_panel()==3)pad_hint(0,tr("[LS] : déplacer · LT / RT : zoom","[LS]: pan · LT / RT: zoom"),(SDL_FRect){x+365,y+2,width-373,36},true,MUTED);
     if(!modal)pad_hint(0,(!combat && !tactical_active() && party_count>0)
         ? tr("LB : raccourcis · RB : menus · LT / RT : zoom · L3 : perso · Start : pause","LB: quick slots · RB: menus · LT / RT: zoom · L3: switch member · Start: pause")

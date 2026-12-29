@@ -159,6 +159,17 @@ void modern_inventory_give(int64_t item, int64_t to)
     inventory_give_now(item, to, 1);
 }
 
+/* The item in hand goes back to its place first, so a refusal leaves it there. */
+void modern_inventory_give_held(int64_t to)
+{
+    int64_t item = inven_ui_drag_item_obj;
+    if (!inventory_item_owned(item) || intgame_mode_get() != INTGAME_MODE_INVEN) return;
+    dword_68346C = false;
+    sub_575770();
+    inventory_item_refresh();
+    if (to != inven_ui_pc_obj) modern_inventory_give(item, to);
+}
+
 /* True when the amount window counted a gift. */
 static bool inventory_give_amount(int quantity)
 {

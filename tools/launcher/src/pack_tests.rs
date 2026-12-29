@@ -698,6 +698,7 @@ fn utf8_packs_name_the_encoding_of_older_saves() -> Result<()> {
     s.catalogue.packs.clear(); // Synthetic packs do not match published ones.
     let files = [("global/mes/demo.mes", "{1}{Demo}")];
     for (locale, encoding, expected) in [
+        ("de", "utf-8", Some("windows-1252")),
         ("es", "utf-8", Some("windows-1252")),
         ("fr", "utf-8", Some("windows-1252")),
         ("it", "utf-8", Some("windows-1252")),
@@ -909,6 +910,51 @@ fn published_french_pack() -> Result<()> {
     assert_eq!(environment(root.path())[LANGUAGE], "off");
     assert!(root.path().join("modern-ui/uap-en/active/ready").is_file());
     println!("verified French {} ({} files)", pack.meta.version, pack.files.len());
+    Ok(())
+}
+
+#[test]
+fn published_german_pack() -> Result<()> {
+    let Some(src) = std::env::var_os("RENAISSANCE_GERMAN_PACK_TEST") else {
+        return Ok(());
+    };
+    let _labels = TEST_LABELS.lock().unwrap();
+    let (root, mut s) = fixture("en", false);
+    s.engine = "2.7.3".into();
+    assert!(s.compatible(&s.release("de").unwrap().meta).is_err());
+    assert!(s.options().iter().any(|o| o.id == "de" && o.command.is_empty()));
+
+    // Exercise the first SRT-capable engine even before the next release.
+    s.engine = "2.7.4".into();
+    if src == "github" {
+        s.download("de", &|| false)?;
+    } else {
+        s.install(&regular(Path::new(&src), PACK_LIMIT)?, s.release("de"))?;
+    }
+    assert_eq!(s.language(), "en");
+    s.select("de")?;
+    let pack = s.local("de")?;
+    assert_eq!(pack.meta.encoding, "utf-8");
+    for path in [
+        "global/mes/stat.mes",
+        "global/tutorial/pack/journal.mes",
+        "module/dlg/01324virgil.dlg",
+        "module/dlg/48301_estate_agent.dlg",
+        "module/sound/speech/01324/v1_m.mp3",
+        "module/sound/speech/slide/v1_m.mp3",
+        "module/sound/speech/slide/v1_m.srt",
+        "module/movies/02112.1.srt",
+    ] {
+        assert!(pack.files.contains_key(path), "{path}");
+    }
+    let old = Store::open(root.path(), "2.7.3")?;
+    assert_eq!(old.choice(), "de");
+    assert_eq!(old.language(), "en");
+    let current = Store::open(root.path(), "2.7.4")?;
+    assert_eq!(current.load_labels(), "de");
+    assert_eq!(localized("de", "Jouer", "Play"), "Spielen");
+    current.remove("de")?;
+    assert_eq!(current.load_labels(), "en");
     Ok(())
 }
 
@@ -1547,16 +1593,21 @@ fn incompatible_hotfix_reports_verified_marker_without_admitting_the_pack() -> R
         ("1.1.0-fr-1\n", "unknown"),
     ] {
         fs::write(&ready, marker)?;
-        let store = Store::open(root.path(), BUILD_VERSION)?;
+        let mut store = Store::open(root.path(), BUILD_VERSION)?;
         assert!(store.hotfix.is_empty());
         for pack in &store.catalogue.packs {
+            // A newer pack can require a newer engine. Isolate the hotfix check.
+            store.engine.clone_from(&pack.meta.minimum);
             let error = store.compatible(&pack.meta).unwrap_err().to_string();
             assert!(error.contains(&format!("Hotfixes 1.2.0 (installed: {reported})")), "{error}");
         }
     }
     fs::write(&ready, "1.2.0-en-1\n")?;
-    let store = Store::open(root.path(), BUILD_VERSION)?;
-    assert!(store.catalogue.packs.iter().all(|pack| store.compatible(&pack.meta).is_ok()));
+    let mut store = Store::open(root.path(), BUILD_VERSION)?;
+    for pack in &store.catalogue.packs {
+        store.engine.clone_from(&pack.meta.minimum);
+        store.compatible(&pack.meta)?;
+    }
     Ok(())
 }
 

@@ -2607,9 +2607,9 @@ static void draw_menu(void)
         option_choice(ox,y+234,ow,tr("Résolution","Resolution"),resolution,412,413,resize,resize,resize);
         if(g->selected.mode==1)text_draw(0,tr("Le plein écran sans bordure utilise la résolution du bureau.","Borderless fullscreen uses the desktop resolution."),ox,y+281,MUTED);
 
-        option_row(ox,y+310,ow,tr("Cartes HD","HD maps"),true);
+        option_row(ox,y+310,ow,tr("Cartes locales plus nettes","Clearer local maps"),true);
         option_button((SDL_FRect){ox+option_label_width(ow),y+313,ow-option_label_width(ow),36},446,
-            tr("Générer (environ 8 Go)","Generate (about 8 GB)"),false,!pending);
+            tr("Préparer (environ 8 Go)","Prepare (about 8 GB)"),false,!pending);
         option_row(ox, y + 357, ow, tr("Médias de remplacement", "Replacement media"), true);
         option_button((SDL_FRect) { ox + option_label_width(ow), y + 360, ow - option_label_width(ow), 36 }, 425,
             modern_media_enabled() ? tr("Si disponibles", "When available") : tr("Originaux uniquement", "Originals only"),
@@ -2632,7 +2632,7 @@ static void draw_menu(void)
         char scale[32];snprintf(scale,sizeof(scale),"%d %%",text_scale);
         option_choice(ox,y+572,ow,tr("Taille du texte","Text size"),scale,426,427,!pending && text_scale>75,!pending && text_scale<150,true);
         snprintf(scale,sizeof(scale),"%d %%",button_scale);
-        option_choice(ox,y+620,ow,tr("Texte des boutons","Button text"),scale,474,475,!pending && button_scale>75,!pending && button_scale<150,true);
+        option_choice(ox,y+620,ow,tr("Taille du texte des boutons","Button label size"),scale,474,475,!pending && button_scale>75,!pending && button_scale<150,true);
         button_label(1,tr("Aperçu du texte","Text preview"),(SDL_FRect){ox,y+670,option_label_width(ow)-12,42},false,GOLD);
         option_button((SDL_FRect){ox+option_label_width(ow),y+673,206,36},428,tr("Par défaut","Defaults"),false,!pending && (text_scale!=100 || button_scale!=100));
         y -= 44;

@@ -374,8 +374,11 @@ portraits, inventory icons and cinematics. **When available** uses installed
 replacements by default.
 
 Replacement cinematics keep their original `.bik` filename in
-`modern-ui/hd-movies/`. If one cannot start within two seconds, the original
-plays instead. This limit covers the replacement file lookup, open, header and
+`modern-ui/hd-movies/`. The optional subfolders `800`, `1080` and `1440` hold the
+same names in different sizes. Before each movie the game takes the smallest size
+that fills the screen without enlargement, otherwise the largest one, then the
+loose file. Unusable files are skipped. If none can start within two seconds, the
+original plays instead. This limit covers the replacement file lookup, open, header and
 first decoded picture. Playback uses that same open file and the buffered
 first-picture packets. Closing a previous prepared movie is outside this
 startup limit, as are subsequent playback reads and final close. A blocked

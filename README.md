@@ -1,6 +1,6 @@
 # Arcanum Renaissance
 
-**English** · [Français](docs/README.fr.md) · [Deutsch](docs/README.de.md) · [Español](docs/README.es.md) · [Italiano](docs/README.it.md) · [Русский](docs/README.ru.md) · [Українська](docs/README.uk.md)
+**English** · [Français](docs/README.fr.md) · [Deutsch](docs/README.de.md) · [Español](docs/README.es.md) · [Italiano](docs/README.it.md) · [Polski](docs/README.pl.md) · [Русский](docs/README.ru.md) · [Українська](docs/README.uk.md)
 
 This English README is the full reference. The other guides cover installation,
 controls and settings specific to each language.
@@ -110,8 +110,8 @@ Back up your saves before changing engines or installing game patches.
 
 With the English edition, install **UAP 2.0.2** and **Hotfixes 1.2.0** from the launcher.
 In **Game language**, choose [Français](docs/README.fr.md), [Deutsch](docs/README.de.md),
-[Español](docs/README.es.md), [Italiano](docs/README.it.md), [Русский](docs/README.ru.md)
-or [Українська](docs/README.uk.md).
+[Español](docs/README.es.md), [Italiano](docs/README.it.md), [Polski](docs/README.pl.md),
+[Русский](docs/README.ru.md) or [Українська](docs/README.uk.md).
 An **Installed** entry switches immediately; **Download** installs and selects
 the pack. If a language is missing, choose **Manage languages… → Refresh**.
 The launcher sets the encoding automatically. The French and

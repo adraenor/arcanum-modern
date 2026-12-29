@@ -1,6 +1,6 @@
 # Arcanum Renaissance — Guide français
 
-[English · Guide complet](../README.md) · **Français** · [Deutsch](README.de.md) · [Español](README.es.md) · [Italiano](README.it.md) · [Русский](README.ru.md) · [Українська](README.uk.md)
+[English · Guide complet](../README.md) · **Français** · [Deutsch](README.de.md) · [Español](README.es.md) · [Italiano](README.it.md) · [Polski](README.pl.md) · [Русский](README.ru.md) · [Українська](README.uk.md)
 
 Arcanum Renaissance modernise l’interface et les combats d’**Arcanum**. Vous pouvez diriger vos compagnons au tour par tour, comparer votre équipement, suivre une quête à l’écran et tracer un itinéraire sur la carte. Le didacticiel de l’île permet de découvrir ces commandes avant de commencer la campagne.
 
@@ -18,7 +18,7 @@ Utilisez votre exemplaire français ou anglais d’**Arcanum 1.0.7.4**. Fermez l
 
 **Édition anglaise** — Installez l’UAP 2.0.2 et les correctifs 1.2.0 depuis le lanceur. Si votre système est en français, le lanceur vous propose le [pack français](https://github.com/adraenor/arcanum-renaissance-french-pack) avec les textes et les voix de la campagne. Vous pouvez aussi le choisir dans **Langue du jeu** : choisissez **Français** avec l’indication **Télécharger** pour l’installer et l’activer.
 
-L’édition anglaise accepte aussi les packs [allemand](README.de.md), [espagnol](README.es.md), [italien](README.it.md), [russe](README.ru.md) et [ukrainien](README.uk.md). Si une langue manque, ouvrez **Langue du jeu → Gérer les langues… → Actualiser**. Choisissez la langue marquée **Version d’origine** pour revenir à la langue du jeu installé.
+L’édition anglaise accepte aussi les packs [allemand](README.de.md), [espagnol](README.es.md), [italien](README.it.md), [polonais](README.pl.md), [russe](README.ru.md) et [ukrainien](README.uk.md). Si une langue manque, ouvrez **Langue du jeu → Gérer les langues… → Actualiser**. Choisissez la langue marquée **Version d’origine** pour revenir à la langue du jeu installé.
 
 ## Choisir les correctifs
 

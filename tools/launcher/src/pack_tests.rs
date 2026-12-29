@@ -1020,6 +1020,38 @@ fn published_italian_pack() -> Result<()> {
 }
 
 #[test]
+fn published_polish_pack() -> Result<()> {
+    let Some(src) = std::env::var_os("RENAISSANCE_POLISH_PACK_TEST") else {
+        return Ok(());
+    };
+    let _labels = TEST_LABELS.lock().unwrap();
+    let (root, mut store) = fixture("en", false);
+    store.engine = "2.7.2".into();
+    assert!(store.compatible(&store.release("pl").unwrap().meta).is_err());
+    store.engine = BUILD_VERSION.into();
+    if src == "github" {
+        store.choose_game_language("pl", true, &|| false, || true)?;
+    } else {
+        store.install(&regular(Path::new(&src), PACK_LIMIT)?, store.release("pl"))?;
+        store.select("pl")?;
+    }
+    let fresh = Store::open(root.path(), BUILD_VERSION)?;
+    assert_eq!(fresh.load_labels(), "pl");
+    assert_eq!(localized("pl", "Jouer", "Play"), "Graj");
+    let env = environment(root.path());
+    assert_eq!(env[LANGUAGE], "pl");
+    assert_eq!(env[ENCODING], "utf-8");
+    assert_eq!(env[LEGACY_ENCODING], "windows-1250");
+    let pack = fresh.local("pl")?;
+    for path in ["global/mes/stat.mes", "module/dlg/01324virgil.dlg", "notices/credits.txt"] {
+        assert!(pack.files.contains_key(path), "{path}");
+    }
+    fresh.remove("pl")?;
+    assert_eq!(fresh.load_labels(), "en");
+    Ok(())
+}
+
+#[test]
 fn published_cyrillic_packs() -> Result<()> {
     if std::env::var("RENAISSANCE_CYRILLIC_PACK_TEST").as_deref() != Ok("github") {
         return Ok(());

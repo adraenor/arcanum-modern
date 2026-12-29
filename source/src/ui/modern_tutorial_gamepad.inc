@@ -49,8 +49,8 @@ static const char* tutorial_pad_line(enum TutorialStep step,const char** voice)
                   "Close your pack [B]. Point at the guard’s portrait and open his orders [Y]. Choose trade [A] and give him some gold.");
     case TUTORIAL_HOTBAR:
         *voice="TUTORIAL_PAD_HOTBAR";
-        return tr("Revenez à votre inventaire. Sélectionnez la potion, ouvrez les raccourcis [X] et validez la première case [A].",
-                  "Return to your inventory. Highlight the potion, open the quick slots [X] and confirm the first slot [A].");
+        return tr("Revenez à votre inventaire. Sélectionnez la potion et ouvrez son menu [X]. Choisissez Affecter un raccourci [A], puis validez la première case [A].",
+                  "Return to your inventory. Highlight the potion and open its menu [X]. Choose Assign quick slot [A], then confirm the first slot [A].");
     case TUTORIAL_BANK:
         *voice="TUTORIAL_PAD_BANK";
         return tr("Fermez le sac [B]. Maintenez [LB] puis appuyez sur [LT] pour voir la deuxième série de raccourcis.",

@@ -116,7 +116,7 @@ An **Installed** entry switches immediately; **Download** installs and selects
 the pack. If a language is missing, choose **Manage languages… → Refresh**.
 The launcher sets the encoding automatically. The French and
 [German](https://github.com/adraenor/arcanum-renaissance-german-pack) packs include campaign voices.
-German requires Renaissance 2.7.4 or later and includes subtitles for films and ending slides.
+German is available from Renaissance 2.8.0 and includes subtitles for films and ending slides.
 
 To import a ZIP offline, place it in `modern-ui/language-packs/`, open
 **Manage languages…**, find the ZIP with the arrows and choose **Import**, then

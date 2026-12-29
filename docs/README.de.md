@@ -6,7 +6,7 @@ Mit **Arcanum Renaissance** kannst du deine Gefährten im rundenbasierten Kampf 
 
 ## Spiel vorbereiten
 
-Das [deutsche Sprachpaket](https://github.com/adraenor/arcanum-renaissance-german-pack) setzt die **englische Ausgabe von Arcanum 1.0.7.4** und **Renaissance ab Version 2.7.4** voraus. Version 2.7.3 kann das Spiel aktualisieren, unterstützt aber noch keine Sprachpakete mit Untertiteln.
+Das [deutsche Sprachpaket](https://github.com/adraenor/arcanum-renaissance-german-pack) setzt die **englische Ausgabe von Arcanum 1.0.7.4** und **Renaissance ab Version 2.8.0** voraus. Version 2.7.3 kann das Spiel aktualisieren, unterstützt aber noch keine Sprachpakete mit Untertiteln.
 
 Wenn du bereits eine deutsche Übersetzung installiert hast, verwende eine unveränderte englische Kopie in einem eigenen Ordner. Beende das Spiel, sichere deine Spielstände und prüfe, ob du Schreibrechte im Spielordner hast.
 

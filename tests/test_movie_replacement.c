@@ -51,6 +51,13 @@ static void test_poll(void);
 #include "../source/src/game/gmovie.c"
 #undef tig_file_extract
 
+/* Subtitles read the game's files and settings, and have tests of their own. */
+ModernSubtitles* modern_subtitles_take_movie(void) { return NULL; }
+void modern_subtitles_prepare_movie(const char* path, int track) { (void)path, (void)track; }
+bool modern_subtitles_update(ModernSubtitles* subtitles, Uint64 ms) { return (void)subtitles, (void)ms, false; }
+void modern_subtitles_draw(ModernSubtitles* subtitles, SDL_Renderer* renderer) { (void)subtitles, (void)renderer; }
+void modern_subtitles_close(ModernSubtitles* subtitles) { (void)subtitles; }
+
 enum { ORIGINAL_WIDTH = 320,
     ORIGINAL_HEIGHT = 240,
     WIDTH = 1600,

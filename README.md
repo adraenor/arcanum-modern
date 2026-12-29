@@ -165,9 +165,11 @@ its own UTF-8 language packs.
 
 ### Updates
 
-If a launcher from version 2.3.2 or earlier stays offline, close the game and
-follow the [one-time launcher repair instructions](https://github.com/adraenor/arcanum-modern/releases/tag/v2.3.3).
-You can keep your existing game installation, saves and settings.
+**Updating from 2.5.1 or earlier** requires one manual installation. Close the game
+and launcher, then run the latest Windows installer or extract the [ZIP for your
+platform](https://github.com/adraenor/arcanum-modern/releases/latest) into your
+existing Arcanum folder. Keep your saves and settings. From 2.5.2 onward, use
+the launcher to update.
 
 The Windows setup and all platform ZIPs include the Renaissance launcher.
 Desktop shortcuts, the macOS application and the Play scripts open it. It downloads

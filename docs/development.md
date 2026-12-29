@@ -497,9 +497,10 @@ packaging only and is never uploaded by this workflow.
 To rename a public runtime ZIP, edit [release-packages.json](../tools/launcher/release-packages.json).
 The workflow verifies each built ZIP, stages its public name and writes
 `renaissance-update.json` using the manifest target. Keep the target identifiers
-stable. The website resolves links from the published index. Pre-index Windows,
-Linux and Apple Silicon launchers also receive copies under their original names.
-Intel 2.5.1 needs a manual update. See [moving the update service](launcher.md#moving-the-update-service)
+stable. The website resolves links from the published index. Direct updates to
+2.8.0 require launcher 2.5.2 or later. Earlier launchers reject new subtitle
+paths and need a one-time manual installation. The release workflow tests the
+2.5.2, 2.6.0 and 2.7.3 installers against the Linux ZIP in temporary game folders. See [moving the update service](launcher.md#moving-the-update-service)
 for repository or hosting changes.
 
 When a release has been published, Windows users can choose the setup to select

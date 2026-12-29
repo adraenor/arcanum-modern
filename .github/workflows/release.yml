@@ -517,7 +517,7 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$tag" = "$GITHUB_REF_NAME"; fi
           (cd packages && sha256sum *.zip renaissance-update.json > SHA256SUMS.txt)
           RENAISSANCE_UPDATE_DIR="$PWD/packages" cargo test --release --locked -p renaissance-launcher update::tests::release_index
-      - name: Test direct updates from 2.3.3, 2.4.0, 2.5.0 and 2.5.1
+      - name: Test direct updates from 2.5.2, 2.6.0 and 2.7.3
         run: |
           git fetch --no-tags --depth=1 origin $(python3 tests/test_legacy_updates.py --revisions)
           python3 tests/test_legacy_updates.py packages "$(jq -r .tag packages/renaissance-update.json)"

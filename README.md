@@ -375,8 +375,13 @@ your character centered or **Free** to pan manually. In turn-based combat,
 the camera follows the active character.
 
 Set **Replacement media** to **Originals only** to use the game's original
-portraits, inventory icons and cinematics. **When available** uses installed
-replacements by default.
+portraits, inventory icons, story slides and cinematics. **When available** uses
+installed replacements by default.
+
+Replacement story slides are PNG files in `modern-ui/hd-slides/`, named
+`<module>-<slide>.png` in lower case, for example `arcanum-tale.png` for `slide\Tale.bmp`
+of the main campaign. They need the proportions of the original, at most 4,096 pixels
+on a side. A file that cannot be used leaves the original slide.
 
 Replacement cinematics keep their original `.bik` filename in
 `modern-ui/hd-movies/`. The optional subfolders `800`, `1080` and `1440` hold the

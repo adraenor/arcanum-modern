@@ -324,6 +324,7 @@ static void pad_move_focus(int dx,int dy)
     int pair=pad_sheet()?-1:pad_value_pair(action);
     bool toggle=pad_options() && ((pad_graphics() && (action==425 || action==429))
         || (options_tab==0 && (action==447 || action==417 || action==419))
+        || (options_tab==1 && action==449)
         || (options_tab==3 && key_gamepad && (action==463 || action==464 || action==472)));
     if(dx && (pair>=0 || toggle)) {
         int adjust=pair>=0?pair+(dx>0):action;

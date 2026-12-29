@@ -8,6 +8,7 @@
  * Original artwork is read from the user's DAT files; gameplay remains upstream.
  */
 #include "ui/modern_ui.h"
+#include "ui/modern_subtitles.h"
 #include "ui/modern_graphics.h"
 #include "ui/modern_media.h"
 #include "ui/modern_gamepad.h"
@@ -2679,6 +2680,17 @@ static void draw_menu(void)
                 row+=33;
             }
         }
+        if(options_tab==1){
+            bool on=settings_get_value(&settings,MODERN_SUBTITLES_KEY)!=0;
+            MesFileEntry entry={.num=on?1:0};
+            const char* value=on?tr("Oui","Yes"):tr("Non","No");
+            if(option_boolean_file!=MES_FILE_HANDLE_INVALID && mes_search(option_boolean_file,&entry))value=game_text(entry.str);
+            option_row(ox,row,ow,tr("Sous-titres","Subtitles"),true);
+            option_button((SDL_FRect){ox+option_label_width(ow),row+1,155,30},449,value,false,true);
+            float hx=ox+option_label_width(ow)+172;
+            button_label(0,tr("Cinématiques et diapositives de fin.","Movies and ending slides."),
+                (SDL_FRect){hx,row,ox+ow-hx,32},false,MUTED);
+        }
         if(options_tab==0){
             bool autosave=settings_get_value(&settings,MODERN_AUTOSAVE_KEY)!=0;
             MesFileEntry entry={.num=autosave?1:0};
@@ -3382,6 +3394,12 @@ void modern_ui_menu_tick(void)
             else if(action>=474)button_scale=SDL_clamp(button_scale+(action==474?-25:25),75,150);
             else text_scale=SDL_clamp(text_scale+(action==426?-25:25),75,150);
             save_settings();
+        }
+        break;
+    case 449:
+        if(type==MM_WINDOW_OPTIONS && options_tab==1) {
+            settings_set_value(&settings,MODERN_SUBTITLES_KEY,!settings_get_value(&settings,MODERN_SUBTITLES_KEY));
+            settings_save(&settings);
         }
         break;
     case 447:

@@ -6,6 +6,7 @@
 #include "game/modern_progression.h"
 #include "game/modern_uap.h"
 #include "game/modern_autosave.h"
+#include "ui/modern_subtitles.h"
 #include "game/modern_save_directory.h"
 #include "game/gamelib.h"
 #include "ui/modern_ui.h"
@@ -344,6 +345,7 @@ bool gamelib_init(GameInitInfo* init_info)
     settings_register(&settings, MODERN_FOLLOWER_AUTO_PICKUP_KEY, "1", NULL);
     settings_register(&settings, MODERN_UNLIMITED_FOLLOWERS_KEY, "0", NULL);
     settings_register(&settings, MODERN_AUTOSAVE_KEY, "1", modern_autosave_reset);
+    settings_register(&settings, MODERN_SUBTITLES_KEY, "1", NULL);
     difficulty_changed();
 
     gamelib_mod_loaded = false;

@@ -384,6 +384,11 @@ first-picture packets. Closing a previous prepared movie is outside this
 startup limit, as are subsequent playback reads and final close. A blocked
 replacement is abandoned without waiting for it at game shutdown.
 
+**Subtitles** in **Options → Visual effects and messages** captions the
+cinematics and ending slides in the interface font. Renaissance ships
+English subtitles; the selected language pack supplies translated ones, and
+English is shown where a pack has none. See [language packs](docs/language-packs.md#3-translate-the-text).
+
 **Text size** adjusts the HUD, dialogues, descriptions and journal.
 **Button label size** scales labels separately. Both range from 75% to 150%
 (default 100%). The journal’s **A− / A+** controls adjust reading size only.

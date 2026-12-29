@@ -6,6 +6,7 @@
 #include "game/mes.h"
 #include "ui/modern_media.h"
 #include "ui/modern_movie.h"
+#include "ui/modern_subtitles.h"
 
 /**
  * "movies.mes"
@@ -125,12 +126,16 @@ void gmovie_play_path(const char* path, GameMovieFlags flags, int sound_track)
 
     // Play the movie. This is a blocking call, which will return when movie
     // playback ends.
+    // Subtitles follow the game path, whichever file is played.
+    modern_subtitles_prepare_movie(path, sound_track);
     if (!*replacement) {
         tig_movie_play(temp_path, movie_flags, sound_track);
     } else if (tig_movie_play(replacement, movie_flags, sound_track) != TIG_OK
         && tig_file_extract(path, temp_path)) {
+        modern_subtitles_prepare_movie(path, sound_track);
         tig_movie_play(temp_path, movie_flags, sound_track);
     }
+    modern_subtitles_close(modern_subtitles_take_movie());
 
     // Resume sound system.
     gsound_unlock();

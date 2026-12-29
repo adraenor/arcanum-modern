@@ -190,6 +190,7 @@ static int button_scale = 100;
 static float text_size(void) { return 20*text_scale/100.0f; }
 static float text_line_height(void) { return 27*text_scale/100.0f; }
 static bool follow_camera;
+static bool view_sliding; /* The middle button is pulling the world view. */
 static ModernPadState gamepad;
 static bool pad_pause_request;
 static bool save_directory_open;
@@ -495,23 +496,25 @@ SDL_Texture* modern_ui_loading_label(SDL_Renderer* target,const char* source,flo
     return texture;
 }
 
+#include "modern_pad_icons.inc"
+
 static bool make_font(NativeFont* font, unsigned char* data, float size)
 {
     const int side = 2048;
     unsigned char* bitmap = calloc(side * side, 1);
     Uint32* pixels = malloc(side * side * sizeof(*pixels));
     if (!bitmap || !pixels) { free(bitmap); free(pixels); return false; }
-    int points[GLYPH_COUNT];
+    int points[TEXT_GLYPHS];
     for (int i = 0; i < LATIN_COUNT; i++) points[i] = GLYPH_FIRST + i;
     for (int i = 0; i < CYRILLIC_COUNT; i++) points[LATIN_COUNT + i] = CYRILLIC_FIRST + i;
-    points[GLYPH_COUNT - 1] = 0x2116;
+    points[TEXT_GLYPHS - 1] = 0x2116;
 
     NativeFont next = {0};
     next.size = size;
     next.density = density;
     stbtt_pack_range range = {0};
     range.array_of_unicode_codepoints = points;
-    range.num_chars = GLYPH_COUNT;
+    range.num_chars = TEXT_GLYPHS;
     range.chardata_for_range = next.glyphs;
 
     /* Keep the same logical text size when a high-DPI atlas is full. */
@@ -531,6 +534,13 @@ static bool make_font(NativeFont* font, unsigned char* data, float size)
         ok = next.texture != NULL;
         if (ok) {
             SDL_DestroyTexture(font->texture);
+            for (int i = 0; i < PAD_MARK_COUNT; i++) {
+                float h = fmaxf(size * 1.12f, 27.0f) * next.density;
+                float w = h * pad_mark_aspect(i);
+                next.glyphs[TEXT_GLYPHS + i] = (stbtt_packedchar){
+                    .x1 = 1, .y1 = 1, .xoff = .05f*h, .yoff = -.79f*h,
+                    .xoff2 = .05f*h + w, .yoff2 = .21f*h, .xadvance = w + .1f*h };
+            }
             *font = next;
         }
     }
@@ -564,7 +574,9 @@ static void text_draw_scaled(int font_id, const char* text, float x, float y, SD
             y + scale * (font->size + g->yoff / font->density),
             scale * (g->xoff2 - g->xoff) / font->density,
             scale * (g->yoff2 - g->yoff) / font->density};
-        SDL_RenderTexture(renderer, font->texture, &src, &dst);
+        if (c >= PAD_MARK_FIRST && c < PAD_MARK_FIRST + PAD_MARK_COUNT)
+            pad_mark_draw(c - PAD_MARK_FIRST, dst, color);
+        else SDL_RenderTexture(renderer, font->texture, &src, &dst);
         pen += scale * g->xadvance / font->density;
     }
 }
@@ -3173,6 +3185,8 @@ void modern_ui_menu_tick(void)
 #include "modern_combat.inc"
 #include "modern_portrait_target.inc"
 #include "modern_party.inc"
+#include "modern_inventory_members.inc"
+#include "modern_sheet_members.inc"
 #include "modern_gamepad_ui.inc"
 #include "modern_confirmation.inc"
 #include "modern_save_directory_ui.inc"
@@ -3606,6 +3620,8 @@ static void toggle_hud(void)
     tig_window_invalidate_rect(NULL);
 }
 
+#include "modern_view_slide.inc"
+
 static bool handle_event(SDL_Event* event)
 {
     if(modern_pad_event(&gamepad,event))return true;
@@ -3629,7 +3645,7 @@ static bool handle_event(SDL_Event* event)
         if (event->type == SDL_EVENT_KEY_UP) captured_keys[key] = false;
         return true;
     }
-    bool consumed = camera_consumed || handle_ui_event(event);
+    bool consumed = camera_consumed || view_slide_event(event) || handle_ui_event(event);
     if (consumed && event->type == SDL_EVENT_KEY_DOWN && valid_key) captured_keys[key] = true;
     if (!consumed && event->type == SDL_EVENT_MOUSE_MOTION) pad_owns_pointer = false;
     return consumed;
@@ -3969,6 +3985,8 @@ static bool modern_ui_start(void)
     sheet_art_load();
     inventory_rack=panel_texture_load("modern-ui/inventory-rack.png",1254,1254,
         modern_inventory_rack_png,modern_inventory_rack_png_size);
+    pad_marks=panel_texture_load("modern-ui/gamepad-buttons.png",2016,384,
+        modern_gamepad_buttons_png,modern_gamepad_buttons_png_size);
     pad_wheel_load();
     confirmation_load();
     SDL_Surface* play_panel=SDL_LoadPNG("modern-ui/play-panel.png");
@@ -4480,6 +4498,7 @@ void modern_ui_exit(void)
     SDL_DestroyTexture(bottom_bar_texture);bottom_bar_texture=NULL;
     for(int i=0;i<2;i++){SDL_DestroyTexture(bottom_bar_liquid[i]);bottom_bar_liquid[i]=NULL;}
     SDL_DestroyTexture(confirmation_texture);confirmation_texture=NULL;
+    SDL_DestroyTexture(pad_marks);pad_marks=NULL;
     SDL_DestroyTexture(pad_wheel_texture);pad_wheel_texture=NULL;
     pad_silhouette_reset();
     follow_render_clear();

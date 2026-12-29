@@ -29,6 +29,12 @@ static bool inventory_quick_release;
 static int inventory_quick_x,inventory_quick_y;
 static SDL_FRect inventory_quick_region;
 static int64_t inventory_quick_item;
+static SDL_FRect inventory_face;
+static bool inventory_can_switch_member(const ModernInventory* inv);
+static bool inventory_switch_member(bool next,bool temporary);
+static void inventory_member_tick(int panel);
+static void sheet_switch_member(bool next);
+static void sheet_member_tick(int panel);
 static void inventory_search_focus(bool on)
 {
     inventory_searching=on;if(on)SDL_StartTextInput(window);else SDL_StopTextInput(window);
@@ -54,6 +60,7 @@ static void inventory_query_edit(const char* text,bool backspace)
     else if(strlen(inventory_query)+strlen(text)<sizeof(inventory_query))SDL_strlcat(inventory_query,text,sizeof(inventory_query));
 }
 static bool map_pressed,map_dragged;
+static int map_button;
 static PanelRegion map_drag_region;
 static float map_start_x,map_start_y,map_last_x,map_last_y,map_pan_x,map_pan_y;
 static int map_press_x,map_press_y;
@@ -249,6 +256,9 @@ static bool inventory_search_event(SDL_Event* event)
         inventory_search_focus(false);
         return binding_event(event);
     }
+    /* Tab leaves the field and still changes character. */
+    if(inventory_searching && event->type==SDL_EVENT_KEY_DOWN && event->key.scancode==SDL_SCANCODE_TAB)
+        inventory_search_focus(false);
     if(inventory_searching && event->type==SDL_EVENT_MOUSE_BUTTON_DOWN
         && hit(mouse_x,mouse_y)!=2400)inventory_search_focus(false);
     if(inventory_searching){
@@ -638,6 +648,12 @@ static SDL_FRect inventory_identity(const ModernInventory* inv,SDL_FRect r,bool 
         if(!intgame_examine_portrait(inv->pc,obj,&number))draw_art(number,face,true);
         else if(single)draw_portrait(number,face);
     }
+    inventory_face=(SDL_FRect){0};
+    if(single && inventory_can_switch_member(inv)) {
+        inventory_face=face;
+        if(inside(face,mouse_x,mouse_y))outline(face,GOLD);
+        if(button_count<MAX_BUTTONS)buttons[button_count++]=(Button){face,2420,true};
+    }
     /* Leave the brass scrollwork clear of the speed and gold counters. */
     float tx=face.x+pw+9,tw=r.x+r.w-fmaxf(30,r.w*.08f)-tx;
     if(inv->merchant)inventory_counter(obj,0,(SDL_FRect){tx+tw-112,r.y+8,112,37});
@@ -880,7 +896,7 @@ static void draw_inventory(void)
         const char* take=tr("Tout transférer >","Transfer all >");
         char prompt[256];
         if(ready && inv.mode==INVEN_UI_MODE_LOOT && gamepad.active && gamepad.enabled && gamepad.device) {
-            snprintf(prompt,sizeof(prompt),"[%s] %s",modern_pad_button_name(&gamepad,SDL_GAMEPAD_BUTTON_LEFT_STICK),take);
+            snprintf(prompt,sizeof(prompt),"%s %s",pad_mark_text(PAD_L3),take);
             take=prompt;
         }
         menu_button((SDL_FRect){left,y+703,cw/2-3,42},2407,take,ready);
@@ -888,6 +904,8 @@ static void draw_inventory(void)
     }
     if(mainmenu_ui_is_active())menu_button((SDL_FRect){left,y+footer,220,48},737,menu_text(7002),true);
     menu_button((SDL_FRect){x+w-275,y+footer,240,48},730,menu_text(260),true);
+    if(inventory_face.w>0 && inside(inventory_face,mouse_x,mouse_y))
+        hud_control_hint(tr("Personnage suivant (Tab)","Next character (Tab)"),inventory_face,inventory_face.x+inventory_face.w/2,360);
     if(inv.merchant && inside(sale_button,mouse_x,mouse_y))
         hud_control_hint(tr("« ! » signifie que le marchand manque d’or.","“!” means the merchant is short on gold."),sale_button,sale_button.x+sale_button.w/2,510);
     /* NPC service quotes share the engine feedback used by barter. */
@@ -1193,7 +1211,8 @@ static void draw_travel_markers(const ModernMap* map,SDL_FRect dest,float scale)
         SDL_FRect rect={x-8,y-8,16,16};
         map_markers[map_marker_count]=markers[i];
         map_marker_rects[map_marker_count++]=rect;
-        draw_art_id(markers[i].art_id,rect,true);
+        /* draw_local_markers shows the marks of a town; labels only avoid them. */
+        if(!map_camera_local)draw_art_id(markers[i].art_id,rect,true);
     }
 }
 /* Town notes and crosses keep their native size at every zoom, like the
@@ -1212,15 +1231,44 @@ static void draw_local_markers(const ModernMap* map,SDL_FRect dest,float scale)
     }
 }
 static int map_label_x[200],map_label_y[200];
-static void map_label_target(int* x,int* y)
+static bool map_label_shortened[200];
+static int map_marker_near(float* reach)
 {
-    if(!map_camera_travel)return;
     int nearest=-1;float distance=12*12;
     for(int i=0;i<map_marker_count;i++)if(map_markers[i].selectable) {
         SDL_FRect rect=map_marker_rects[i];
         float dx=mouse_x-(rect.x+rect.w/2),dy=mouse_y-(rect.y+rect.h/2);
         float d=dx*dx+dy*dy;
         if(d<=distance){distance=d;nearest=i;}
+    }
+    *reach=distance;
+    return nearest;
+}
+/* A place's own position under the pointer, to show its full name. */
+static bool map_place_hover(int* x,int* y)
+{
+    float distance;int nearest=map_marker_near(&distance);
+    if(nearest>=0){*x=map_markers[nearest].x;*y=map_markers[nearest].y;return true;}
+    for(int i=0;i<map_label_count;i++)if(map_label_shortened[i] && inside(map_label_rects[i],mouse_x,mouse_y)) {
+        *x=map_label_x[i];*y=map_label_y[i];return true;
+    }
+    return false;
+}
+static void map_label_target(int* x,int* y)
+{
+    if(!map_camera_travel && !map_camera_local)return;
+    float distance;int nearest=map_marker_near(&distance);
+    /* World waypoints are markers. Local ones are read from the route. */
+    if(map_camera_local) {
+        int waypoint=-1,point_x,point_y;
+        distance=fminf(distance,10*10);
+        for(int i=1;modern_map_local_point(i,&point_x,&point_y);i++) {
+            float dx=mouse_x-map_destination.x-(point_x-(int)map_camera.x)*map_camera.scale;
+            float dy=mouse_y-map_destination.y-(point_y-(int)map_camera.y)*map_camera.scale;
+            float d=dx*dx+dy*dy;
+            if(d<=distance){distance=d;waypoint=i;}
+        }
+        if(waypoint>=0){modern_map_local_point(waypoint,x,y);return;}
     }
     if(nearest>=0){*x=map_markers[nearest].x;*y=map_markers[nearest].y;return;}
     for(int i=0;i<map_label_count;i++)if(inside(map_label_rects[i],mouse_x,mouse_y)) {
@@ -1260,7 +1308,9 @@ static void draw_travel_labels(const ModernMap* map,SDL_FRect dest,float scale)
         char readable[3*250];
         const char* name=game_text(label->typed
             ?modern_ui_player_text(label->text,PLAYER_NOTE_LIMIT,readable,sizeof(readable)):label->text);
-        float width=fminf(text_measure(0,name)+10,dest.w-8);
+        /* Town names stay beside their icon. The rest appear closer in, or under the pointer. */
+        float full=text_measure(0,name)+10;
+        float width=fminf(full,map_camera_local?440:dest.w-8);
         /* gamearea.mes offsets are label pixels at the original 1:1 map, not
          * map distance: scaling them with the map zoom tore labels away from
          * their markers. A clearly negative x offset means "left of the
@@ -1275,10 +1325,14 @@ static void draw_travel_labels(const ModernMap* map,SDL_FRect dest,float scale)
         float other_x=x<px?px+14:px-width-14;
         other_x=fmaxf(dest.x+4,fminf(other_x,dest.x+dest.w-width-4));
         SDL_FRect rect={x,y,width,height};bool placed=false;
-        for(int attempt=0;attempt<62 && !placed;attempt++) {
+        for(int attempt=0;attempt<(map_camera_local?6:62) && !placed;attempt++) {
             int slot=attempt/2;
             int step=(slot+1)/2*(slot%2?1:-1);
             rect.x=attempt%2?other_x:x;
+            if(map_camera_local) {
+                rect.x=attempt%2?px-width-14:px+14;
+                if(rect.x<dest.x+4 || rect.x+width>dest.x+dest.w-4)continue;
+            }
             rect.y=fmaxf(dest.y+2,fminf(y+step*(height+2),dest.y+dest.h-height-2));
             placed=true;
             /* Keep names clear of fixed-size markers and their click targets. */
@@ -1297,10 +1351,15 @@ static void draw_travel_labels(const ModernMap* map,SDL_FRect dest,float scale)
         if(!placed){hidden++;continue;}
         if(fabsf(rect.y-y)>2)moved++;
         if(rect.x!=x)flipped++;
+        map_label_shortened[map_label_count]=full>width;
         map_label_x[map_label_count]=label->x;map_label_y[map_label_count]=label->y;
         map_label_rects[map_label_count++]=rect;
         if(fabsf(rect.y-y)>2) {
-            SDL_SetRenderDrawColor(renderer,47,34,20,210);
+            /* Dark on the pale world map, light on a town's streets and roofs. */
+            if(map_camera_local) {
+                SDL_SetRenderDrawColor(renderer,235,193,100,255);
+                px+=rect.x>px?8:-8; /* from the icon's edge */
+            } else SDL_SetRenderDrawColor(renderer,47,34,20,210);
             SDL_RenderLine(renderer,px,py,fmaxf(rect.x,fminf(px,rect.x+rect.w)),rect.y+height/2);
         }
         SDL_Color shadow={20,14,8,255},ink={255,244,214,255};
@@ -1308,7 +1367,7 @@ static void draw_travel_labels(const ModernMap* map,SDL_FRect dest,float scale)
             if(dx||dy)text_compact(name,rect.x+dx,rect.y+dy,width,false,shadow);
         text_compact(name,rect.x,rect.y,width,false,ink);
     }
-    travel_labels_log(scale,visible,moved,flipped,hidden);
+    if(!map_camera_local)travel_labels_log(scale,visible,moved,flipped,hidden);
 }
 static void draw_map(void)
 {
@@ -1422,6 +1481,8 @@ static void draw_map(void)
         dest.x+(native.offset_x-native.origin_x-map.offset_x)*scale,
         dest.y+(native.offset_y-native.origin_y-map.offset_y)*scale,
         native.width*scale,native.height*scale};
+    /* Places go under the native overlay, which keeps the party's crosses. */
+    if(local)draw_travel_markers(&map,dest,scale);
     if(map_texture)SDL_RenderTexture(renderer,map_texture,&src,&overlay);
     if(local) {
         float origin_x=map_camera_active?0:map.origin_x,origin_y=map_camera_active?0:map.origin_y;
@@ -1445,7 +1506,8 @@ static void draw_map(void)
         }
     }
     if(local)draw_local_markers(&map,dest,scale);
-    if(travel){draw_travel_markers(&map,dest,scale);draw_travel_labels(&map,dest,scale);}
+    if(travel)draw_travel_markers(&map,dest,scale);
+    if(travel || local)draw_travel_labels(&map,dest,scale);
     draw_map_memos(&map,dest,scale);
     SDL_SetRenderClipRect(renderer,clipped?&saved_clip:NULL);
     outline(dest,GOLD);
@@ -1498,11 +1560,10 @@ static void draw_map(void)
         menu_paragraph(help,content,0,GOLD);
     }
     /* Draw after restoring the map clip, so edge notes keep their full tooltip. */
-    const char* native_note=NULL;
+    int place_x=-1,place_y=-1;
     if(local && memo_hover<0 && memo_edit<0 && !memo_menu_open && !memo_placing && !map_pressed && inside(dest,mouse_x,mouse_y))
-        native_note=modern_map_local_note((int)floorf(map.offset_x+(mouse_x-dest.x)/scale),
-            (int)floorf(map.offset_y+(mouse_y-dest.y)/scale),(int)ceilf(10/scale));
-    else modern_map_local_note(-1,-1,0);
+        map_place_hover(&place_x,&place_y);
+    const char* native_note=modern_map_local_note(place_x,place_y);
     if(native_note)draw_map_note_hint(game_text(native_note),(SDL_FRect){mouse_x,mouse_y,16,16});
     if(!memo_menu_open)draw_map_memo_hint();
     draw_memo_menu(note_button);
@@ -1815,6 +1876,14 @@ static bool panels_action(int action)
         inventory_detail_object=0;memset(&inventory_details,0,sizeof(inventory_details));
         return true;
     }
+    if(p==2 && (action==2420 || action==2421)){
+        inventory_switch_member(action==2420,true);
+        return true;
+    }
+    if(p==1 && (action==2420 || action==2421)){
+        sheet_switch_member(action==2420);
+        return true;
+    }
     if(p==2 && action==2409){
         inventory_search_focus(false);
         modern_inventory_toggle_sales();
@@ -1902,6 +1971,8 @@ static bool panels_action(int action)
 static void panels_tick(void)
 {
     int p=native_panel();
+    inventory_member_tick(p);
+    sheet_member_tick(p);
     if(portrait_editor.active && portrait_editor.in_game && !portrait_editor_target_valid())portrait_editor_close();
     if(p!=panel_previous) {
         panel_lens=(SDL_FRect){0};panel_lens_pressed=false;
@@ -1949,7 +2020,8 @@ static int dialogue_answer_key(int key,int mods)
     return -1;
 }
 
-/* Delay route placement until release; crossing six logical pixels starts a pan. */
+/* Delay route placement until release; crossing six logical pixels starts a pan.
+ * The middle button pans without ever placing a route point. */
 static bool map_drag_event(int type,int button,PanelRegion* region)
 {
     bool motion=type==SDL_EVENT_MOUSE_MOTION;
@@ -1962,8 +2034,8 @@ static bool map_drag_event(int type,int button,PanelRegion* region)
                 map_pan_y+=(map_last_y-mouse_y)*map_drag_region.h/map_drag_region.rect.h;
                 map_last_x=mouse_x;map_last_y=mouse_y;
             }
-        } else if(type==SDL_EVENT_MOUSE_BUTTON_UP && button==SDL_BUTTON_LEFT) {
-            if(!map_dragged && inside(map_drag_region.rect,mouse_x,mouse_y)) {
+        } else if(type==SDL_EVENT_MOUSE_BUTTON_UP && button==map_button) {
+            if(button==SDL_BUTTON_LEFT && !map_dragged && inside(map_drag_region.rect,mouse_x,mouse_y)) {
                 panel_mouse_queue(3,map_press_x,map_press_y,TIG_MESSAGE_MOUSE_MOVE);
                 panel_mouse_queue(3,map_press_x,map_press_y,TIG_MESSAGE_MOUSE_LEFT_BUTTON_DOWN);
                 panel_mouse_queue(3,map_press_x,map_press_y,TIG_MESSAGE_MOUSE_LEFT_BUTTON_UP);
@@ -1972,8 +2044,8 @@ static bool map_drag_event(int type,int button,PanelRegion* region)
         }
         return true;
     }
-    if(region && type==SDL_EVENT_MOUSE_BUTTON_DOWN && button==SDL_BUTTON_LEFT) {
-        map_pressed=true;map_dragged=false;map_drag_region=*region;
+    if(region && type==SDL_EVENT_MOUSE_BUTTON_DOWN && (button==SDL_BUTTON_LEFT || button==SDL_BUTTON_MIDDLE)) {
+        map_button=button;map_pressed=true;map_dragged=false;map_drag_region=*region;
         map_start_x=map_last_x=mouse_x;map_start_y=map_last_y=mouse_y;
         map_press_x=region->x+(mouse_x-region->rect.x)*region->w/region->rect.w;
         map_press_y=region->y+(mouse_y-region->rect.y)*region->h/region->rect.h;
@@ -2106,6 +2178,8 @@ static bool panels_event(SDL_Event* event)
             if(p==9 && modern_written_is_book() && (event->key.scancode==SDL_SCANCODE_LEFT || event->key.scancode==SDL_SCANCODE_RIGHT))pending_action=event->key.scancode==SDL_SCANCODE_LEFT?991:992;
             if(p==2 && key_is(KB_INVENTORY,event->key.scancode,event->key.mod) && !mainmenu_ui_is_active()
                 && intgame_mode_get()!=INTGAME_MODE_QUANTITY)pending_action=730;
+            else if((p==1 || p==2) && event->key.scancode==SDL_SCANCODE_TAB && !(event->key.mod&(SDL_KMOD_CTRL|SDL_KMOD_ALT|SDL_KMOD_GUI)))
+                pending_action=event->key.mod&SDL_KMOD_SHIFT?2421:2420;
             if(p==5 && (key_is(KB_SPELLS,event->key.scancode,event->key.mod) || key_is(KB_SKILLS,event->key.scancode,event->key.mod))) {
                 int next=key_is(KB_SPELLS,event->key.scancode,event->key.mod)?1:2;
                 selector=selector==next?0:next;
@@ -2129,6 +2203,7 @@ static bool panels_event(SDL_Event* event)
                 if(obj && !inventory_match(obj))return true;
             }
             if(p==3 && map_drag_event(event->type,motion?0:event->button.button,r))return true;
+            if(p==3 && !motion && event->button.button==SDL_BUTTON_MIDDLE)return true;
             int e=motion?TIG_MESSAGE_MOUSE_MOVE:event->type==SDL_EVENT_MOUSE_BUTTON_DOWN?TIG_MESSAGE_MOUSE_LEFT_BUTTON_DOWN:
                 event->button.button==SDL_BUTTON_RIGHT?TIG_MESSAGE_MOUSE_RIGHT_BUTTON_UP:TIG_MESSAGE_MOUSE_LEFT_BUTTON_UP;
             if(motion || event->button.button==SDL_BUTTON_LEFT || event->type==SDL_EVENT_MOUSE_BUTTON_UP)panel_mouse_queue(r->kind,xx,yy,e);

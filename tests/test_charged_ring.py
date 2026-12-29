@@ -67,6 +67,7 @@ static int unequip(int number) {
     switch(SAT_REMOVE_EFFECT){
 ''' + remove + r'''
     }
+    return -1; /* A fallthrough must fail the NEXT assertions below. */
 }
 int main(void){
     items=1;

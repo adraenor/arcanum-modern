@@ -243,7 +243,7 @@ jobs:
       - name: Check that the menu's table fills every screen
         if: ${{ !cancelled() }}
         run: python3 tests/test_menu_scene.py
-      - name: Check the menu's clockwork, watch and switch
+      - name: Check the menu's clockwork, watch and light
         if: ${{ !cancelled() }}
         run: python3 tests/test_menu_motion.py
       - name: Check the open Options tab and the value bars

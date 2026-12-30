@@ -13,7 +13,7 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 motion = (root / 'source/src/ui/modern_menu_motion.inc').read_text(encoding='utf-8')
 
-for name, width, height in (('menu-clockwork', 384, 368), ('menu-lamp', 3346, 941), ('menu-orb', 3346, 941)):
+for name, width, height in (('menu-clockwork', 500, 466), ('menu-lamp', 3346, 941), ('menu-orb', 3346, 941)):
     size = struct.unpack('>II', (root / f'game/modern-ui/{name}.png').read_bytes()[16:24])
     assert abs(size[0] * height / width - size[1]) < 1, (name, size)
 
@@ -51,9 +51,10 @@ static SDL_DateTime now;
 static SDL_Rect clip;
 static SDL_BlendMode draw_blend = SDL_BLENDMODE_BLEND;
 static const SDL_FRect scene = { -873, 0, 3346 * 900 / 941.f, 900 };
-static SDL_FRect bounds, parts[16];
-static SDL_BlendMode blends[16];
-static double turned[16];
+static SDL_FRect bounds, parts[40], places[40];
+static SDL_BlendMode blends[40];
+static double turned[40];
+static Uint8 shades[40];
 
 static SDL_Texture* menu_picture_load(const char* path)
 {
@@ -64,7 +65,7 @@ static SDL_Texture* menu_picture_load(const char* path)
     return &textures[kind];
 }
 static void SDL_DestroyTexture(SDL_Texture* t) { if (t) alive--; }
-static bool SDL_GetTextureSize(SDL_Texture* t, float* w, float* h) { assert(t->kind == CLOCKWORK && !h); *w = 768; return true; }
+static bool SDL_GetTextureSize(SDL_Texture* t, float* w, float* h) { assert(t->kind == CLOCKWORK && !h); *w = 1000; return true; }
 static bool SDL_SetTextureBlendMode(SDL_Texture* t, SDL_BlendMode b) { t->blend = b; return true; }
 static bool SDL_SetTextureAlphaModFloat(SDL_Texture* t, float a) { assert(a >= 0 && a <= 1); t->alpha = a; return true; }
 static bool SDL_SetTextureColorMod(SDL_Texture* t, Uint8 r, Uint8 g, Uint8 b) { t->r = r; t->g = g; t->b = b; return true; }
@@ -80,8 +81,11 @@ static bool SDL_RenderTextureRotated(SDL_Renderer* r, SDL_Texture* t, const SDL_
     double angle, const SDL_FPoint* center, SDL_FlipMode flip)
 {
     (void)r; assert(t && to->w > 0 && to->h > 0 && !center && flip == SDL_FLIP_NONE && fabs(angle) <= 360);
-    if (calls < 16) { parts[calls] = from ? *from : (SDL_FRect) { 0 }; blends[calls] = t->blend; turned[calls] = angle; }
-    if (from) assert(from->x >= 0 && from->y >= 0 && from->x + from->w <= 768 && from->y + from->h <= 736);
+    if (calls < 40) {
+        parts[calls] = from ? *from : (SDL_FRect) { 0 }; places[calls] = *to;
+        blends[calls] = t->blend; turned[calls] = angle; shades[calls] = t->r;
+    }
+    if (from) assert(from->x >= 0 && from->y >= 0 && from->x + from->w <= 1000 && from->y + from->h <= 932);
     calls++; return true;
 }
 static bool SDL_RenderTexture(SDL_Renderer* r, SDL_Texture* t, const SDL_FRect* from, const SDL_FRect* to)
@@ -98,7 +102,7 @@ static bool SDL_RenderGeometry(SDL_Renderer* r, SDL_Texture* t, const SDL_Vertex
     geometry++; return true;
 }
 """ + motion + r"""
-static double module(int wheel) { return wheel == MENU_SIDE || wheel == MENU_RING ? 53.9 * 2 / 51 : 68.05 * 2 / 52; }
+static double module(int wheel) { return wheel < MENU_SIDE ? 2.3 : wheel < MENU_BIG ? 2.56 : 2.904; }
 static bool in_tooth(int wheel, double angle, double x, double y)
 {
     const MenuWheel* w = &menu_wheels[wheel];
@@ -106,7 +110,7 @@ static bool in_tooth(int wheel, double angle, double x, double y)
     if (r > pitch + .92 * m) return false;
     if (r < pitch - 1.1 * m) return true;
     double tooth = (atan2(y - w->y, x - w->x) - angle) * w->teeth / MENU_TURN;
-    return fabs(tooth - round(tooth)) < .226 + (pitch - r) / m * .095;
+    return fabs(tooth - round(tooth)) < .188 + (pitch - r) / m * .1;
 }
 static void check_teeth(int a, int b)
 {
@@ -138,12 +142,14 @@ static bool near(double a, double b) { return fabs(a - b) < 1e-6; }
 int main(void)
 {
     /* Neighbours turn against each other, and the train keeps its ratios. */
-    static const double period[MENU_WHEELS] = { -443.0769, 420.9231, -144, 90 };
+    static const double period[MENU_WHEELS] = { -1082.3736, -901.978, 420.9231, -443.0769, 420.9231, -144, 90 };
     double start[MENU_WHEELS], later[MENU_WHEELS];
     menu_wheel_angles(1000, start); menu_wheel_angles(1001, later);
     for (int i = 0; i < MENU_WHEELS; i++) assert(fabs(MENU_TURN / (later[i] - start[i]) - period[i]) < .001);
     check_teeth(MENU_RING, MENU_SIDE); check_teeth(MENU_SIDE, MENU_RING);
     check_teeth(MENU_BIG, MENU_SMALL); check_teeth(MENU_SMALL, MENU_BIG);
+    check_teeth(MENU_AXLE, MENU_DEEP); check_teeth(MENU_DEEP, MENU_AXLE);
+    check_teeth(MENU_AXLE, MENU_LOW); check_teeth(MENU_LOW, MENU_AXLE);
 
     /* Noon and midnight look the same, and the hands arrive there without a jump. */
     for (int i = 0; i < 3; i++) assert(hand(0, 0, 0, 0, i) == 0 && hand(12, 0, 0, 0, i) == 0);
@@ -161,11 +167,12 @@ int main(void)
     menu_motion_load();
     assert(alive == 3 && menu_lamp->blend == SDL_BLENDMODE_ADD && menu_orb->blend == SDL_BLENDMODE_ADD);
     /* The hands never leave the dial. */
-    bounds = menu_scene_rect(scene, 1135, 807, menu_dial.w, menu_dial.h);
+    bounds = menu_scene_rect(scene, 989, 809, menu_dial.w, menu_dial.h);
     for (int minute = 0; minute < 24 * 60; minute++) {
         now = (SDL_DateTime) { .hour = minute / 60, .minute = minute % 60, .second = minute * 7 % 60 };
         calls = geometry = 0; draw_menu_watch(scene);
-        assert(calls == 2 && geometry == 5);
+        /* The dial, the cap of the axle, and the glass over the hands. */
+        assert(calls == 3 && geometry == 5 && parts[2].x == menu_dial_glass.x * 2 && parts[2].y == menu_dial_glass.y * 2);
     }
     /* Without the time the painted hands stay. */
     no_clock = true; calls = geometry = 0; draw_menu_watch(scene); assert(!calls && !geometry); no_clock = false;
@@ -183,17 +190,33 @@ int main(void)
         ticks = day * 86400000ULL + 12345; calls = geometry = 0;
         clipped = inside; clip = old;
         draw_menu_motion(scene);
-        assert(calls == 18 && geometry == 6);
+        assert(calls == 44 && geometry == 6);
         assert(clipped == inside && (!inside || !memcmp(&clip, &old, sizeof(old))));
         assert(draw_blend == SDL_BLENDMODE_BLEND);
         assert(menu_clockwork->alpha == 1 && menu_clockwork->r == 255 && menu_clockwork->g == 255 && menu_clockwork->b == 255);
         /* The light lies over its wheels and does not turn with them. */
-        static const int left[] = { 0, 96, 192, 128, 0, 284, 256, 0 };
-        for (int i = 0; i < 8; i++) {
-            bool light = i == 3 || i == 6, wheel = i == 1 || i == 2 || i == 4 || i == 5;
-            assert(parts[i].x == left[i] * 2 && blends[i] == (light ? SDL_BLENDMODE_MOD : SDL_BLENDMODE_BLEND));
-            assert(wheel || turned[i] == 0);
+        assert(parts[0].y == menu_case_back.y * 2 && blends[0] == SDL_BLENDMODE_BLEND && !turned[0] && shades[0] == 255);
+        int call = 1;
+        for (int i = 0; i < MENU_WHEELS; i++) {
+            if (i == MENU_SIDE || i == MENU_BIG) {
+                const SDL_FRect* light = i == MENU_SIDE ? &menu_deep_light : &menu_back_light;
+                assert(parts[call].x == light->x * 2 && parts[call].y == light->y * 2);
+                assert(blends[call] == SDL_BLENDMODE_MOD && !turned[call] && shades[call] == 255); call++;
+            }
+            /* The sides of the wheel first, from the depth up, on its upper left; then its face. */
+            for (int depth = 3; depth >= 0; depth--, call++) {
+                const MenuWheel* wheel = &menu_wheels[i];
+                SDL_FRect place = menu_scene_rect(scene, wheel->x, wheel->y, 0, 0);
+                float x = places[call].x + places[call].w / 2 - place.x, y = places[call].y + places[call].h / 2 - place.y;
+                assert(parts[call].x == wheel->picture.x * 2 && parts[call].y == wheel->picture.y * 2);
+                assert(blends[call] == SDL_BLENDMODE_BLEND && turned[call] == turned[call - (3 - depth)]);
+                assert(depth ? x < -.5f * depth && y < -.3f * depth : fabsf(x) < .01f && fabsf(y) < .01f);
+                assert((depth == 3 || shades[call] >= shades[call - 1]) && (depth || shades[call] == 255));
+            }
         }
+        /* The lamp swells: the light on the front wheels goes with it, and the case covers their edges. */
+        assert(parts[call].x == menu_front_light.x * 2 && blends[call] == SDL_BLENDMODE_MOD && shades[call] >= 235); call++;
+        assert(parts[call].y == menu_case_front.y * 2 && blends[call] == SDL_BLENDMODE_BLEND && shades[call] == 255 && call == 32);
     }
     menu_motion_release(); assert(!alive && !menu_clockwork && !menu_lamp && !menu_orb);
 

@@ -10,21 +10,26 @@ typedef struct MenuWheel {
     SDL_FRect picture;
 } MenuWheel;
 
-/* Places in menu-clockwork.png, 384 wide whatever its resolution. The wheels are lit
- * evenly; the light on them is a picture of its own, because it does not turn. */
-enum { MENU_SIDE, MENU_RING, MENU_BIG, MENU_SMALL, MENU_WHEELS };
+/* Places in menu-clockwork.png, 500 wide whatever its resolution. The wheels are lit
+ * evenly; the light on them is a picture of its own, because it does not turn.
+ * They stand in the order of drawing, those deep in the case first. */
+enum { MENU_DEEP, MENU_LOW, MENU_AXLE, MENU_SIDE, MENU_RING, MENU_BIG, MENU_SMALL, MENU_WHEELS };
 static const MenuWheel menu_wheels[MENU_WHEELS] = {
-    [MENU_SIDE] = { 1394.0418f, 580.1742f, 40, { 96, 0, 94, 94 } },
-    [MENU_RING] = { 1311.7f, 584.1f, 38, { 192, 0, 90, 90 } },
-    [MENU_BIG] = { 1288, 632.4f, 32, { 0, 0, 94, 94 } },
-    [MENU_SMALL] = { 1283.5f, 564.499f, 20, { 284, 0, 62, 62 } },
+    [MENU_DEEP] = { 1272.8781f, 499.1392f, 36, { 328, 0, 92, 92 } },
+    [MENU_LOW] = { 1189.1981f, 563.907f, 30, { 422, 0, 78, 78 } },
+    [MENU_AXLE] = { 1235, 542.4f, 14, { 398, 258, 42, 42 } },
+    [MENU_SIDE] = { 1334.8007f, 539.6f, 40, { 0, 0, 112, 112 } },
+    [MENU_RING] = { 1235, 542.4f, 38, { 114, 0, 106, 106 } },
+    [MENU_BIG] = { 1200.4f, 595.5f, 32, { 222, 0, 104, 104 } },
+    [MENU_SMALL] = { 1201.5999f, 520.0055f, 20, { 328, 258, 68, 68 } },
 };
-static const SDL_FRect menu_case_back = { 0, 96, 126, 134 }, menu_back_light = { 128, 96, 126, 134 },
-                       menu_front_light = { 256, 96, 126, 134 }, menu_case_front = { 0, 232, 126, 134 },
-                       menu_dial = { 128, 232, 168, 60 }, menu_cap = { 300, 232, 8, 8 },
-                       menu_mote = { 312, 232, 8, 8 };
-static const SDL_FPoint menu_case = { 1245, 533 }, menu_watch = { 1218.7f, 837.4f },
-                        menu_lamp_light = { 1134, 360 }, menu_orb_light = { 2051, 330 };
+static const SDL_FRect menu_case_back = { 0, 114, 162, 142 }, menu_deep_light = { 164, 258, 162, 142 },
+                       menu_back_light = { 164, 114, 162, 142 }, menu_front_light = { 328, 114, 162, 142 },
+                       menu_case_front = { 0, 258, 162, 142 }, menu_dial = { 0, 402, 184, 62 },
+                       menu_dial_glass = { 186, 402, 184, 62 }, menu_cap = { 442, 258, 8, 8 },
+                       menu_mote = { 452, 258, 8, 8 };
+static const SDL_FPoint menu_case = { 1156, 488 }, menu_watch = { 1081.2f, 840.5f },
+                        menu_lamp_light = { 1011, 273 }, menu_orb_light = { 2116.7f, 283.6f };
 
 static SDL_Texture *menu_clockwork, *menu_lamp, *menu_orb;
 
@@ -50,7 +55,8 @@ static void menu_motion_load(void)
 }
 
 /* The ring wheel drives the side wheel and, through a pinion of 13 teeth behind the
- * big wheel, the big and the small one. The small one turns once in 90 seconds.
+ * big wheel, the big and the small one. The small one turns once in 90 seconds. A
+ * pinion on the axle of the ring wheel drives the two wheels deep in the case.
  * Angles are clockwise. */
 static double menu_meshed(const MenuWheel* driver, const MenuWheel* wheel, double angle)
 {
@@ -64,6 +70,9 @@ static void menu_wheel_angles(double seconds, double* angles)
     angles[MENU_SIDE] = menu_meshed(&menu_wheels[MENU_RING], &menu_wheels[MENU_SIDE], angles[MENU_RING]);
     angles[MENU_BIG] = .31 - angles[MENU_RING] * 38 / 13;
     angles[MENU_SMALL] = menu_meshed(&menu_wheels[MENU_BIG], &menu_wheels[MENU_SMALL], angles[MENU_BIG]);
+    angles[MENU_AXLE] = angles[MENU_RING];
+    angles[MENU_DEEP] = menu_meshed(&menu_wheels[MENU_AXLE], &menu_wheels[MENU_DEEP], angles[MENU_AXLE]);
+    angles[MENU_LOW] = menu_meshed(&menu_wheels[MENU_AXLE], &menu_wheels[MENU_LOW], angles[MENU_AXLE]);
 }
 
 static SDL_FRect menu_scene_rect(SDL_FRect scene, float x, float y, float w, float h)
@@ -76,7 +85,7 @@ static SDL_FRect menu_clockwork_source(SDL_FRect picture)
 {
     float scale = 1;
     SDL_GetTextureSize(menu_clockwork, &scale, NULL);
-    scale /= 384;
+    scale /= 500;
     return (SDL_FRect) { picture.x * scale, picture.y * scale, picture.w * scale, picture.h * scale };
 }
 
@@ -87,9 +96,24 @@ static void draw_menu_part(SDL_FRect scene, SDL_FRect picture, float x, float y,
     SDL_RenderTextureRotated(renderer, menu_clockwork, &source, &rect, fmod(angle, MENU_TURN) * 360 / MENU_TURN, NULL, SDL_FLIP_NONE);
 }
 
+/* A wheel is a thick plate: behind its face one sees the sides that look to the lamp,
+ * the darker the deeper. They stay on the upper left while the wheel turns. */
+static void draw_menu_wheel(SDL_FRect scene, int index, double angle)
+{
+    static const Uint8 dim[] = { 255, 204, 145, 99 }, lit[] = { 255, 255, 235, 179 };
+    const MenuWheel* wheel = &menu_wheels[index];
+    for (int depth = 3; depth >= 0; depth--) {
+        Uint8 light = index < MENU_SIDE ? dim[depth] : lit[depth];
+        SDL_SetTextureColorMod(menu_clockwork, light, light, light);
+        draw_menu_part(scene, wheel->picture, wheel->x - wheel->picture.w / 2 - .6f * depth,
+            wheel->y - wheel->picture.h / 2 - .38f * depth, SDL_BLENDMODE_BLEND, angle);
+    }
+}
+
 /* The wheels reach out of the window in the case: its front covers them, and the
- * clip keeps them off everything else. */
-static void draw_menu_clockwork(SDL_FRect scene, double seconds)
+ * clip keeps them off everything else. Their light swells with the lamp's, and
+ * between them the case stays dark. */
+static void draw_menu_clockwork(SDL_FRect scene, double seconds, double lamp)
 {
     double angles[MENU_WHEELS];
     menu_wheel_angles(seconds, angles);
@@ -102,12 +126,14 @@ static void draw_menu_clockwork(SDL_FRect scene, double seconds)
     SDL_SetRenderClipRect(renderer, &clip);
     draw_menu_part(scene, menu_case_back, menu_case.x, menu_case.y, SDL_BLENDMODE_BLEND, 0);
     for (int i = 0; i < MENU_WHEELS; i++) {
-        const MenuWheel* wheel = &menu_wheels[i];
+        if (i == MENU_SIDE) draw_menu_part(scene, menu_deep_light, menu_case.x, menu_case.y, SDL_BLENDMODE_MOD, 0);
         if (i == MENU_BIG) draw_menu_part(scene, menu_back_light, menu_case.x, menu_case.y, SDL_BLENDMODE_MOD, 0);
-        draw_menu_part(scene, wheel->picture, wheel->x - wheel->picture.w / 2, wheel->y - wheel->picture.h / 2,
-            SDL_BLENDMODE_BLEND, angles[i]);
+        draw_menu_wheel(scene, i, angles[i]);
     }
+    Uint8 light = (Uint8)(235 + 20 * lamp);
+    SDL_SetTextureColorMod(menu_clockwork, light, light, light);
     draw_menu_part(scene, menu_front_light, menu_case.x, menu_case.y, SDL_BLENDMODE_MOD, 0);
+    SDL_SetTextureColorMod(menu_clockwork, 255, 255, 255);
     draw_menu_part(scene, menu_case_front, menu_case.x, menu_case.y, SDL_BLENDMODE_BLEND, 0);
     SDL_SetRenderClipRect(renderer, clipped ? &old_clip : NULL);
 }
@@ -126,11 +152,11 @@ static void menu_watch_angles(const SDL_DateTime* time, double* angles)
  * at 1. The watch lies on the table, so its circle is seen in perspective. */
 static SDL_FPoint menu_dial_point(double angle, double across, double along, double lift)
 {
-    double twelve = angle + 17 * MENU_TURN / 360;
+    double twelve = angle + 12 * MENU_TURN / 360;
     double u = sin(twelve) * along + cos(twelve) * across, v = cos(twelve) * along - sin(twelve) * across;
-    double x = 73.5254 * u / (1 + .045 * v), y = -.927 - 20.5583 * v / (1 + .045 * v) - lift;
-    return (SDL_FPoint) { (float)(menu_watch.x + x * cos(.036) + y * sin(.036)),
-        (float)(menu_watch.y - x * sin(.036) + y * cos(.036)) };
+    double x = 78.1208 * u / (1 + .045 * v), y = -1.0215 - 22.654 * v / (1 + .045 * v) - lift;
+    return (SDL_FPoint) { (float)(menu_watch.x + x * cos(.047) + y * sin(.047)),
+        (float)(menu_watch.y - x * sin(.047) + y * cos(.047)) };
 }
 
 /* A strip between two rows of points with soft edges, since shapes are not smoothed.
@@ -168,7 +194,8 @@ static void draw_menu_strip(SDL_FRect scene, SDL_FPoint (*sides)[2], int count, 
     SDL_RenderGeometry(renderer, NULL, corners, count * 4, order, used);
 }
 
-/* The player's own time. The clean dial covers the painted hands of the still picture. */
+/* The player's own time. The clean dial covers the painted hands of the still picture,
+ * and the gleam of the glass lies over the hands. */
 static void draw_menu_watch(SDL_FRect scene)
 {
     /* Half width and distance from the axle. */
@@ -180,7 +207,7 @@ static void draw_menu_watch(SDL_FRect scene)
     if (!SDL_GetCurrentTime(&now) || !SDL_TimeToDateTime(now, &time, true)) return;
     double angles[3];
     menu_watch_angles(&time, angles);
-    draw_menu_part(scene, menu_dial, 1135, 807, SDL_BLENDMODE_BLEND, 0);
+    draw_menu_part(scene, menu_dial, 989, 809, SDL_BLENDMODE_BLEND, 0);
 
     /* The small dial of the seconds sits at VI. */
     SDL_FPoint sides[6][2];
@@ -206,6 +233,7 @@ static void draw_menu_watch(SDL_FRect scene)
     }
     SDL_FPoint axle = menu_dial_point(0, 0, 0, 1.2);
     draw_menu_part(scene, menu_cap, axle.x - 4, axle.y - 4, SDL_BLENDMODE_BLEND, 0);
+    draw_menu_part(scene, menu_dial_glass, 989, 809, SDL_BLENDMODE_BLEND, 0);
 }
 
 /* From 0 to 1 and back: smooth, without a flicker, and never quite the same. */
@@ -222,7 +250,7 @@ static void draw_menu_glow(SDL_FRect scene, SDL_Texture* glow, double strength)
     SDL_RenderTexture(renderer, glow, NULL, &scene);
 }
 
-/* Four slow clouds inside the glass of the orb. */
+/* Four slow clouds inside the glass of the orb, between the dragon and the cup. */
 static void draw_menu_mist(SDL_FRect scene, double seconds)
 {
     enum { RINGS = 6, SPOKES = 28, POINTS = 1 + RINGS * SPOKES };
@@ -231,16 +259,17 @@ static void draw_menu_mist(SDL_FRect scene, double seconds)
     SDL_FPoint clouds[4];
     for (int i = 0; i < 4; i++) {
         double turn = seconds * .16 * (i % 2 ? 1 : -.7) + i * 1.9;
-        clouds[i] = (SDL_FPoint) { (float)(menu_orb_light.x + cos(turn) * 46), (float)(menu_orb_light.y - 12 + sin(turn * 1.3) * 30) };
+        clouds[i] = (SDL_FPoint) { (float)(menu_orb_light.x + cos(turn) * 50), (float)(menu_orb_light.y - 28 + sin(turn * 1.3) * 30) };
     }
     for (int p = 0; p < POINTS; p++) {
         int ring = (p + SPOKES - 1) / SPOKES, next = p % SPOKES ? p + 1 : p + 1 - SPOKES;
         float angle = (float)(p * MENU_TURN / SPOKES);
-        float x = menu_orb_light.x + cosf(angle) * 84 * ring / RINGS, y = menu_orb_light.y - 14 + sinf(angle) * 60 * ring / RINGS;
+        float x = menu_orb_light.x + cosf(angle) * 92 * ring / RINGS, y = menu_orb_light.y - 28 + sinf(angle) * 56 * ring / RINGS;
+        float inside = 1 - (float)(ring * ring) / (RINGS * RINGS);
         SDL_FColor c = { 0, 0, 0, 1 };
         for (int i = 0; i < 4; i++) {
             float size = 44 + 8.0f * i, share = SDL_clamp((size - hypotf(x - clouds[i].x, y - clouds[i].y)) / (size - 2), 0.0f, 1.0f);
-            float light = .34f * (i % 2 ? .5f : .45f) * share * share;
+            float light = .34f * (i % 2 ? .5f : .45f) * share * share * inside;
             c.r += light * (i % 2 ? .47f : .59f);
             c.g += light * (i % 2 ? .75f : .51f);
             c.b += light;
@@ -280,10 +309,10 @@ static void draw_menu_dust(SDL_FRect scene, double seconds)
 static void draw_menu_motion(SDL_FRect scene)
 {
     if (!menu_clockwork) return;
-    double seconds = SDL_GetTicks() / 1000.0;
-    draw_menu_clockwork(scene, seconds);
+    double seconds = SDL_GetTicks() / 1000.0, lamp = menu_swell(seconds, 7);
+    draw_menu_clockwork(scene, seconds, lamp);
     draw_menu_watch(scene);
-    draw_menu_glow(scene, menu_lamp, menu_swell(seconds, 7));
+    draw_menu_glow(scene, menu_lamp, lamp);
     draw_menu_glow(scene, menu_orb, menu_swell(seconds + 3, 11));
     draw_menu_mist(scene, seconds);
     draw_menu_dust(scene, seconds);

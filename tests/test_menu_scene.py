@@ -30,7 +30,7 @@ for name, width in (('menu-scene', 3346), ('menu-board', 720), ('menu-board-plai
     assert header[25] == 6, f'{name} needs an alpha channel'
 header = (root / 'game/modern-ui/menu-board-shade.png').read_bytes()[:26]
 size = struct.unpack('>II', header[16:24])
-assert abs(size[0] * 336 - size[1] * 3346) <= size[1], size
+assert abs(size[0] * 362 - size[1] * 3346) <= size[1], size
 
 code = r"""
 #include <assert.h>
@@ -109,7 +109,7 @@ int main(void)
         assert(near(at[0].w / at[0].h, 3346 / 941.f) && near(at[2].w / at[2].h, 720 / 941.f));
         assert(near(at[0].x + at[0].w / 2, canvas_w / 2) && near(at[2].x + at[2].w / 2, canvas_w / 2));
         /* The shadow of the board lies on the rows of the table, from edge to edge. */
-        assert(at[1].x == at[0].x && at[1].w == at[0].w && near(at[1].y, canvas_h * 605 / 941) && near(at[1].y + at[1].h, canvas_h));
+        assert(at[1].x == at[0].x && at[1].w == at[0].w && near(at[1].y, canvas_h * 579 / 941) && near(at[1].y + at[1].h, canvas_h));
         SDL_FRect bounds = main_menu_bounds(), all = { 0, 0, canvas_w, canvas_h };
         for (int row = 0; row < 4; row++) {
             SDL_FRect plaque = main_menu_plaque(bounds, row);

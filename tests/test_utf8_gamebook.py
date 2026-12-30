@@ -196,7 +196,7 @@ code += r'''
 typedef struct {int cap,rate;} ProgressionRules;
 static int text_scale,button_scale;
 static bool map_exits_visible;
-static int hd_presets_offered, living_menu; enum { MODERN_HD_PRESETS = 3 };
+static int hd_presets_offered; enum { MODERN_HD_PRESETS = 3 };
 static bool follow_camera,skip_map_generation,skip_hd_offer,settings_loaded,inventory_compare,memos_visible,journal_favorites_default;
 static char configured_encoding[GAME_TEXT_ENCODING_NAME_CAPACITY];
 static const char* encoding_source;

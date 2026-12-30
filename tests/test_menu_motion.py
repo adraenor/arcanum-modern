@@ -1,21 +1,17 @@
-"""The menu's moving parts: the wheels mesh, the watch is right, and off means still.
+"""The menu's moving parts: the wheels mesh, the watch is right, and the light stays in its range.
 
 Compiles the production code against a recorder. The teeth are the ones that
 tools/menu-scene/scene.js draws, so an overlap here is one on the screen.
 """
 from pathlib import Path
 import os
-import re
 import shlex
 import struct
 import subprocess
 import tempfile
 
 root = Path(__file__).resolve().parents[1]
-source = (root / 'source/src/ui/modern_ui.c').read_text(encoding='utf-8')
 motion = (root / 'source/src/ui/modern_menu_motion.inc').read_text(encoding='utf-8')
-toggle = re.findall(r'^    case LIVING_MENU_ACTION:\n(.*?)^        break;\n', source, re.S | re.M)
-assert len(toggle) == 1
 
 for name, width, height in (('menu-clockwork', 384, 368), ('menu-lamp', 3346, 941), ('menu-orb', 3346, 941)):
     size = struct.unpack('>II', (root / f'game/modern-ui/{name}.png').read_bytes()[16:24])
@@ -45,11 +41,10 @@ typedef enum { SDL_FLIP_NONE } SDL_FlipMode;
 typedef struct { int kind; SDL_BlendMode blend; float alpha; Uint8 r, g, b; } SDL_Texture;
 typedef struct { int unused; } SDL_Renderer;
 static SDL_Renderer* renderer;
-static int living_menu = -1;
 
-enum { CLOCKWORK = 1, LAMP, ORB, MM_WINDOW_OPTIONS = 7 };
+enum { CLOCKWORK = 1, LAMP, ORB };
 static SDL_Texture textures[4];
-static int missing, alive, calls, geometry, saved;
+static int missing, alive, calls, geometry;
 static Uint64 ticks;
 static bool no_clock, clipped;
 static SDL_DateTime now;
@@ -102,15 +97,7 @@ static bool SDL_RenderGeometry(SDL_Renderer* r, SDL_Texture* t, const SDL_Vertex
     }
     geometry++; return true;
 }
-static int modern_deadline;
-static struct { int deadline; } modern_graphics;
-static void save_settings(void) { saved++; }
 """ + motion + r"""
-static void toggle(int type, int options_tab)
-{
-    modern_graphics.deadline = modern_deadline;
-""" + toggle[0] + r"""}
-
 static double module(int wheel) { return wheel == MENU_SIDE || wheel == MENU_RING ? 53.9 * 2 / 51 : 68.05 * 2 / 52; }
 static bool in_tooth(int wheel, double angle, double x, double y)
 {
@@ -189,12 +176,11 @@ int main(void)
         assert(a >= 0 && a <= 1 && b >= 0 && b <= 1 && fabs(menu_swell(t + 1 / 30.0, 7) - a) < .04);
     }
 
-    /* Off is the still picture; never chosen is on, however long the game runs. */
+    /* Everything moves, however long the game runs. */
     bounds = (SDL_FRect) { 0, 0, 1600, 900 };
-    living_menu = 0; calls = geometry = 0; draw_menu_motion(scene); assert(!calls && !geometry);
     for (int day = 0; day < 40; day++) for (int inside = 0; inside < 2; inside++) {
         const SDL_Rect old = { 3, 4, 500, 600 };
-        living_menu = day % 2 ? 1 : -1; ticks = day * 86400000ULL + 12345; calls = geometry = 0;
+        ticks = day * 86400000ULL + 12345; calls = geometry = 0;
         clipped = inside; clip = old;
         draw_menu_motion(scene);
         assert(calls == 18 && geometry == 6);
@@ -217,12 +203,7 @@ int main(void)
         assert(!alive && !menu_clockwork && !calls && !geometry);
     }
 
-    /* The first press turns it off, the next one on; each is saved. */
-    living_menu = -1; toggle(MM_WINDOW_OPTIONS, -1); assert(living_menu == 0 && saved == 1);
-    toggle(MM_WINDOW_OPTIONS, -1); assert(living_menu == 1 && saved == 2);
-    toggle(MM_WINDOW_OPTIONS, 0); toggle(0, -1); modern_deadline = 1; toggle(MM_WINDOW_OPTIONS, -1);
-    assert(living_menu == 1 && saved == 2);
-    puts("PASS: the wheels mesh, the watch is right, and the menu can stand still");
+    puts("PASS: the wheels mesh, the watch is right, and the light stays in its range");
 }
 """
 

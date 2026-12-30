@@ -6,9 +6,10 @@ typedef struct MenuLayout {
     SDL_FRect menu; /* where a 1672x941 menu picture lies; plaques and titles follow it */
     SDL_FRect scene;
     SDL_FRect board;
+    SDL_FRect shade; /* the rows of the table, which the board keeps the light off */
 } MenuLayout;
 
-static SDL_Texture *menu_scene, *menu_board, *menu_board_plain;
+static SDL_Texture *menu_scene, *menu_board, *menu_board_plain, *menu_board_shade;
 
 static MenuLayout menu_layout(float width, float height)
 {
@@ -17,6 +18,7 @@ static MenuLayout menu_layout(float width, float height)
         .menu = { left, 0, 1672 * scale, height },
         .scene = { width / 2 - 1673 * scale, 0, 3346 * scale, height },
         .board = { left + 476 * scale, 0, 720 * scale, height },
+        .shade = { width / 2 - 1673 * scale, 605 * scale, 3346 * scale, 336 * scale },
     };
 }
 
@@ -38,17 +40,22 @@ static void menu_scene_release(void)
     SDL_DestroyTexture(menu_scene);
     SDL_DestroyTexture(menu_board);
     SDL_DestroyTexture(menu_board_plain);
-    menu_scene = menu_board = menu_board_plain = NULL;
+    SDL_DestroyTexture(menu_board_shade);
+    menu_scene = menu_board = menu_board_plain = menu_board_shade = NULL;
 }
 
-/* All three or none: without one of them every menu keeps its own picture. */
+/* All four or none: without one of them every menu keeps its own picture. */
 static void menu_scene_load(void)
 {
     menu_scene = menu_picture_load("modern-ui/menu-scene.png");
     menu_board = menu_picture_load("modern-ui/menu-board.png");
     menu_board_plain = menu_picture_load("modern-ui/menu-board-plain.png");
-    if (!menu_scene || !menu_board || !menu_board_plain) menu_scene_release();
-    else menu_motion_load();
+    menu_board_shade = menu_picture_load("modern-ui/menu-board-shade.png");
+    if (!menu_scene || !menu_board || !menu_board_plain || !menu_board_shade) menu_scene_release();
+    else {
+        SDL_SetTextureBlendMode(menu_board_shade, SDL_BLENDMODE_MOD);
+        menu_motion_load();
+    }
 }
 
 /* On a screen wider than 32:9 the table ends inside it and fades to black. */
@@ -70,7 +77,8 @@ static void menu_scene_fade(SDL_FRect scene)
     }
 }
 
-/* Fills the screen with the table and puts the given board, if any, on it.
+/* Fills the screen with the table and puts the given board, if any, on it, with
+ * its shadow: without the board the light falls on the whole table.
  * False without the pictures: the caller then draws the menu's own one. */
 static bool draw_menu_scene(SDL_Texture* board)
 {
@@ -80,6 +88,9 @@ static bool draw_menu_scene(SDL_Texture* board)
     SDL_RenderTexture(renderer, menu_scene, NULL, &layout.scene);
     draw_menu_motion(layout.scene);
     if (layout.scene.x > 0) menu_scene_fade(layout.scene);
-    if (board) SDL_RenderTexture(renderer, board, NULL, &layout.board);
+    if (board) {
+        SDL_RenderTexture(renderer, menu_board_shade, NULL, &layout.shade);
+        SDL_RenderTexture(renderer, board, NULL, &layout.board);
+    }
     return true;
 }

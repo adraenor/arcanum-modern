@@ -279,7 +279,7 @@ static void draw_menu_dust(SDL_FRect scene, double seconds)
 
 static void draw_menu_motion(SDL_FRect scene)
 {
-    if (!living_menu || !menu_clockwork) return;
+    if (!menu_clockwork) return;
     double seconds = SDL_GetTicks() / 1000.0;
     draw_menu_clockwork(scene, seconds);
     draw_menu_watch(scene);

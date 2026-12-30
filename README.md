@@ -386,8 +386,6 @@ Replacement story slides are PNG files in `modern-ui/hd-slides/`, named
 of the main campaign. They need the proportions of the original, at most 4,096 pixels
 on a side. A file that cannot be used leaves the original slide.
 
-Turn off **Living menu** in **Options → Graphics** for a still main menu.
-
 Turn on **Subtitles** in **Options → Visual effects and messages** for
 cinematics and ending slides. The game uses subtitles from the selected
 [language pack](docs/language-packs.md#3-translate-the-text), then the

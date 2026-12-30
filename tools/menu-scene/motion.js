@@ -78,11 +78,16 @@ function clockwork(){            // everything that moves, in one picture
 }
 // what the lamp and the orb add at the top of their slow swell: their part of the light on every
 // point, and a glow in the air; half size, nothing in it is sharp
-function glows(){
-  const made=makeScene(),scene=made.c,x=scene.getContext("2d"),mean=mk(gCv.width,gCv.height),m=mean.getContext("2d");
+function glows(made){
+  const scene=mk(Wb,PH),x=scene.getContext("2d",{willReadFrequently:true}),mean=mk(gCv.width,gCv.height),m=mean.getContext("2d");
+  x.drawImage(made.c,0,0);
   for(let i=0;i<TURNS;i++){wheels(i*STEP);m.globalAlpha=1/(i+1);m.drawImage(gCv,0,0);}      // the wheels on average, or a still copy would shine through
   x.imageSmoothingQuality="high";x.drawImage(mean,Lx+GB.x,DY+GB.y,GB.w,GB.h);
-  const w=WIDTH/2,h=Math.ceil(PH/2),glow=(X,Y,reach,table,part,air,R,inner,outer,clock)=>{
+  const w=WIDTH/2,h=Math.ceil(PH/2),full=x.getImageData(0,0,WIDTH,PH).data,at=new Uint8Array(w*h*4);      // the brightest point under each point of the glow
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++)for(let Y=Math.max(0,j*2-1);Y<Math.min(PH,j*2+3);Y++)for(let X=Math.max(0,i*2-1);X<Math.min(WIDTH,i*2+3);X++)for(let q=0;q<3;q++){const o=(j*w+i)*4+q;at[o]=Math.max(at[o],full[(Y*WIDTH+X)*4+q]);}
+  // a point takes no more than half of what is left up to full light, in all three colours alike, so the glass keeps its picture
+  const limit=t=>{const im=t.getImageData(0,0,w,h),d=im.data;for(let i=0;i<d.length;i+=4){let f=1;for(let q=0;q<3;q++){const a=d[i+q]/GLOW,room=(255-at[i+q])/2;if(a>0)f=Math.min(f,room*(1-Math.exp(-a/Math.max(room,.01)))/a);}for(let q=0;q<3;q++)d[i+q]*=f;}t.putImageData(im,0,0);};
+  const glow=(X,Y,reach,table,part,air,R,inner,outer,clock)=>{
     const c=mk(w,h),t=c.getContext("2d",{willReadFrequently:true});t.imageSmoothingQuality="high";t.fillStyle="#000";t.fillRect(0,0,w,h);t.setTransform(w/WIDTH,0,0,h/PH,0,0);
     const lit=mk(Wb,PH),l=lit.getContext("2d"),g=l.createRadialGradient(X,Y,0,X,Y,reach);
     for(let i=0;i<=40;i++)g.addColorStop(i/40,"rgba(0,0,0,"+(1-sst(.1,1,i/40))+")");
@@ -92,7 +97,7 @@ function glows(){
     const f=t.createRadialGradient(X,Y,20,X,Y,R);f.addColorStop(0,inner);f.addColorStop(.4,outer);f.addColorStop(1,"transparent");
     add(air,()=>{t.fillStyle=f;t.fillRect(0,0,Wb,PH);});
     if(clock)add(air,()=>t.drawImage(mean,Lx+GB.x,DY+GB.y,GB.w,GB.h));
-    return c;};
+    limit(t);return c;};
   return {"menu-lamp.png":glow(Lx+223,330+DY,760,made.lampT,.17,.14,420,"rgba(255,150,50,.55)","rgba(220,100,20,.16)",true),
     "menu-orb.png":glow(Rx+1330,300+DY,560,made.orbT,.2,.16,330,"rgba(60,90,255,.6)","rgba(30,40,220,.16)",false)};
 }

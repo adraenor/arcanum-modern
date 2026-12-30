@@ -360,6 +360,7 @@ jobs:
           python3 tests/test_inventory_members.py
           python3 tests/test_sheet_members.py
           python3 tests/test_sheet_shoulders.py
+          python3 tests/test_container_preview.py
           python3 tests/test_inventory_filters.py
           python3 tests/test_inventory_requirements.py
           python3 tests/test_inventory_item_fit.py

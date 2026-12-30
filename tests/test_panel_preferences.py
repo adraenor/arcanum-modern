@@ -42,7 +42,7 @@ static ProgressionRules rules;
 #define modern_progression_set_rules(value,defaults) (rules=(value))
 static int text_scale, button_scale, game_encoding, inventory_compare_scroll, inventory_filter, stock_first;
 static bool follow_camera, skip_map_generation, skip_hd_offer, settings_loaded;
-static int hd_presets_offered;
+static int hd_presets_offered, living_menu;
 enum { MODERN_HD_PRESETS = 3 };
 static bool inventory_searching, inventory_compare=true, memos_visible=true;
 static bool map_exits_visible;
@@ -148,6 +148,12 @@ with tempfile.TemporaryDirectory() as work:
     for invalid in ("2", "0invalid", "1invalid", ""):
         ini.write_text(f"CompareEquipment={invalid}\nShowMapNotes={invalid}\nShowMapExits={invalid}\nJournalFavoritesOnly={invalid}\n")
         launch()
+
+    # The living menu is stored only once chosen; until then it follows the default.
+    for line, kept in ((None, []), ("0", ["LivingMenu=0"]), ("1", ["LivingMenu=1"]), ("2", []), ("0invalid", []), ("", [])):
+        ini.write_text("" if line is None else f"LivingMenu={line}\n")
+        launch(action="save")
+        assert [x for x in ini.read_text().splitlines() if "LivingMenu" in x] == kept, line
 
     # The code page of older saves survives every rewrite of the file. The
     # variable wins for one launch and is never stored.

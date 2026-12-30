@@ -173,6 +173,7 @@ int main(void)
     check(425,1,0,0,true,true,-1,1);
     check(425,1,0,-1,false,true,-1,1);
     check(429,1,0,-1,true,true,429,0);
+    check(LIVING_MENU_ACTION,-1,0,-1,true,true,LIVING_MENU_ACTION,0);
     check(426,1,0,-1,true,true,427,0);
     check(EDGE_SCROLL_MORE_ACTION,-1,0,-1,true,true,EDGE_SCROLL_LESS_ACTION,0);
     check(EDGE_SCROLL_LESS_ACTION,1,0,-1,true,true,EDGE_SCROLL_MORE_ACTION,0);

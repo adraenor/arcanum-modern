@@ -18,5 +18,6 @@ async function board(picture){   // the board, its stand, and the gun and the da
 }
 async function layers(pictures){
   await start(pictures);
-  return {"menu-scene.png":stillScene(),"menu-board.png":await board(pictures.main),"menu-board-plain.png":await board(pictures.plain)};
+  return {"menu-scene.png":stillScene(),"menu-board.png":await board(pictures.main),"menu-board-plain.png":await board(pictures.plain),
+    "menu-clockwork.png":clockwork(),...glows()};
 }

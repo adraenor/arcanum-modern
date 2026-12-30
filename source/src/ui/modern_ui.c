@@ -205,6 +205,7 @@ static int button_scale = 100;
 static float text_size(void) { return 20*text_scale/100.0f; }
 static float text_line_height(void) { return 27*text_scale/100.0f; }
 static bool follow_camera;
+static int living_menu = -1; /* -1: never chosen, so it follows the default, which is on */
 static bool view_sliding; /* The middle button is pulling the world view. */
 static ModernPadState gamepad;
 static bool pad_pause_request;
@@ -2658,6 +2659,7 @@ enum {
     OPTIONS_BACK_WIDTH = 144,
     EDGE_SCROLL_LESS_ACTION = 458,
     EDGE_SCROLL_MORE_ACTION = 459,
+    LIVING_MENU_ACTION = 643,
 };
 
 static float options_game_frame_height(float height, float top, float canvas_height)
@@ -2836,19 +2838,30 @@ static void draw_menu(void)
         option_choice(ox,y+234,ow,tr("Résolution","Resolution"),resolution,412,413,resize,resize,resize);
         if(g->selected.mode==1)text_draw(0,tr("Le plein écran sans bordure utilise la résolution du bureau.","Borderless fullscreen uses the desktop resolution."),ox,y+281,MUTED);
 
-        option_row(ox,y+310,ow,tr("Graphismes améliorés","Improved graphics"),true);
-        option_button((SDL_FRect){ox+option_label_width(ow),y+313,ow-option_label_width(ow),36},446,
+        option_row(ox,y+304,ow,tr("Graphismes améliorés","Improved graphics"),true);
+        option_button((SDL_FRect){ox+option_label_width(ow),y+307,ow-option_label_width(ow),36},446,
             tr("Gérer les fichiers…","Manage files…"),false,!pending);
-        option_row(ox, y + 357, ow, tr("Médias de remplacement", "Replacement media"), true);
-        option_button((SDL_FRect) { ox + option_label_width(ow), y + 360, ow - option_label_width(ow), 36 }, 425,
+        option_row(ox, y + 349, ow, tr("Médias de remplacement", "Replacement media"), true);
+        option_button((SDL_FRect) { ox + option_label_width(ow), y + 352, ow - option_label_width(ow), 36 }, 425,
             modern_media_enabled() ? tr("Si disponibles", "When available") : tr("Originaux uniquement", "Originals only"),
             false, !pending);
+        bool alive = living_menu && menu_clockwork;
+        MesFileEntry entry = { .num = alive ? 1 : 0 };
+        const char* value = alive ? tr("Oui", "Yes") : tr("Non", "No");
+        if (option_boolean_file != MES_FILE_HANDLE_INVALID && mes_search(option_boolean_file, &entry)) value = game_text(entry.str);
+        float hx = ox + option_label_width(ow) + 222;
+        option_row(ox, y + 394, ow, tr("Menu animé", "Living menu"), menu_clockwork != NULL);
+        option_button((SDL_FRect) { ox + option_label_width(ow), y + 397, 206, 36 }, LIVING_MENU_ACTION, value, false,
+            !pending && menu_clockwork);
+        button_label(0, tr("La lampe, les rouages et la montre du menu s’animent.", "The menu’s lamp, clockwork and watch move."),
+            (SDL_FRect) { hx, y + 394, ox + ow - hx, 42 }, false, MUTED);
         y += 44;
-        option_section(ox,y+365,ow,tr("Déplacements","Movement"));
-        option_row(ox,y+405,ow,tr("Mode de caméra","Camera mode"),true);
-        option_button((SDL_FRect){ox+option_label_width(ow),y+408,206,36},429,follow_camera?tr("Vue suivie","Follow Camera"):tr("Libre","Free"),false,!pending);
-        text_draw(0,follow_camera?tr("Les touches de direction configurées déplacent le personnage.","Your movement keys move the character."):
-            tr("Les touches de direction configurées déplacent la caméra.","Your movement keys pan the camera."),ox,y+448,MUTED);
+        option_section(ox,y+400,ow,tr("Déplacements","Movement"));
+        option_row(ox,y+437,ow,tr("Mode de caméra","Camera mode"),true);
+        option_button((SDL_FRect){ox+option_label_width(ow),y+440,206,36},429,follow_camera?tr("Vue suivie","Follow Camera"):tr("Libre","Free"),false,!pending);
+        button_label(0,follow_camera?tr("Les touches de direction configurées déplacent le personnage.","Your movement keys move the character."):
+            tr("Les touches de direction configurées déplacent la caméra.","Your movement keys pan the camera."),
+            (SDL_FRect){hx,y+437,ox+ow-hx,42},false,MUTED);
         int edge_speed = scroll_edge_speed_get();
         char edge_value[16];
         snprintf(edge_value, sizeof(edge_value), "%d %%", edge_speed);
@@ -3482,6 +3495,12 @@ void modern_ui_menu_tick(void)
             save_settings();
         }
         break;
+    case LIVING_MENU_ACTION:
+        if (type == MM_WINDOW_OPTIONS && options_tab < 0 && !modern_graphics.deadline) {
+            living_menu = !living_menu;
+            save_settings();
+        }
+        break;
     case 476:case 477:case 478:case 479:
         if(type==MM_WINDOW_OPTIONS && options_tab==0 && !tig_net_is_active()) {
             bool defaults=!modern_options_in_play();
@@ -3866,6 +3885,7 @@ static void save_settings(void)
         fprintf(f,"TextScale=%d\nButtonTextScale=%d\nLevelCap=%d\nXPGain=%d\n",
             text_scale,button_scale,defaults.cap,defaults.rate);
         fprintf(f,"FollowCamera=%d\nSkipMapGeneration=%d\n",(int)follow_camera,(int)skip_map_generation);
+        if (living_menu >= 0) fprintf(f, "LivingMenu=%d\n", living_menu);
         fprintf(f, "SkipHdOffer=%d\nHdMoviesOffered=%d\n", (int)skip_hd_offer, hd_presets_offered);
         fprintf(f,"CompareEquipment=%d\nShowMapNotes=%d\nJournalFavoritesOnly=%d\n",
             (int)inventory_compare,(int)memos_visible,(int)journal_favorites_default);
@@ -3903,6 +3923,7 @@ static void load_settings(void)
 {
     ProgressionRules defaults={50,100};
     text_scale=100;button_scale=0;follow_camera=false;skip_map_generation=false;
+    living_menu = -1;
     skip_hd_offer = false;
     hd_presets_offered = 0;
     inventory_compare=true;memos_visible=true;map_exits_visible=true;journal_favorites_default=false;
@@ -3924,6 +3945,7 @@ static void load_settings(void)
         else if (sscanf(line, "HdMoviesOffered=%d", &value) == 1 && value >= 0 && value < 1 << (MODERN_HD_PRESETS + 1))
             hd_presets_offered = value;
         else if(sscanf(line,"FollowCamera=%d",&value)==1)follow_camera=value==1;
+        else if (sscanf(line, "LivingMenu=%1d %c", &value, &trailing) == 1 && (value == 0 || value == 1)) living_menu = value;
         else if(sscanf(line,"CompareEquipment=%1d %c",&value,&trailing)==1 && (value==0 || value==1))inventory_compare=value==1;
         else if(sscanf(line,"ShowMapExits=%1d %c",&value,&trailing)==1 && (value==0 || value==1))map_exits_visible=value==1;
         else if(sscanf(line,"ShowMapNotes=%1d %c",&value,&trailing)==1 && (value==0 || value==1))memos_visible=value==1;

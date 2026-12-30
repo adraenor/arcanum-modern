@@ -30,8 +30,11 @@ static SDL_Texture* menu_picture_load(const char* path)
     return texture;
 }
 
+#include "modern_menu_motion.inc"
+
 static void menu_scene_release(void)
 {
+    menu_motion_release();
     SDL_DestroyTexture(menu_scene);
     SDL_DestroyTexture(menu_board);
     SDL_DestroyTexture(menu_board_plain);
@@ -45,6 +48,7 @@ static void menu_scene_load(void)
     menu_board = menu_picture_load("modern-ui/menu-board.png");
     menu_board_plain = menu_picture_load("modern-ui/menu-board-plain.png");
     if (!menu_scene || !menu_board || !menu_board_plain) menu_scene_release();
+    else menu_motion_load();
 }
 
 /* On a screen wider than 32:9 the table ends inside it and fades to black. */
@@ -74,6 +78,7 @@ static bool draw_menu_scene(SDL_Texture* board)
     MenuLayout layout = menu_layout(canvas_w, canvas_h);
     fill((SDL_FRect) { 0, 0, canvas_w, canvas_h }, (SDL_Color) { 0, 0, 0, 255 });
     SDL_RenderTexture(renderer, menu_scene, NULL, &layout.scene);
+    draw_menu_motion(layout.scene);
     if (layout.scene.x > 0) menu_scene_fade(layout.scene);
     if (board) SDL_RenderTexture(renderer, board, NULL, &layout.board);
     return true;

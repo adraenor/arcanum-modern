@@ -702,6 +702,7 @@ fn utf8_packs_name_the_encoding_of_older_saves() -> Result<()> {
         ("es", "utf-8", Some("windows-1252")),
         ("fr", "utf-8", Some("windows-1252")),
         ("it", "utf-8", Some("windows-1252")),
+        ("ja", "utf-8", Some("windows-1252")),
         ("pl", "utf-8", Some("windows-1250")),
         ("ru", "utf-8", Some("windows-1251")),
         ("uk", "utf-8", Some("windows-1251")),
@@ -911,6 +912,39 @@ fn published_french_pack() -> Result<()> {
     assert_eq!(environment(root.path())[LANGUAGE], "off");
     assert!(root.path().join("modern-ui/uap-en/active/ready").is_file());
     println!("verified French {} ({} files)", pack.meta.version, pack.files.len());
+    Ok(())
+}
+
+#[test]
+fn published_japanese_pack() -> Result<()> {
+    let Some(src) = std::env::var_os("RENAISSANCE_JAPANESE_PACK_TEST") else {
+        return Ok(());
+    };
+    let _labels = TEST_LABELS.lock().unwrap();
+    let (root, mut store) = fixture("en", false);
+    store.engine = "2.8.0".into();
+    assert!(store.compatible(&store.release("ja").unwrap().meta).is_err());
+    store.engine = "2.8.1".into();
+    if src == "github" {
+        store.choose_game_language("ja", true, &|| false, || true)?;
+    } else {
+        store.install(&regular(Path::new(&src), PACK_LIMIT)?, store.release("ja"))?;
+        store.select("ja")?;
+    }
+    let old = Store::open(root.path(), "2.8.0")?;
+    assert_eq!(old.choice(), "ja");
+    assert_eq!(old.language(), "en");
+    let fresh = Store::open(root.path(), "2.8.1")?;
+    assert_eq!(fresh.load_labels(), "ja");
+    assert_eq!(localized("ja", "Jouer", "Play"), "プレイ");
+    let pack = fresh.local("ja")?;
+    for path in ["global/mes/stat.mes", "module/dlg/01324virgil.dlg",
+        "module/movies/01138.srt", "module/sound/speech/slide/v1_m.srt",
+        "global/tutorial/pack/journal.mes", "notices/credits.txt"] {
+        assert!(pack.files.contains_key(path), "{path}");
+    }
+    fresh.remove("ja")?;
+    assert_eq!(fresh.load_labels(), "en");
     Ok(())
 }
 

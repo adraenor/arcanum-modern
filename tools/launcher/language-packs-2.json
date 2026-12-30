@@ -1,6 +1,6 @@
 {
   "format": 2,
-  "revision": 9,
+  "revision": 10,
   "packs": [
     {
       "format": 1,
@@ -309,6 +309,28 @@
       "repo": "ginkokun/arcanum-renaissance-polish-pack",
       "asset": "arcanum-pl-1.0.0.zip",
       "sha256": "9133c37363e0500176f28d0ac2e3101e92c3ebf341cfe9c41dd7b61f23ca046a"
+    },
+    {
+      "format": 1,
+      "locale": "ja",
+      "name": "日本語",
+      "author": "higesho (Japanese translation) and Arcanum Renaissance contributors (adaptation)",
+      "license": "Free distribution for Arcanum Renaissance with permission from higesho. See notices/credits.txt.",
+      "version": "1.0.0",
+      "minimum": "2.8.1",
+      "maximum": "2.99.99",
+      "editions": [
+        "en"
+      ],
+      "uap": "2.0.2",
+      "hotfix": "1.2.0",
+      "modules": [
+        "Arcanum"
+      ],
+      "encoding": "utf-8",
+      "repo": "adraenor/arcanum-renaissance-japanese-pack",
+      "asset": "arcanum-ja-1.0.0.zip",
+      "sha256": "776d51e748d465610d4f27cffe039bcf70fa1f2a11c1a13336f1d991c106e65a"
     }
   ]
 }

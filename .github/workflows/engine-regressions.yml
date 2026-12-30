@@ -224,9 +224,12 @@ jobs:
       - name: Check that Modern frames keep all four sides on small displays
         if: ${{ !cancelled() }}
         run: python3 tests/test_frame_sides.py
-      - name: Check Modern paragraph line endings
+      - name: Check Modern paragraph wrapping in Japanese, HUD messages and character creation
         if: ${{ !cancelled() }}
-        run: python3 tests/test_modern_paragraph.py
+        run: |
+          python3 tests/test_modern_paragraph.py
+          python3 tests/test_hud_messages.py
+          python3 tests/test_creation_controls.py
       - name: Check that the controller focus lights the brass without drawing over it
         if: ${{ !cancelled() }}
         run: python3 tests/test_focus_glow.py

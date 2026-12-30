@@ -90,6 +90,8 @@
 #include <tig/tig.h>
 
 #include "modern_glyphs.h"
+#include "modern_japanese_text.h"
+#include "modern_japanese.h"
 
 #define FONT_COUNT 7
 #define BUTTON_FONT 5
@@ -519,6 +521,7 @@ static bool make_font(NativeFont* font, unsigned char* data, float size)
     int points[TEXT_GLYPHS];
     for (int i = 0; i < LATIN_COUNT; i++) points[i] = GLYPH_FIRST + i;
     for (int i = 0; i < CYRILLIC_COUNT; i++) points[LATIN_COUNT + i] = CYRILLIC_FIRST + i;
+    points[TEXT_GLYPHS - 2] = 0x2026;
     points[TEXT_GLYPHS - 1] = 0x2116;
 
     NativeFont next = {0};
@@ -553,6 +556,15 @@ static bool make_font(NativeFont* font, unsigned char* data, float size)
                     .x1 = 1, .y1 = 1, .xoff = .05f*h, .yoff = -.79f*h,
                     .xoff2 = .05f*h + w, .yoff2 = .21f*h, .xadvance = w + .1f*h };
             }
+            stbtt_fontinfo face;
+            if (stbtt_InitFont(&face, data, 0)) {
+                int advance, bearing;
+                stbtt_GetCodepointHMetrics(&face, 0x65e5, &advance, &bearing);
+                float em = advance * stbtt_ScaleForPixelHeight(&face, size*next.density);
+                next.glyphs[JP_GLYPH] = (stbtt_packedchar){
+                    .x1 = 1, .y1 = 1, .yoff = -.88f*em, .xoff2 = em,
+                    .yoff2 = .12f*em, .xadvance = em };
+            }
             *font = next;
         }
     }
@@ -569,6 +581,26 @@ static float text_measure(int font_id, const char* text)
         width += font->glyphs[glyph_index(c)].xadvance / font->density;
     }
     return width;
+}
+
+static void text_draw_scaled(int, const char*, float, float, SDL_Color, float);
+
+static void japanese_draw(int c, float pen, float baseline, float height, SDL_Color color)
+{
+    const float pixels = 40.0f;
+    const stbtt_bakedchar* g = japanese_glyph(renderer, book_font_data, c, pixels);
+    if (!g) {
+        if (c != 0x3000 && fonts[0].texture)
+            text_draw_scaled(0, "?", pen, baseline-height, color, height/fonts[0].size);
+        return;
+    }
+    float ratio = height/pixels;
+    SDL_FRect src = { g->x0, g->y0, g->x1-g->x0, g->y1-g->y0 };
+    if (src.w == 0 || src.h == 0) return;
+    SDL_FRect dst = { pen+g->xoff*ratio, baseline+g->yoff*ratio, src.w*ratio, src.h*ratio };
+    SDL_SetTextureColorMod(japanese.texture, color.r, color.g, color.b);
+    SDL_SetTextureAlphaMod(japanese.texture, color.a);
+    SDL_RenderTexture(renderer, japanese.texture, &src, &dst);
 }
 
 static void text_draw_scaled(int font_id, const char* text, float x, float y, SDL_Color color, float scale)
@@ -588,6 +620,8 @@ static void text_draw_scaled(int font_id, const char* text, float x, float y, SD
             scale * (g->yoff2 - g->yoff) / font->density};
         if (c >= PAD_MARK_FIRST && c < PAD_MARK_FIRST + PAD_MARK_COUNT)
             pad_mark_draw(c - PAD_MARK_FIRST, dst, color);
+        else if (japanese_character(c))
+            japanese_draw(c, pen, y+scale*font->size, scale*font->size, color);
         else SDL_RenderTexture(renderer, font->texture, &src, &dst);
         pen += scale * g->xadvance / font->density;
     }
@@ -1244,10 +1278,13 @@ static void wrap_text(const char* input,int style,bool is_entry)
         if(!*p) break;
         const char *start=p,*scan=p,*last_space=NULL,*end=p;
         float width=0;
+        int previous=0;
         int f=(first && chapter<4)?0:1;
         while(*scan && *scan!='\n' && *scan!='\r') {
             const char* prev=scan;
             int c=codepoint(&scan);
+            if(japanese_break(previous,c)) last_space=prev;
+            previous=c;
             float advance=fonts[f].glyphs[glyph_index(c)].xadvance/fonts[f].density;
             if(width+advance>text_width || scan-start>=500) {
                 end=last_space?last_space:prev;
@@ -2043,7 +2080,10 @@ static void main_menu_label(SDL_FRect rect,const char* label,SDL_Color color,boo
             SDL_FRect dst={pen+g->xoff/font->density*scale,
                 y+(font->size+g->yoff/font->density)*scale+(pass?0:1.5f),
                 (g->xoff2-g->xoff)/font->density*scale,(g->yoff2-g->yoff)/font->density*scale};
-            SDL_RenderTexture(renderer,font->texture,&src,&dst);
+            if (japanese_character(c))
+                japanese_draw(c, pen, y+font->size*scale+(pass?0:1.5f), font->size*scale,
+                    pass ? color : (SDL_Color){12,7,3,220});
+            else SDL_RenderTexture(renderer,font->texture,&src,&dst);
             pen+=g->xadvance/font->density*scale;
         }
     }
@@ -2246,10 +2286,13 @@ static int text_paragraph(int font,float line_height,const char* text,SDL_FRect 
         while(*text==' ' || *text=='\t' || *text=='\r') text++;
         if(!*text) break;
         const char *start=text,*scan=text,*space=NULL;
+        int previous=0;
         float width=0;char line[1024];
         // A CRLF is one line ending, not a glyph to measure or draw.
         while(*scan && *scan!='\n' && !(*scan=='\r' && scan[1]=='\n')) {
             const char* before=scan;int c=codepoint(&scan);
+            if(japanese_break(previous,c)) space=before;
+            previous=c;
             float next=fonts[font].glyphs[glyph_index(c)].xadvance/fonts[font].density;
             if((width+next>rect.w || scan-start>1000) && before>start) {scan=space && space>start ? space : before;break;}
             if(*before==' ') space=before;
@@ -4803,6 +4846,7 @@ void modern_ui_exit(void)
     ui_translation_count = 0;
     ui_translation_loaded = false;
     tig_video_set_overlay(NULL);tig_video_set_cursor_overlay(NULL);tig_message_set_native_filter(NULL);
+    japanese_clear();
     for(int i=0;i<FONT_COUNT;i++) {SDL_DestroyTexture(fonts[i].texture);fonts[i].texture=NULL;}
     for(int i=0;i<art_count;i++) if(arts[i].texture)SDL_DestroyTexture(arts[i].texture);
     art_count=0;

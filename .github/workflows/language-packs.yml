@@ -88,6 +88,11 @@ jobs:
         env:
           RENAISSANCE_GERMAN_PACK_TEST: github
         run: cargo test --locked --release -p renaissance-launcher published_german_pack -- --nocapture
+      - name: Install Japanese texts and subtitles on the English edition
+        if: github.event_name != 'pull_request'
+        env:
+          RENAISSANCE_JAPANESE_PACK_TEST: github
+        run: cargo test --locked --release -p renaissance-launcher published_japanese_pack -- --nocapture
       - name: Install the Italian pack on the English edition
         if: github.event_name != 'pull_request'
         env:

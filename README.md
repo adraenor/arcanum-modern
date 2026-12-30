@@ -1,6 +1,6 @@
 # Arcanum Renaissance
 
-**English** · [Français](docs/README.fr.md) · [Deutsch](docs/README.de.md) · [Español](docs/README.es.md) · [Italiano](docs/README.it.md) · [Polski](docs/README.pl.md) · [Русский](docs/README.ru.md) · [Українська](docs/README.uk.md)
+**English** · [Français](docs/README.fr.md) · [Deutsch](docs/README.de.md) · [Español](docs/README.es.md) · [Italiano](docs/README.it.md) · [Polski](docs/README.pl.md) · [Русский](docs/README.ru.md) · [Українська](docs/README.uk.md) · [日本語](docs/README.ja.md)
 
 This English README is the full reference. The other guides cover installation,
 controls and settings specific to each language.
@@ -111,12 +111,13 @@ Back up your saves before changing engines or installing game patches.
 With the English edition, install **UAP 2.0.2** and **Hotfixes 1.2.0** from the launcher.
 In **Game language**, choose [Français](docs/README.fr.md), [Deutsch](docs/README.de.md),
 [Español](docs/README.es.md), [Italiano](docs/README.it.md), [Polski](docs/README.pl.md),
-[Русский](docs/README.ru.md) or [Українська](docs/README.uk.md).
+[Русский](docs/README.ru.md), [Українська](docs/README.uk.md) or [日本語](docs/README.ja.md).
 An **Installed** entry switches immediately; **Download** installs and selects
 the pack. If a language is missing, choose **Manage languages… → Refresh**.
 The launcher sets the encoding automatically. The French and
 [German](https://github.com/adraenor/arcanum-renaissance-german-pack) packs include campaign voices.
 German is available from Renaissance 2.8.0 and includes subtitles for films and ending slides.
+Japanese requires Renaissance 2.8.1 or later and includes Japanese subtitles with English audio.
 
 To import a ZIP offline, place it in `modern-ui/language-packs/`, open
 **Manage languages…**, find the ZIP with the arrows and choose **Import**, then
@@ -521,7 +522,12 @@ no original game data in its standard packages.
   [Michele (MicheleLopsDev)](https://github.com/MicheleLopsDev/arcanum-renaissance-italian-pack).
 - [Polish pack](https://github.com/ginkokun/arcanum-renaissance-polish-pack) by ginkokun, based on the Polish
   edition by Play-It and [Spolszczenie Arcanum 1.7](https://www.moddb.com/mods/spolszczenie-arcanum) by Eselter.
-- **Noto fonts**: [SIL Open Font License](game/modern-ui/FONT-LICENSE.txt).
+- [Japanese pack](https://github.com/adraenor/arcanum-renaissance-japanese-pack) based on
+  [higesho's Japanese translation](https://higesho.github.io/arcanum-ja/)
+  ([original repository](https://github.com/higesho/arcanum-ja)). We adapted some wording
+  with permission and distribute the pack free of charge. Report issues to
+  [Arcanum Renaissance](https://github.com/adraenor/arcanum-modern/issues).
+- **Noto fonts and Japanese glyphs**: [SIL Open Font License](game/modern-ui/FONT-LICENSE.txt).
 - **FFmpeg**: LGPL 2.1 or later. Runtime packages include license notices;
   matching dependency sources and build scripts are distributed as separate
   release assets. See [dependency source packages](docs/development.md).

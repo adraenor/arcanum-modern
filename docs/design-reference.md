@@ -180,7 +180,7 @@ Separate the artwork from the information that changes during play. Paint socket
 | play-panel.png | 1536 × 1024 | Frame for in-game windows. |
 | menu-scene.png | 3346 × 941 | The table behind every menu, as wide as a 32:9 screen. |
 | menu-board.png, menu-board-plain.png | 720 × 941 | The wooden board with and without the logo and buttons, and what lies in front of it. |
-| menu-board-shade.png | 1673 × 168 | How much light the board takes off the table, multiplied over rows 605 to 941 of menu-scene.png at half size. |
+| menu-board-shade.png | 1673 × 181 | How much light the board takes off the table, multiplied over rows 579 to 941 of menu-scene.png at half size. |
 
 The menu pictures are calculated by tools/menu-scene from menu-background.png, main-menu.png and single-player.png. A replacement may have any resolution with the same proportions.
 

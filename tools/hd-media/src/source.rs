@@ -75,7 +75,8 @@ fn reason(response: ureq::Response) -> String {
 /// The service has decided. Asking again at once, renewing the session or going
 /// to another source would work around it, so the next start asks again.
 fn stopped(code: u16, response: ureq::Response) -> anyhow::Error {
-    Stop::Network(format!("HTTP {code}: {}", reason(response))).into()
+    let why = format!("HTTP {code}: {}", reason(response));
+    if code == 503 { Stop::Overloaded(why) } else { Stop::Network(why) }.into()
 }
 
 /// `800/A0021.bik` is the part `800-a0021.bik`; a list never has both cases.
@@ -221,13 +222,19 @@ fn body(response: ureq::Response, offset: u64) -> Result<Body> {
 /// Sends a request to the service. When it says that this client is too fast,
 /// waits as long as it asks, twice at most and no more than a minute in all.
 /// Only a status question, which has a short timeout because a window waits for
-/// it, does not wait.
+/// it, does not wait. Once that was not enough, no later request waits
+/// until the service answers again, so that the player soon reads the reason.
 fn patient(timeout: Duration, send: impl Fn() -> Result<ureq::Response, ureq::Error>) -> Result<ureq::Response> {
     let mut waits = 0;
-    let mut left = Duration::from_secs(if timeout < Duration::from_secs(15) { 0 } else { 60 });
+    let waits_not = timeout < Duration::from_secs(15) || GAVE_UP.get();
+    let mut left = Duration::from_secs(if waits_not { 0 } else { 60 });
     loop {
         let refused = match send() {
             Err(ureq::Error::Status(429, refused)) => refused,
+            Ok(answer) => {
+                GAVE_UP.set(false);
+                return Ok(answer);
+            }
             other => return Ok(other?),
         };
         let pause = refused.header("Retry-After").and_then(|s| s.parse().ok()).map(Duration::from_secs);
@@ -238,10 +245,19 @@ fn patient(timeout: Duration, send: impl Fn() -> Result<ureq::Response, ureq::Er
                 left -= pause;
                 wait(pause);
             }
-            None => bail!(Stop::Network(format!("HTTP 429: {why}"))),
+            None => {
+                GAVE_UP.set(true);
+                bail!(Stop::Overloaded(format!("HTTP 429: {why}")));
+            }
         }
         waits += 1;
     }
+}
+
+thread_local! {
+    /// The service stayed overloaded for as long as this run waits. All
+    /// requests are made from one thread.
+    static GAVE_UP: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 fn wait(pause: Duration) {
@@ -418,6 +434,7 @@ mod tests {
     fn all_waits_for_one_request_fit_into_a_minute() {
         let ask = |pauses: &[u64], timeout: u64| {
             WAITED.take();
+            GAVE_UP.set(false);
             let sent = std::cell::Cell::new(0);
             let answer = patient(Duration::from_secs(timeout), || {
                 let at = sent.replace(sent.get() + 1);
@@ -428,7 +445,7 @@ mod tests {
                 Err(ureq::Error::Status(429, text.parse().unwrap()))
             });
             if let Err(e) = &answer {
-                assert!(matches!(e.downcast_ref(), Some(Stop::Network(_))));
+                assert!(matches!(e.downcast_ref(), Some(Stop::Overloaded(_))));
             }
             (answer.is_ok(), WAITED.take())
         };
@@ -439,6 +456,12 @@ mod tests {
         assert_eq!(ask(&[61], 30), (false, vec![]));
         assert_eq!(ask(&[1, 1, 1], 30), (false, vec![1, 1]));
         assert_eq!(ask(&[1], 5), (false, vec![]));
+        let refused = || Err(ureq::Error::Status(429, "HTTP/1.1 429 Slow\r\nRetry-After: 1\r\n\r\n{\"error\":\"rate_limited\"}".parse().unwrap()));
+        assert!(patient(Duration::from_secs(30), refused).is_err());
+        assert_eq!(WAITED.take(), [] as [u64; 0], "the run has given up waiting");
+        assert!(patient(Duration::from_secs(30), || Ok(ureq::Response::new(200, "OK", "").unwrap())).is_ok());
+        assert!(patient(Duration::from_secs(30), refused).is_err());
+        assert_eq!(WAITED.take(), [1, 1], "the service had answered again");
     }
 
     #[test]

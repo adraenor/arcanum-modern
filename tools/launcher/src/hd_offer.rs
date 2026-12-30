@@ -26,6 +26,7 @@ const NO_SPACE: i32 = 4;
 const UNAVAILABLE: i32 = 5;
 const DAMAGED: i32 = 6;
 const UNSAFE_DRIVE: i32 = 8;
+const OVERLOADED: i32 = 9;
 /// Bits of `HdMoviesOffered`: one for each size, then the pictures.
 const PICTURES_OFFERED: u32 = 1 << SIZES.len();
 
@@ -104,7 +105,7 @@ impl HdOffer {
             offer.chosen = offer.suggested;
             offer.asked = (2 << screen) - 1;
         }
-        if PICTURES.into_iter().all(|name| status.components.get(name).is_none_or(|s| s != "offline")) {
+        if PICTURES.into_iter().all(|name| status.components.get(name).is_none_or(|s| s != "offline" && s != "busy")) {
             offer.asked |= PICTURES_OFFERED;
         }
         (offer.total() > 0).then_some(offer)
@@ -252,6 +253,7 @@ fn failure(language: &str, code: i32) -> String {
             "Pas de connexion. La partie téléchargée est conservée.",
             "No connection. The downloaded part is kept.",
         ),
+        OVERLOADED => ("Forte demande, réessayez plus tard", "High demand, try again later"),
         DAMAGED => ("Le fichier téléchargé est endommagé.", "The downloaded file is damaged."),
         UNSAFE_DRIVE => (
             "Ce type de disque ne permet pas d’installer les fichiers HD sans risque.",

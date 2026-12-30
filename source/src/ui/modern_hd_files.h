@@ -15,6 +15,7 @@ enum {
 typedef enum ModernHdSource {
     MODERN_HD_SOURCE_NONE,
     MODERN_HD_SOURCE_OFFLINE,
+    MODERN_HD_SOURCE_BUSY, /* it answered, but has too much to do */
     MODERN_HD_SOURCE_CACHED,
     MODERN_HD_SOURCE_READY,
 } ModernHdSource;
@@ -41,6 +42,7 @@ enum {
     MODERN_HD_UNAVAILABLE = 5,
     MODERN_HD_DAMAGED = 6,
     MODERN_HD_UNSAFE_DRIVE = 8,
+    MODERN_HD_OVERLOADED = 9,
 };
 
 typedef enum ModernHdJobState {

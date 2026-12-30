@@ -40,9 +40,12 @@ fn suggests_what_suits_the_screen_and_fits() {
         assert_eq!(o.total(), 80_000_000 + (size as u64 + 1) * GB);
     }
     // A list that nobody could reach.
-    let o = offer(&answer("ready", 9 * GB, &PARTS, &[], &["slides"]), (1280, 800)).unwrap();
-    assert_eq!(o.asked & PICTURES_OFFERED, 0);
-    assert!(o.pictures.iter().all(|p| p.0 != "slides"));
+    for source in ["offline", "busy"] {
+        let text = answer("ready", 9 * GB, &PARTS, &[], &["slides"]).replace("offline", source);
+        let o = offer(&text, (1280, 800)).unwrap();
+        assert_eq!(o.asked & PICTURES_OFFERED, 0, "{source}");
+        assert!(o.pictures.iter().all(|p| p.0 != "slides"), "{source}");
+    }
     // Only the movies do not fit: the pictures come now.
     let o = offer(&answer("ready", GB, &PARTS, &[], &[]), (1280, 800)).unwrap();
     assert!(o.missing() > 0 && o.describe("en", true).contains("The pictures will be installed now."));
@@ -56,7 +59,9 @@ fn suggests_what_suits_the_screen_and_fits() {
 #[test]
 fn leaves_the_rest_to_the_game() {
     let screen = (1280, 800);
-    assert!(offer(&answer("offline", 9 * GB, &PARTS, &[], &[]), screen).is_none());
+    for source in ["offline", "busy"] {
+        assert!(offer(&answer(source, 9 * GB, &PARTS, &[], &[]), screen).is_none());
+    }
     assert!(offer(&answer("ready", 9 * GB, &PARTS, &["800"], &[]), screen).is_none());
     let mut installed = PARTS;
     installed[3] = ("portraits", 0, 50_000_000);
@@ -241,6 +246,17 @@ fn play_stops_the_download_and_a_failure_is_shown() -> Result<()> {
         ui.app.set(|v| v.ready = true);
         ui.tick();
         assert!(!ui.view.auto_start() && ui.view.notes("en").contains("No connection."));
+    })?;
+
+    fs::remove_file(root.join("modern-ui/settings.ini"))?;
+    fixture(root, &answer("ready", 9 * GB, &PARTS, &[], &[]), "exit 9")?;
+    run(root, |ui, reach| {
+        reach(ui, "offer", |p| p == Phase::OfferHd);
+        ui.action("install");
+        reach(ui, "failure", |p| p == Phase::HdFailed(OVERLOADED));
+        for (language, text) in [("en", "High demand"), ("fr", "Forte demande"), ("es", "Mucha demanda")] {
+            assert!(ui.view.notes(language).contains(text), "{language}");
+        }
     })?;
     Ok(())
 }

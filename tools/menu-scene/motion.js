@@ -13,10 +13,11 @@ function layerData(draw){const c=mk(GB.w*SCALE,GB.h*SCALE),t=c.getContext("2d",{
 function separate(){
   const W=GB.w*SCALE,n=W*GB.h*SCALE,one=mk(W,GB.h*SCALE),pairs={front:["big","small"],back:["side","ring"]},res={};one.t=one.getContext("2d");one.im=one.t.createImageData(W,GB.h*SCALE);
   const pts=[];for(let i=0;i<n;i++)if(winMask[i])pts.push(i);
+  const hub={};for(const k in hubs)hub[k]=layerData(t=>t.drawImage(hubs[k].c,hubs[k].x,hubs[k].y,hubs[k].s,hubs[k].s));
   const seen={big:[],small:[],side:[],ring:[]};
   for(let m=0;m<TURNS;m++){const a=angles(m*STEP),ov=pairs.front.map(k=>[k,Math.cos(a[k]),Math.sin(a[k])]);plane(gFront,pairs.front,a,null);
-    for(const k in seen){plane(one,[k],a,pairs.back.includes(k)?ov:null);const d=one.im.data,v=new Uint8Array(pts.length*4);
-      pts.forEach((p,j)=>{for(let q=0;q<4;q++)v[j*4+q]=d[p*4+q];});seen[k].push([Math.cos(a[k]),Math.sin(a[k]),v]);}}
+    for(const k in seen){plane(one,[k],a,pairs.back.includes(k)?ov:null);const d=one.im.data,h=hub[k],v=new Uint8Array(pts.length*4);
+      pts.forEach((p,j)=>{const f=h?h[p*4+3]/255:0;for(let q=0;q<3;q++)v[j*4+q]=d[p*4+q]*(1-f)+(h?h[p*4+q]*f:0);v[j*4+3]=255*(1-(1-d[p*4+3]/255)*(1-f));});seen[k].push([Math.cos(a[k]),Math.sin(a[k]),v]);}}
   for(const side in pairs){
     const light=new Float32Array(n*3).fill(1),wheel={},grid={};
     for(const k of pairs[side]){const s=ATLAS[k][2]*SCALE;grid[k]=s;wheel[k]=new Float32Array(s*s*3);}
@@ -65,9 +66,9 @@ function clockwork(){            // everything that moves, in one picture
   put("back",i=>[0,1,2].map(q=>still[i*4+q]/(open[i*4+3]?F[i*3+q]*B[i*3+q]:1)).concat(255));
   put("front",i=>[still[i*4],still[i*4+1],still[i*4+2],255-open[i*4+3]]);
   for(const side of [front,back])for(const k in side.wheel){
-    const w=WH[k],s=ATLAS[k][2]*S,c=spread(side.wheel[k],s,4,0);
+    const w=WH[k],s=ATLAS[k][2]*S,c=spread(side.wheel[k],s,4,0),r=hubs[k]?hubs[k].r-.2:0;
     put(k,(i,X,Y)=>{const dx=X-ATLAS[k][2]/2,dy=Y-ATLAS[k][2]/2;let a=0;for(let j=0;j<9;j++)a+=sample(w,1,0,w.x+dx+(j%3-1)/3/S,w.y+dy+((j/3|0)-1)/3/S)/9;
-      const m=255/Math.max(255,c[i*3],c[i*3+1],c[i*3+2]);return [0,1,2].map(q=>Math.max(0,c[i*3+q]*m)).concat(255*a);});      // a gleam too bright for the picture keeps its colour
+      a=Math.max(a,r?sst(r+.5,r-.5,Math.hypot(dx,dy)):0);const m=255/Math.max(255,c[i*3],c[i*3+1],c[i*3+2]);return [0,1,2].map(q=>Math.max(0,c[i*3+q]*m)).concat(255*a);});      // a gleam too bright for the picture keeps its colour
   }
   x.setTransform(S,0,0,S,0,0);x.imageSmoothingQuality="high";
   {const [X,Y,w,h]=ATLAS.dial,[a,b]=onDial(Math.PI,.56);x.drawImage(dial.O,X,Y,w,h);x.fillStyle="#17110e";x.beginPath();x.ellipse(X+a-dial.x0,Y+b-dial.y0,1.1,.6,0,0,7);x.fill();}

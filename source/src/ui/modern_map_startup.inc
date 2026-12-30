@@ -150,6 +150,14 @@ static bool hd_row_running(const HdDialog* d, int i)
     return download->preset < 0 && hd_part(d, i).wanted;
 }
 
+/* Why nothing can be downloaded, or NULL while the source answers. */
+static const char* hd_unreached(ModernHdSource source)
+{
+    if (source == MODERN_HD_SOURCE_OFFLINE) return tr("Pas de connexion", "No connection");
+    if (source == MODERN_HD_SOURCE_BUSY) return tr("Forte demande, réessayez plus tard", "High demand, try again later");
+    return NULL;
+}
+
 static const char* hd_failure(int code)
 {
     switch (code) {
@@ -157,6 +165,8 @@ static const char* hd_failure(int code)
         return tr("Espace disque insuffisant.", "Not enough disk space.");
     case MODERN_HD_UNAVAILABLE:
         return tr("Pas de connexion. La partie téléchargée est conservée.", "No connection. The downloaded part is kept.");
+    case MODERN_HD_OVERLOADED:
+        return hd_unreached(MODERN_HD_SOURCE_BUSY);
     case MODERN_HD_DAMAGED:
         return tr("Le fichier téléchargé est endommagé.", "The downloaded file is damaged.");
     case MODERN_HD_UNSAFE_DRIVE:
@@ -473,6 +483,8 @@ static float hd_draw_progress(HdDialog* d, float x, float y, float w)
         note = tr("Vous pouvez jouer : le téléchargement continue en arrière-plan.", "You can play now: the download continues in the background.");
     else if (maps)
         note = tr("Si vous arrêtez, les cartes déjà prêtes sont conservées.", "If you stop, the maps already made are kept.");
+    else if (d->media_job && movies->state == MODERN_HD_JOB_FAILED && movies->code == MODERN_HD_OVERLOADED)
+        note = tr("La partie téléchargée est conservée.", "The downloaded part is kept.");
     if (note) y = hd_text(x, y, w, 0, text_line_height(), note, MUTED);
     y += 14;
     /* A download names the files, so they have to be known. */
@@ -523,8 +535,8 @@ static float hd_draw_manage(HdDialog* d, float x, float y, float w)
         } else {
             if (preset->source == MODERN_HD_SOURCE_NONE)
                 available = false;
-            else if (preset->source == MODERN_HD_SOURCE_OFFLINE) {
-                state = tr("Pas de connexion", "No connection");
+            else if (hd_unreached(preset->source)) {
+                state = hd_unreached(preset->source);
                 available = false;
             } else if ((missing = hd_need_missing(d, preset->needed, i)) != 0) {
                 state = hd_missing(space, sizeof(space), missing);
@@ -557,7 +569,7 @@ static float hd_draw_manage(HdDialog* d, float x, float y, float w)
     else if (busy)
         SDL_strlcpy(text, d->task_removes ? tr("Suppression…", "Deleting…") : tr("Vérification…", "Checking…"), sizeof(text));
     else if (!listed && d->media_on && d->files.known)
-        SDL_strlcpy(text, d->files.source == MODERN_HD_SOURCE_NONE ? tr("Rien n’est encore proposé au téléchargement.", "Nothing is available for download yet.") : tr("Pas de connexion", "No connection"), sizeof(text));
+        SDL_strlcpy(text, d->files.source == MODERN_HD_SOURCE_NONE ? tr("Rien n’est encore proposé au téléchargement.", "Nothing is available for download yet.") : hd_unreached(d->files.source) ? hd_unreached(d->files.source) : tr("Pas de connexion", "No connection"), sizeof(text));
     else if (d->files.known)
         SDL_snprintf(text, sizeof(text), tr("Libre : %s", "Free %s"), hd_size(size, sizeof(size), d->files.free_bytes));
     else
@@ -1110,10 +1122,10 @@ static bool hd_offer_media(HdDialog* d)
     modern_hd_drop_unreachable(files);
     /* Each is asked about once, even when there is nothing to offer, but not
      * while its list could not be reached. */
-    int asked = hd_presets_offered | (ask_movies && files->presets[screen].source != MODERN_HD_SOURCE_OFFLINE ? 1 << screen : 0);
+    int asked = hd_presets_offered | (ask_movies && !hd_unreached(files->presets[screen].source) ? 1 << screen : 0);
     bool reached = true;
     for (int i = 0; i < MODERN_HD_PICTURES; i++)
-        reached = reached && files->pictures[i].source != MODERN_HD_SOURCE_OFFLINE;
+        reached = reached && !hd_unreached(files->pictures[i].source);
     if (ask_pictures && reached) asked |= PICTURES_OFFERED;
     if (asked != hd_presets_offered) {
         hd_presets_offered = asked;

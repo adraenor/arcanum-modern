@@ -149,12 +149,14 @@ connection, both stay agreed to and continue later.
 | 6 | Size or SHA-256 mismatch at the source |
 | 7 | Stopped with the game |
 | 8 | The drive did not prove that it moves a file without replacing another one |
+| 9 | The service is overloaded or paused (429, 503); partial files are kept |
 
 `--component media` takes the portraits, the story slides and then the movies as one job. Each keeps its own state, one that fails does not stop the others,
 and the first failure gives the exit code. Every choice is recorded before the first
 download. `install` without `--preset` continues all that was agreed to, `--instead`
 without a movie size gives up unfinished movies, and `--pictures-only` leaves them for
-later. `status` names the source of each component in a line `component NAME SOURCE`.
+later. `status` names the source of each component in a line `component NAME SOURCE`:
+`none`, `offline`, `busy` (the service answered 429 or 503), `cached` or `ready`.
 A component that cannot be used is named in `helper.log` and missing from that answer. With `--source PLACE` the pictures
 are expected in `PLACE/pictures/<component>/`.
 
@@ -297,7 +299,8 @@ service answers `session_expired`. When the answer is `rate_limited`, an install
 waits as long as `Retry-After` says, at most twice and at most 60 seconds in all
 for one request (the session, the list or one part); a longer wait ends the run,
 and `status` never waits. There is no common limit for a whole install: each later
-request has its own minute. Any other refusal ends this run without another
+request has its own minute, until one was not enough: after that the run does not wait
+until the service answers again. Any other refusal ends this run without another
 source, and the next start asks again. That includes redirects, which are not
 followed, every other status that is not a session or a part, with or without a
 readable reason, and an unusable session. The one exception is 416 for the rest

@@ -68,7 +68,7 @@ static ModernHdPreset* hd_part(ModernHdFiles* files, const char* name)
 
 static bool hd_source(const char* word, ModernHdSource* source)
 {
-    static const char* const sources[] = { "none", "offline", "cached", "ready" };
+    static const char* const sources[] = { "none", "offline", "busy", "cached", "ready" };
     for (int i = 0; i < (int)SDL_arraysize(sources); i++) {
         if (SDL_strcmp(word, sources[i]) != 0) continue;
         *source = (ModernHdSource)i;
@@ -264,7 +264,7 @@ bool modern_hd_status_finish(SDL_Process* process, ModernHdFiles* files)
     bool ok = text && code == 0 && modern_hd_parse_status(text, files);
     if (!ok) SDL_zerop(files);
     /* The helper's own failures have small codes; anything else comes from the system. */
-    if (process) hd_blocked = !ok && (code < 0 || code > MODERN_HD_UNSAFE_DRIVE);
+    if (process) hd_blocked = !ok && (code < 0 || code > MODERN_HD_OVERLOADED);
     SDL_free(text);
     SDL_DestroyProcess(process);
     return ok;

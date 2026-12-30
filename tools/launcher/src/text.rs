@@ -245,6 +245,7 @@ fn spanish(en: &str) -> &str {
         "No connection. The downloaded part is kept." => {
             "Sin conexión. Se conserva la parte descargada."
         }
+        "High demand, try again later" => "Mucha demanda, inténtalo más tarde",
         "The downloaded file is damaged." => "El archivo descargado está dañado.",
         "HD files cannot be installed safely on this type of drive." => {
             "En este tipo de unidad no se pueden instalar los archivos HD de forma segura."

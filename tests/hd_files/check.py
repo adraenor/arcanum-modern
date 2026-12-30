@@ -217,7 +217,7 @@ class HdFiles(unittest.TestCase):
 
     def test_a_part_without_a_source_is_not_offered(self):
         self.publish_pictures()
-        for state in 'none', 'offline':
+        for state in 'none', 'offline', 'busy':
             with self.subTest(state=state):
                 self.change_status(f'component movies {state}')
                 self.run_dialog('expect:movies=0', 'expect:advanced=0', 'expect:parts=2', 'key:esc')
@@ -225,6 +225,22 @@ class HdFiles(unittest.TestCase):
         self.run_dialog('click:start')
         self.assert_pictures(*PICTURES)
         self.assertEqual(self.installed(), set())
+
+    def test_a_part_that_was_not_reached_is_not_noted_as_offered(self):
+        self.publish_pictures()
+        settings = self.game/'modern-ui/settings.ini'
+        for state, bits in ('ready', 8|1), ('offline', 1), ('busy', 1):
+            with self.subTest(state=state):
+                settings.unlink(missing_ok=True)
+                self.change_status(f'component portraits {state}')
+                self.run_dialog('expect:movies=1', 'key:esc')
+                self.assertIn(f'HdMoviesOffered={bits}', settings.read_text().split())
+        for state, bits in ('offline', 8), ('busy', 8):
+            with self.subTest(movies=state):
+                settings.unlink(missing_ok=True)
+                self.change_status(f'component movies {state}')
+                self.run_dialog('expect:movies=0', 'key:esc')
+                self.assertIn(f'HdMoviesOffered={bits}', settings.read_text().split())
 
     def test_an_unusable_folder_of_one_kind_leaves_the_rest(self):
         self.publish_pictures()
@@ -457,6 +473,24 @@ class HdFiles(unittest.TestCase):
         self.run_dialog('click:start', 'wait:movies=failed', 'expect:code=8', 'expect:retry=1',
                         self.shot('20-unsafe-drive'), 'click:play')
         self.assertFalse(self.installed())
+
+    def test_an_overloaded_service_is_named(self):
+        """Not as a missing connection. What was received and agreed to stays."""
+        helper = self.game/'ArcanumModern/hd/hd-media-helper'
+        good = helper.read_text()
+        helper.write_text(good.replace('exec', '[ "$1" = install ] && exit 9\nexec', 1))
+        self.run_dialog('click:start', 'wait:movies=failed', 'expect:code=9', 'expect:retry=1',
+                        self.shot('31-overloaded'), 'click:play')
+        settings = self.game/'modern-ui/settings.ini'
+        settings.unlink(missing_ok=True)
+        self.run_dialog('key:esc')
+        settings.unlink(missing_ok=True)
+        helper.write_text('#!/bin/sh\n'+f'"{options.helper}" "$@" --assume-free 20000000000 | sed "s/ready$/busy/"\n')
+        self.assertIn('never opened', self.run_dialog('key:esc', ok=False))
+        self.assertNotIn('HdMoviesOffered=1', settings.read_text() if settings.exists() else '')
+        self.run_dialog('wait:idle', 'expect:source=busy', self.shot('32-manage-overloaded'), 'key:esc', manage=True)
+        helper.write_text(good)
+        self.run_dialog('expect:movies=1', 'key:esc')
 
     def test_a_damaged_file_is_reported_and_can_be_retried(self):
         bad = self.source/'800'/MOVIES[0]
@@ -890,6 +924,11 @@ exit $code
                 self.run_dialog(self.shot(f'text-{scale}-offer'), 'click:advanced', self.shot(f'text-{scale}-advanced'), 'key:esc',
                                 'wait:offer=maps', self.shot(f'text-{scale}-maps'), 'key:esc', scale=scale, maps=True)
                 self.run_dialog('wait:idle', self.shot(f'text-{scale}-manage'), 'key:esc', scale=scale, manage=True)
+                helper = self.game/'ArcanumModern/hd/hd-media-helper'
+                good = helper.read_text()
+                helper.write_text(good.replace('exec', '[ "$1" = install ] && exit 9\nexec', 1).replace(' --assume-free ', ' --assume-free 9'))
+                self.run_dialog('click:start', 'wait:movies=failed', self.shot(f'text-{scale}-overloaded'), 'click:play', scale=scale)
+                helper.write_text(good)
 
 
 if __name__ == '__main__':

@@ -190,8 +190,8 @@ static void probe_expect(const char* text)
     else if (SDL_strcmp(name, "confirm") == 0)
         ok = d->confirm == (*value == '-' ? -1 : probe_action(value) - HD_PRESET);
     else if (SDL_strcmp(name, "source") == 0) {
-        static const char* const sources[] = { "none", "offline", "cached", "ready" };
-        ok = (int)d->files.source == probe_name(value, sources, 4);
+        static const char* const sources[] = { "none", "offline", "busy", "cached", "ready" };
+        ok = (int)d->files.source == probe_name(value, sources, SDL_arraysize(sources));
     } else if (SDL_strcmp(name, "running") == 0)
         ok = hd_row_running(d, probe_action(value) - HD_PRESET);
     else if (SDL_strcmp(name, "parts") == 0) { /* how many are named in the offer */

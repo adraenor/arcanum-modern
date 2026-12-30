@@ -2000,6 +2000,8 @@ fn no_refusal_of_the_service_is_retried_or_taken_to_a_mirror() {
         reply("307 Temporary Redirect", moved, "<html>"),
         reply("403 Forbidden", "", "<html>not json"),
         reply("503 Service Unavailable", "", "{\"error\":"),
+        reply("503 Service Unavailable", "", r#"{"error":"downloads_paused"}"#),
+        reply("429 Too Many Requests", "", "<html>the day's requests are used up"),
         reply("204 No Content", "", ""),
     ];
     let of_session = [
@@ -2023,10 +2025,43 @@ fn no_refusal_of_the_service_is_retried_or_taken_to_a_mirror() {
         let mut store = crate::store::Store::new(&f.game).unwrap();
         store.retry = std::time::Duration::ZERO;
         let error = store.install(&sources, &list, "800").expect_err(refusal);
-        assert_eq!(crate::exit_code(&error), UNAVAILABLE, "{at}: {refusal}");
+        let later = ["HTTP/1.1 503", "HTTP/1.1 429"].iter().any(|s| refusal.starts_with(s));
+        let code = if later { crate::OVERLOADED } else { UNAVAILABLE };
+        assert_eq!(crate::exit_code(&error), code, "{at}: {refusal}");
         let asked = asked.lock().unwrap();
         assert_eq!(asked.iter().filter(|p| p.ends_with(at)).count(), 1, "{at}: {refusal}");
         assert!(!f.at("hd-movies/800/a.bik").exists(), "{at}: {refusal}");
+    }
+}
+
+/// An overloaded service is named as such, not as a missing connection, and what
+/// the player agreed to is kept.
+#[test]
+fn an_overloaded_service_is_told_apart_from_no_connection() {
+    for refusal in [
+        reply("429 Too Many Requests", "Retry-After: 3600\r\n", r#"{"error":"rate_limited"}"#),
+        reply("503 Service Unavailable", "", r#"{"error":"new_sessions_paused"}"#),
+    ] {
+        let f = Fixture::new();
+        let (address, asked) = service(move |_, _| refusal.clone());
+        let status = |source: &str| {
+            let args = ["status", "--component", "media", "--refresh", "--source", source, "--game", f.game.to_str().unwrap()];
+            crate::media_status(&Args::parse(args.map(String::from).into_iter()).unwrap().unwrap()).unwrap()
+        };
+        let busy = status(&address);
+        assert_eq!((busy.source, busy.components.iter().all(|c| c.1 == "busy")), ("busy", true));
+        assert_eq!(asked.lock().unwrap().len(), 1, "the other components do not ask as well");
+        assert_eq!(status(f.source.join("none").to_str().unwrap()).source, "offline");
+        assert_eq!(f.run_from(&address, &["install", "--preset", "800"]), crate::OVERLOADED);
+        assert_eq!(fs::read_to_string(f.at("hd-media/wanted")).unwrap().trim(), "800");
+    }
+    let of = |source| crate::Status {
+        source, free: 0, maps: 0, wanted: vec![], presets: vec![], problems: vec![], stale: 0, components: vec![],
+    };
+    for (first, second, both) in [("none", "busy", "busy"), ("busy", "offline", "busy"), ("busy", "ready", "ready")] {
+        let mut all = of(first);
+        all.join(of(second));
+        assert_eq!(all.source, both, "{first} and {second}");
     }
 }
 

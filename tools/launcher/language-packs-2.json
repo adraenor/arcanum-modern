@@ -404,7 +404,7 @@
       "name": "Polski",
       "author": "Play-It (Polish edition), Eselter (Spolszczenie Arcanum 1.7); Arcanum Renaissance contributors",
       "license": "See notices/credits.txt and notices/aid-mit.txt. Third-party terms are unchanged.",
-      "version": "1.0.3",
+      "version": "1.0.4",
       "minimum": "2.7.4",
       "maximum": "2.99.99",
       "editions": [
@@ -417,8 +417,8 @@
       ],
       "encoding": "utf-8",
       "repo": "ginkokun/arcanum-renaissance-polish-pack",
-      "asset": "arcanum-pl-1.0.3.zip",
-      "sha256": "9899d9af8636f0a370f1bde1aaa3174ad5dd83587d3ae326410568c38a353659"
+      "asset": "arcanum-pl-1.0.4.zip",
+      "sha256": "8b9b5428536391b602d6e706b1bc26573f2e85ed5c6acf7b96818c650bf0ad9a"
     },
     {
       "format": 1,
@@ -426,7 +426,7 @@
       "name": "Українська",
       "author": "Artem Sylchuk (lu4nik, Arcanum UA); Arcanum Renaissance contributors",
       "license": "Arcanum UA text adaptation: CC BY-NC-SA 4.0; see notices/arcanum-ua.txt, notices/credits.txt and notices/aid-mit.txt.",
-      "version": "1.0.12",
+      "version": "1.0.13",
       "minimum": "2.7.4",
       "maximum": "2.9.9",
       "editions": [
@@ -439,8 +439,8 @@
       ],
       "encoding": "utf-8",
       "repo": "ginkokun/arcanum-renaissance-ukrainian-pack",
-      "asset": "arcanum-uk-1.0.12.zip",
-      "sha256": "c6863e87c20ea040a3599e2705650c3d83aa80c886a375c8938b0a241d4415ba"
+      "asset": "arcanum-uk-1.0.13.zip",
+      "sha256": "81eef51d482e531ab7487ecbd35c57c8747ae58fbfb232e3c7359ab60018f709"
     },
     {
       "format": 1,
@@ -448,7 +448,7 @@
       "name": "Русский",
       "author": "Double G / Gentle_Giant (Grand Fix 1.3, co-author eml78), Thorn (Mini Fix GG2); Arcanum Renaissance contributors",
       "license": "See notices/credits.txt and notices/aid-mit.txt. Third-party terms are unchanged.",
-      "version": "1.0.10",
+      "version": "1.0.11",
       "minimum": "2.7.4",
       "maximum": "2.9.9",
       "editions": [
@@ -461,8 +461,8 @@
       ],
       "encoding": "utf-8",
       "repo": "ginkokun/arcanum-renaissance-russian-pack",
-      "asset": "arcanum-ru-1.0.10.zip",
-      "sha256": "20a577c660e60ae995391c64e7da509a5931f3aedc8cb7eb9c787da1eae6a7a0"
+      "asset": "arcanum-ru-1.0.11.zip",
+      "sha256": "26d89614ecd39a69cb26292feb301759635621dd452d939de4994eee800de5e9"
     }
   ]
 }

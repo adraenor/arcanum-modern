@@ -10,6 +10,13 @@ on:
       - 'shared/*.rs'
       - 'shared/Cargo.toml'
       - 'tools/uap/**'
+      - 'tools/hd-media/**'
+      - 'tools/build-hd-media-manifest.py'
+      - 'tools/check-hd-movie-list.py'
+      - 'tests/test_hd_media_manifest.py'
+      - 'tests/test_hd_movie_list.py'
+      - 'tools/sign-hd-catalogue.py'
+      - 'tests/test_hd_catalogue_signing.py'
       - 'tools/launcher/**'
       - 'tools/community-service/**'
       - 'tools/build-rust.py'
@@ -31,6 +38,13 @@ on:
       - 'shared/*.rs'
       - 'shared/Cargo.toml'
       - 'tools/uap/**'
+      - 'tools/hd-media/**'
+      - 'tools/build-hd-media-manifest.py'
+      - 'tools/check-hd-movie-list.py'
+      - 'tests/test_hd_media_manifest.py'
+      - 'tests/test_hd_movie_list.py'
+      - 'tools/sign-hd-catalogue.py'
+      - 'tests/test_hd_catalogue_signing.py'
       - 'tools/launcher/**'
       - 'tools/community-service/**'
       - 'tools/build-rust.py'
@@ -55,7 +69,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, windows-2022, macos-15]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Build sample and export catalogue
@@ -72,7 +86,40 @@ jobs:
         env:
           RENAISSANCE_PACK_CANDIDATE: ../../dist/arcanum-de-demo-1.0.0.zip
           RUST_TEST_THREADS: '1'
-        run: cargo test --locked --workspace --release
+        run: cargo test --locked --workspace --release -- --skip interruptions
+      - name: Test interrupted HD file changes
+        run: cargo test --locked --release -p hd-media-helper interruptions
+      - name: Test HD file lists
+        run: |
+          python3 -B tests/test_hd_media_manifest.py
+          python3 -B tests/test_hd_movie_list.py
+      - name: Test HD catalogue signing (Linux)
+        if: runner.os == 'Linux'
+        run: python3 -B tests/test_hd_catalogue_signing.py
+      - name: Test HD files on FAT32 (Linux), and on exFAT and FAT32 or their refusal (macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          volume="$RUNNER_TEMP/volume"
+          image="$RUNNER_TEMP/volume.dmg"
+          mkdir "$volume"
+          check() { TMPDIR="$volume" cargo test --locked --release -p hd-media-helper -- "$@"; }
+          if [ "$RUNNER_OS" = macOS ]; then
+            for format in exFAT 'MS-DOS FAT32'; do
+              hdiutil create -quiet -size 100m -fs "$format" -volname HDTEST -ov "$image"
+              hdiutil attach -quiet -nobrowse -mountpoint "$volume" "$image"
+              # Depends on the driver; the test proves either answer.
+              HD_TEST_VOLUME=1 check this_drive_moves --nocapture
+              hdiutil detach -quiet "$volume"
+            done
+          else
+            truncate -s 100M "$image"
+            mkfs.vfat -F 32 "$image"
+            sudo mount -o "loop,uid=$(id -u),gid=$(id -g)" "$image" "$volume"
+            check --skip linked # Linux has no links on FAT.
+            sudo umount "$volume"
+          fi
       - name: Install published Spanish release and migrate legacy Spanish
         if: github.event_name != 'pull_request'
         env:

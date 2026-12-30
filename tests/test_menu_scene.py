@@ -28,6 +28,9 @@ for name, width in (('menu-scene', 3346), ('menu-board', 720), ('menu-board-plai
     size = struct.unpack('>II', header[16:24])
     assert size[0] * 941 == size[1] * width, (name, size)
     assert header[25] == 6, f'{name} needs an alpha channel'
+header = (root / 'game/modern-ui/menu-board-shade.png').read_bytes()[:26]
+size = struct.unpack('>II', header[16:24])
+assert abs(size[0] * 336 - size[1] * 3346) <= size[1], size
 
 code = r"""
 #include <assert.h>
@@ -46,19 +49,20 @@ typedef struct { int kind; } SDL_Texture;
 typedef struct { int kind; } SDL_Surface;
 typedef struct { int unused; } SDL_Renderer;
 typedef enum { SDL_SCALEMODE_NEAREST, SDL_SCALEMODE_LINEAR } SDL_ScaleMode;
+typedef enum { SDL_BLENDMODE_BLEND, SDL_BLENDMODE_MOD } SDL_BlendMode;
 static SDL_Renderer* renderer;
 static float canvas_w, canvas_h, menu_background_width = 1672, menu_background_height = 941;
 static SDL_Texture old_background = { 9 }, *menu_background = &old_background;
 
-enum { SCENE = 1, BOARD, PLAIN };
-static SDL_Texture textures[4];
-static SDL_Surface surfaces[4];
-static int missing, broken, alive, surfaces_alive, drawn[8], count, black, shades;
+enum { SCENE = 1, BOARD, PLAIN, SHADE };
+static SDL_Texture textures[5];
+static SDL_Surface surfaces[5];
+static int missing, broken, alive, surfaces_alive, drawn[8], count, black, shades, multiplied;
 static SDL_FRect at[8];
 static float shade_from, shade_to;
 static SDL_Surface* SDL_LoadPNG(const char* path)
 {
-    int kind = strstr(path, "scene") ? SCENE : strstr(path, "plain") ? PLAIN : BOARD;
+    int kind = strstr(path, "scene") ? SCENE : strstr(path, "plain") ? PLAIN : strstr(path, "shade") ? SHADE : BOARD;
     assert(!strncmp(path, "modern-ui/menu-", 15));
     if (kind == missing) return NULL;
     surfaces_alive++; surfaces[kind].kind = kind; return &surfaces[kind];
@@ -68,6 +72,8 @@ static SDL_Texture* SDL_CreateTextureFromSurface(SDL_Renderer* r, SDL_Surface* s
 static void SDL_DestroySurface(SDL_Surface* s) { assert(s); surfaces_alive--; }
 static void SDL_DestroyTexture(SDL_Texture* t) { if (t) alive--; }
 static bool SDL_SetTextureScaleMode(SDL_Texture* t, SDL_ScaleMode m) { (void)t; assert(m == SDL_SCALEMODE_LINEAR); return true; }
+static bool SDL_SetTextureBlendMode(SDL_Texture* t, SDL_BlendMode m)
+{ assert(t->kind == SHADE && m == SDL_BLENDMODE_MOD); multiplied++; return true; }
 static bool SDL_RenderTexture(SDL_Renderer* r, SDL_Texture* t, const SDL_FRect* from, const SDL_FRect* to)
 { (void)r; assert(!from && count < 8); drawn[count] = t->kind; at[count++] = *to; return true; }
 static bool SDL_RenderGeometry(SDL_Renderer* r, SDL_Texture* t, const SDL_Vertex* v, int n, const int* order, int orders)
@@ -93,19 +99,21 @@ int main(void)
     static const float shapes[][2] = { { 1024, 768 }, { 1280, 800 }, { 1920, 1080 }, { 2560, 1080 }, { 3440, 1440 }, { 3840, 1080 } };
     const int total = sizeof(shapes) / sizeof(*shapes);
     menu_scene_load();
-    assert(menu_scene && menu_board && menu_board_plain && alive == 3 && !surfaces_alive);
+    assert(menu_scene && menu_board && menu_board_plain && menu_board_shade && alive == 4 && !surfaces_alive && multiplied == 1);
     for (int i = 0; i < total; i++) for (int plain = 0; plain < 2; plain++) {
         screen(shapes[i][0], shapes[i][1]);
         assert(draw_menu_scene(plain ? menu_board_plain : menu_board));
-        assert(black == 1 && count == 2 && drawn[0] == SCENE && drawn[1] == (plain ? PLAIN : BOARD) && !shades);
+        assert(black == 1 && count == 3 && drawn[0] == SCENE && drawn[1] == SHADE && drawn[2] == (plain ? PLAIN : BOARD) && !shades);
         /* No black bars, and nothing stretched. */
         assert(at[0].x <= .01f && at[0].x + at[0].w >= canvas_w - .01f && !at[0].y && at[0].h == canvas_h);
-        assert(near(at[0].w / at[0].h, 3346 / 941.f) && near(at[1].w / at[1].h, 720 / 941.f));
-        assert(near(at[0].x + at[0].w / 2, canvas_w / 2) && near(at[1].x + at[1].w / 2, canvas_w / 2));
+        assert(near(at[0].w / at[0].h, 3346 / 941.f) && near(at[2].w / at[2].h, 720 / 941.f));
+        assert(near(at[0].x + at[0].w / 2, canvas_w / 2) && near(at[2].x + at[2].w / 2, canvas_w / 2));
+        /* The shadow of the board lies on the rows of the table, from edge to edge. */
+        assert(at[1].x == at[0].x && at[1].w == at[0].w && near(at[1].y, canvas_h * 605 / 941) && near(at[1].y + at[1].h, canvas_h));
         SDL_FRect bounds = main_menu_bounds(), all = { 0, 0, canvas_w, canvas_h };
         for (int row = 0; row < 4; row++) {
             SDL_FRect plaque = main_menu_plaque(bounds, row);
-            assert(within(plaque, at[1]) && within(plaque, all));
+            assert(within(plaque, at[2]) && within(plaque, all));
         }
         /* From 16:9 on the board and the plaques are exactly where they were. */
         float scale = fminf(canvas_w / 1672, canvas_h / 941);
@@ -113,21 +121,21 @@ int main(void)
             assert(near(bounds.x, (canvas_w - 1672 * scale) / 2) && near(bounds.y, 0) && near(bounds.w, 1672 * scale));
         else assert(bounds.h == canvas_h && bounds.w > 1672 * scale);
     }
-    /* Menus without the board show the table alone. */
+    /* Menus without the board show the table alone, and no shadow of a board. */
     screen(1920, 1080); draw_menu_background();
     assert(count == 1 && drawn[0] == SCENE);
     /* Wider than the picture: the table fades to black on both sides. */
     screen(5120, 1080); assert(draw_menu_scene(menu_board));
     assert(shades == 2 && at[0].x > 0 && near(at[0].x + at[0].w / 2, canvas_w / 2));
-    assert(shade_from == at[0].x && shade_to > shade_from && shade_to < at[1].x);
+    assert(shade_from == at[0].x && shade_to > shade_from && shade_to < at[2].x);
     menu_scene_release();
-    assert(!alive && !menu_scene && !menu_board && !menu_board_plain);
+    assert(!alive && !menu_scene && !menu_board && !menu_board_plain && !menu_board_shade);
 
     /* One picture missing or unusable: nothing leaks and every menu is as before. */
-    for (int kind = SCENE; kind <= PLAIN; kind++) for (int unusable = 0; unusable < 2; unusable++) {
+    for (int kind = SCENE; kind <= SHADE; kind++) for (int unusable = 0; unusable < 2; unusable++) {
         missing = unusable ? 0 : kind; broken = unusable ? kind : 0;
         menu_scene_load();
-        assert(!menu_scene && !menu_board && !menu_board_plain && !alive && !surfaces_alive);
+        assert(!menu_scene && !menu_board && !menu_board_plain && !menu_board_shade && !alive && !surfaces_alive);
         screen(1280, 800); assert(!draw_menu_scene(menu_board) && !count && !black);
         draw_menu_background();
         SDL_FRect bounds = main_menu_bounds();

@@ -49,6 +49,7 @@ jobs:
             /game/modern-ui/menu-scene.png
             /game/modern-ui/menu-board.png
             /game/modern-ui/menu-board-plain.png
+            /game/modern-ui/menu-board-shade.png
             /game/modern-ui/subtitles/
             /resources/aid/
             /resources/tutorial/

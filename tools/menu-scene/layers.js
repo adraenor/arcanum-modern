@@ -17,7 +17,7 @@ function boardShade(c){          // the light that the board takes off the table
   const o=mk(WIDTH/2,168),x=o.getContext("2d");x.imageSmoothingQuality="high";x.fillStyle="#fff";x.fillRect(0,0,o.width,1);x.drawImage(c,0,605,WIDTH,336,0,0,o.width,168);return o;
 }
 async function board(picture){   // the board, its stand, and the gun and the dagger in front of them
-  mm=agedFrame(await load(picture));plaque=makePlaque();return putFront();
+  mm=await load(picture);plaque=makePlaque();return putFront();
 }
 async function layers(pictures){
   await start(pictures);

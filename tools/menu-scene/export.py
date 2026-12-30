@@ -5,7 +5,7 @@
 
 scene.js calculates the table, layers.js cuts it into files, and a headless Chrome,
 Chromium or Edge runs both. The numerals of the watch need the Georgia font, which
-Windows and macOS have; without it the dial looks different. A run takes under a minute.
+Windows and macOS have; without it the dial looks different. A run takes about a minute.
 """
 import argparse
 import base64

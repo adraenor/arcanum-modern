@@ -1,9 +1,10 @@
 /* The table of the main menu: its light, wood, watch and clockwork, calculated from
  * upstream's own menu-background.png, main-menu.png and single-player.png.
  *
- * Upstream's pictures give the things, their places and the colour of the wood. The
- * wood itself, the light and the shadows are calculated, and the brass goes as dark as
- * it is after many years of use: a table without the board,
+ * Upstream's pictures give the things, their shapes and their places. The wood of the
+ * table, the light and the shadows are calculated from one lamp on the left, one orb on
+ * the right and a dim room, and every surface shines as its material does: old wood,
+ * tarnished brass, worn steel, bone, leather, glass. There is a table without the board,
  * and the shade of the board as a picture of its own. export.py runs this in a headless
  * browser and layers.js cuts the result into the files the engine loads. Coordinates
  * are pixels of the 1672x941 picture. */
@@ -79,19 +80,47 @@ function makePlaque(){
   y.putImageData(im,0,700);
   y.globalCompositeOperation="destination-in";y.filter="blur(4px)";shape(y,[[-20,722],[46,732],[90,741],[113,752],[120,776],[126,800],[118,822],[92,838],[66,847],[-20,847]]);y.fill();
   x.globalCompositeOperation="source-atop";x.drawImage(m,0,0);
+  x.globalCompositeOperation="source-over";lightBoard(x);
   // the stand presses on the table: a narrow dark line along its lower edge
   x.globalCompositeOperation="destination-over";x.filter="blur(1.6px)";x.globalAlpha=.9;x.translate(0,2);round(x,STAND);x.fill();x.resetTransform();
   return c;
 }
+// The board in the light of this table: the lamp on its left, the orb on its right. Upstream painted cold gleams on the
+// lamp's side and none beside the orb. The title and the plaques inside the brass stay as the game draws them.
+const NEAR={lamp:[-179,345,140],orb:[738,300,140]};      // where the lights are, in pixels of the board
+function lightBoard(x){
+  const w=720,h=PH,im=x.getImageData(0,0,w,h),d=im.data,v=new Float32Array(w*h);
+  for(let i=0;i<w*h;i++)v[i]=.2126*LIN[d[i*4]]+.7152*LIN[d[i*4+1]]+.0722*LIN[d[i*4+2]];
+  const b=gaussCols(gaussRows(v,w,h,5),w,h,5),wide=gaussCols(gaussRows(v.map((q,i)=>Math.max(0,q-1.35*b[i])),w,h,3),w,h,3),half=(t,m,r)=>clamp((t-m)/r,-.96,.96);
+  for(let y=0;y<h;y++)for(let X=0;X<w;X++){const i=y*w+X,k=i*4;if(!d[k+3]||X>=143&&X<=577&&y>=108&&y<=721&&!((X<182||X>540)&&y<153))continue;
+    const side=X<143?1:X>577?2:0,top=y<108,low=y>721&&y<746,rope=X>=116&&X<=608&&y>=83&&y<746,corner=rope&&(X<182||X>540)&&y<153,r=d[k],g=d[k+1],bl=d[k+2];
+    // which way the surface looks: the brass is a half-round rope, the edge of the board is rounded, the stand is a disc
+    let nx=0,ny=0,brass=rope?1:0;
+    if(corner)brass=Math.max(sst(.52,.62,g/(r+1)),sst(.75,.9,bl/(r+1))*sst(30,60,g));
+    else if(rope){if(side)nx=half(X,side===1?129.5:592.5,14);else ny=half(y,top?95:734,13);}
+    else if(y>804)nx=half(X,370,360);
+    else{if(X<80)nx=-half(80,X,36);else if(X>643)nx=half(X,643,36);if(y<50)ny=-half(50,y,38);else if(y>768)ny=half(y,768,38);}
+    const nn=Math.max(1,Math.hypot(nx,ny)/.98);nx/=nn;ny/=nn;const nz=Math.sqrt(1-nx*nx-ny*ny);
+    const from=([lx,ly,lz],near)=>{const a=lx-X,c=ly-y,q=a*a+c*c+lz*lz,m=Math.sqrt(q),e=Math.min(1.6,near*near/q),hx=a/m,hy=c/m,hz=lz/m+1,hm=Math.sqrt(hx*hx+hy*hy+hz*hz);
+      return [e*Math.max(0,(nx*a+ny*c+nz*lz)/m*.85+.15),e*Math.pow(Math.max(0,(nx*hx+ny*hy+nz*hz)/hm),brass?26:10)];};
+    const [ld,ls]=from(NEAR.lamp,330),[od,os]=from(NEAR.orb,215),fine=clamp(v[i]/(b[i]+.003),0,3),base=Math.min(v[i],1.35*b[i]),gleam=v[i]-base;
+    const tar=clamp(sst(.42,.72,noise(X*.09+3,y*.09))*.8+.5*(noise(X*.4,y*.4)-.4),0,1)*sst(2,1.1,fine),kb=.62*(1-.4*tar),{sharp,soft}=STUFF.brass;
+    for(let c=0;c<3;c++){const hue=STUFF.brass.hue[c]*(1-tar)+[1.50,.90,.38][c]*tar;
+      const metal=kb*(hue*base*(.62*DIM[c]+1.25*ld*WARM[c]+.22*od*COLD[c])+hue*(sharp*gleam+soft*wide[i])*(.25*DIM[c]+2.0*ls*WARM[c])+(sharp*gleam+soft*wide[i])*1.0*os*COLD[c]+fine*(.060*ls*WARM[c]*hue+.022*os*COLD[c]));
+      const wood=[2.42,.63,.25][c]*(base+.5*gleam)*(.78-.45*Math.max(0,nx)+.62*ld*(.5+.5*WARM[c])+.17*od*COLD[c])+fine*(.006*ls*WARM[c]+.004*os*COLD[c]);
+      d[k+c]=enc(metal*brass+wood*(1-brass));}}
+  x.putImageData(im,0,0);
+}
 function putFront(){             // the gun lies on the stand, the blade lies in front of it, as in the game of 2001
   const c=mk(720,PH),x=c.getContext("2d");x.drawImage(plaque,0,0);
-  const px0=Wb/2-364,lay=(names,dx,soft)=>{const m=cut(names,.8),t=m.getContext("2d");
+  const px0=Wb/2-364,lay=(names,dx,soft,lift=0)=>{      // lift: the gun rests on the edge of the stand and rises from there, so does the distance to its shadow
+    const m=cut(names,.8),t=m.getContext("2d");
     const s=mk(PW,PH),q=s.getContext("2d");q.fillStyle="#040201";q.drawImage(m,0,0);q.globalCompositeOperation="source-in";q.fillRect(0,0,PW,PH);
     t.globalCompositeOperation="source-in";t.drawImage(dial.clean,0,0);
     x.globalCompositeOperation="source-atop";
-    for(const [ox,oy,b,a] of soft){x.filter="blur("+b+"px)";x.globalAlpha=a;x.drawImage(s,dx-px0+ox,DY+oy);}
-    x.filter="none";x.globalAlpha=1;x.drawImage(m,dx-px0,DY);};
-  lay(["gun"],Lx,[[16,26,15,.62],[7,11,5,.6]]);lay(["dagger"],Rx,[[-4,5,5,.5]]);
+    for(const [ox,oy,b,a,k=1] of soft){x.filter="blur("+b+"px)";x.globalAlpha=a;x.setTransform(1,lift*k,0,1,ox,oy-42*lift*k);x.drawImage(s,dx-px0,DY);}
+    x.resetTransform();x.filter="none";x.globalAlpha=1;x.drawImage(m,dx-px0,DY);};
+  lay(["gun"],Lx,[[10,8,12,.6,1.5],[5,3,5,.6],[1,2,1.5,.75,.5]],.07);lay(["dagger"],Rx,[[-4,5,5,.5]]);
   return c;
 }
 
@@ -119,36 +148,44 @@ function cut(names,blur){        // soft-edged silhouettes of the named things
 }
 const LEGS=["stand","leg1","leg2","leg3","leg4","leg5"];
 
-/* ---------- the metal is as old as the table ---------- */
-function age(c,path,least){      // brass inside the path goes dark and brown, dirt stays in its hollows, hands keep its edges bright; steel loses its blue shine
+/* ---------- every surface shines as its material does, and only with the light of this table ---------- */
+const WARM=[1.55,.92,.42],COLD=[.32,.62,3.6],DIM=[1.30,.95,.60];      // the lamp, the orb, the room: colours of the same brightness
+// how much of a sharp gleam stays sharp and how much a rough surface spreads; its colour, where the painted one is not to be kept
+const STUFF={brass:{sharp:.38,soft:.45,hue:[1.56,.89,.26]},steel:{sharp:.30,soft:.50,hue:[1.08,.99,.86]},bone:{sharp:.10,soft:.40,hue:[1.37,.94,.50]},
+  stock:{sharp:.25,soft:.35},hide:{sharp:.18,soft:.35},iron:{sharp:.15,soft:.30}};
+function age(c,path,least,rest,lamp,orb,facing){  // what is inside the path: brass (greener than least against red), steel, and the rest of it; lamp and orb: where they are and how far they reach
   const m=mk(c.width,c.height),y=m.getContext("2d",{willReadFrequently:true});y.fillStyle=y.strokeStyle="#fff";y.filter="blur(1px)";path(y);y.filter="none";
-  const x=c.getContext("2d",{willReadFrequently:true}),w=c.width,h=c.height,im=x.getImageData(0,0,w,h),d=im.data,a=y.getImageData(0,0,w,h).data,L=new Float32Array(w*h);
+  const x=c.getContext("2d",{willReadFrequently:true}),w=c.width,h=c.height,im=x.getImageData(0,0,w,h),d=im.data,a=y.getImageData(0,0,w,h).data;
   let y0=h,y1=0,x0=w,x1=0;for(let i=0;i<w*h;i++)if(a[i*4+3]){const X=i%w,Y=i/w|0;x0=Math.min(x0,X);x1=Math.max(x1,X);y0=Math.min(y0,Y);y1=Math.max(y1,Y);}
-  const W=x1-x0+1,H=y1-y0+1,l=new Float32Array(W*H),n=new Float32Array(W*H);
-  for(let j=0;j<H;j++)for(let i=0;i<W;i++){const k=((j+y0)*w+i+x0)*4,q=a[k+3]/255+1e-4;n[j*W+i]=q;l[j*W+i]=q*(.2126*LIN[d[k]]+.7152*LIN[d[k+1]]+.0722*LIN[d[k+2]]);}
-  const lb=gaussCols(gaussRows(l,W,H,5),W,H,5),nb=gaussCols(gaussRows(n,W,H,5),W,H,5);
-  for(let j=0;j<H;j++)for(let i=0;i<W;i++){const k=((j+y0)*w+i+x0)*4,al=a[k+3]/255;if(!al)continue;
-    const r=d[k],g=d[k+1],b=d[k+2],B=al*sst(least,least+.1,g/(r+1))*sst(1.02,.94,g/(r+1))*sst(.86,.70,b/(r+1))*sst(12,40,r),S=al*(1-B)*sst(.80,.95,b/(r+1))*sst(40,90,g);
-    const v=l[j*W+i]/n[j*W+i],up=v/(lb[j*W+i]/nb[j*W+i]+.002),X=i+x0,Y=j+y0,spots=noise(X*.11+c.width,Y*.11),fine=noise(X*.45,Y*.45+50),tar=clamp(sst(.40,.70,spots)*.7+.5*(fine-.4),0,1)*sst(2,1.1,up);
-    const k1=(.34+.40*sst(.8,1.9,up))*(1-.42*tar),old=[1.05,.62,.20].map((q,c)=>(q*(1-tar)+[.92,.67,.33][c]*tar)/.69);
-    const k2=(.62+.22*sst(1,2,up))*(1-.3*tar),dull=[1.10,.99,.80];
-    for(let c=0;c<3;c++){const e=LIN[d[k+c]];d[k+c]=enc(e*(1-B-S)+B*k1*(.5*e+.5*v*old[c])+S*k2*(.5*e+.5*v*dull[c]));}}
+  const W=x1-x0+1,H=y1-y0+1,v=new Float32Array(W*H),n=new Float32Array(W*H),soft=(a,s)=>gaussCols(gaussRows(a,W,H,s),W,H,s);
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){const k=((j+y0)*w+i+x0)*4,q=a[k+3]/255+1e-4;n[j*W+i]=q;v[j*W+i]=.2126*LIN[d[k]]+.7152*LIN[d[k+1]]+.0722*LIN[d[k+2]]+.25*Math.max(0,LIN[d[k+2]]-LIN[d[k+1]]-.02);}      // blue looks dark: in white light such a point is brighter
+  const nb=soft(n,5),mean=soft(v.map((q,i)=>q*n[i]),5).map((q,i)=>q/nb[i]),gleam=v.map((q,i)=>Math.max(0,q-1.35*mean[i])),wide=soft(gleam.map((q,i)=>q*n[i]),4).map((q,i)=>q/nb[i]);
+  const shine=(s,i)=>v[i]-gleam[i]+s.sharp*gleam[i]+s.soft*wide[i];
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){const X=i+x0,Y=j+y0,k=(Y*w+X)*4,al=a[k+3]/255,q=j*W+i;if(!al)continue;
+    const r=d[k],g=d[k+1],b=d[k+2],white=sst(.70,.86,b/(r+1)),B=al*sst(least,least+.1,g/(r+1))*sst(1.02,.94,g/(r+1))*(1-white)*sst(12,40,r),S=!rest||rest===STUFF.bone?0:al*white*sst(20,60,g),O=rest?al-B-S:0;
+    const up=v[q]/(mean[q]+.002),spots=noise(X*.11+w,Y*.11),fine=noise(X*.45,Y*.45+50),tar=clamp(sst(.40,.70,spots)*.7+.5*(fine-.4),0,1)*sst(2,1.1,up);      // tarnish stays where hands do not rub
+    const [nx,ny]=facing?facing(X,Y):[0,0],near=([lx,ly,far])=>{const p=lx-X,q=ly-Y,m=Math.hypot(p,q)+1;return far*far/(m*m+far*far)*(facing?Math.max(0,(nx*p+ny*q)/m*.85+.2):1);},L=near(lamp),R=.55*near(orb);
+    const kb=(.40+.40*sst(.8,1.9,up))*(1-.42*tar),ks=(.62+.22*sst(1,2,up))*(1-.3*tar),vb=kb*shine(STUFF.brass,q),vs=ks*shine(STUFF.steel,q),vo=rest?shine(rest,q):0,sum=.45+L+R;
+    const old=facing?(.45+1.1*L+R)/.95:1,cold=Math.max(sst(.62,.80,b/(r+1)),sst(36,14,r+g+b));
+    for(let c=0;c<3;c++){const e=LIN[d[k+c]],light=(.45*DIM[c]+L*WARM[c]+R*COLD[c])/sum,brass=STUFF.brass.hue[c]*(1-tar)+[1.50,.90,.38][c]*tar,own=e/(v[q]+1e-5);
+      const other=!rest?0:rest.hue?rest.hue[c]*light*.8+own*.2*(1-cold)+rest.hue[c]*light*.2*cold:own*(1-cold)+cold*DIM[c]*light;
+      d[k+c]=enc(e*(1-B-S-O)+B*vb*brass*(.35*DIM[c]+.65*light)+S*vs*STUFF.steel.hue[c]*(.5+.5*light)+O*vo*old*other);}}
   x.putImageData(im,0,0);return c;
 }
 const STEM=[[204,402],[203.5,409],[206.5,415.5],[203.5,425],[204.5,434],[209,447.5],[209,461],[199,472.5],[192,485],[191,500],[193.5,520],[200,545],[206,572],[206.5,590],
   [230.5,590],[232,570],[238.5,545],[245,520],[248,500],[247,485],[242,472.5],[232.5,462.5],[232,447.5],[236.5,435],[238,425],[235,417],[238,411],[238,402]];
-function agedPicture(c){         // the lamp's foot, the orb's stand, the gun, the watch without its dial, the chain and the dagger
-  const box=(x,X,Y,W,H)=>x.fillRect(X,Y,W,H);
-  age(c,x=>{shape(x,STEM);x.fill();shape(x,OUT.lamp);x.fill();},.30);
-  age(c,x=>{box(x,1225,338,180,236);box(x,1240,170,170,95);for(const n of LEGS){shape(x,OUT[n]);x.fill();}},.30);
-  age(c,x=>{shape(x,OUT.gun);x.fill();},.52);age(c,x=>{shape(x,OUT.dagger);x.fill();},.40);
-  age(c,x=>{shape(x,OUT.watch);x.fill();x.lineWidth=16;x.lineJoin="round";x.beginPath();CHAIN.forEach((q,i)=>i?x.lineTo(...q):x.moveTo(...q));x.stroke();
-    x.globalCompositeOperation="destination-out";x.beginPath();x.ellipse(W0.x,W0.y,W0.a*.985,W0.b*.985,W0.rot,0,7);x.fill();},.40);
+const CROWN=[[1384,592],[1391,560],[1399,536],[1409,520],[1424,504],[1440,494],[1470,486],[1510,481],[1546,480],[1580,487],[1601,500],[1621,522],[1636,548],[1646,580],[1649,612]];
+function agedPicture(c){         // both lights as the things see them: the left ones stand farther from the orb than in upstream's picture, the right ones from the lamp
+  const box=(x,X,Y,W,H)=>x.fillRect(X,Y,W,H),L=[[223,330,300],[1140,300,170]],R=[[413,330,420],[1330,300,250]],part=n=>x=>{shape(x,OUT[n]);x.fill();},{iron,stock,bone,hide}=STUFF;
+  age(c,x=>{shape(x,STEM);x.fill();part("lamp")(x);},.30,iron,...L);
+  age(c,x=>{box(x,286,400,196,136);part("machine")(x);x.globalCompositeOperation="destination-out";box(x,GB.x,GB.y,GB.w,GB.h);},9,iron,...L);
+  age(c,x=>{box(x,1225,338,180,236);box(x,1240,170,170,95);for(const n of LEGS)part(n)(x);},.30,null,...R);
+  age(c,part("gun"),.52,stock,...L);
+  age(c,x=>{part("skull")(x);shape(x,CROWN);x.fill();},9,bone,...R,(X,Y)=>{const p=(X-1516)/140,q=(Y-620)/140,m=Math.max(1,Math.hypot(p,q));return [p/m,q/m];});
+  age(c,part("dagger"),.40,hide,...R);
+  age(c,x=>{part("watch")(x);x.lineWidth=16;x.lineJoin="round";x.beginPath();CHAIN.forEach((q,i)=>i?x.lineTo(...q):x.moveTo(...q));x.stroke();
+    x.globalCompositeOperation="destination-out";x.beginPath();x.ellipse(W0.x,W0.y,W0.a*.985,W0.b*.985,W0.rot,0,7);x.fill();},.40,iron,...L);
   return c;
-}
-function agedFrame(picture){     // the brass around the board; the title and the plaques stay as the game draws them
-  const c=mk(PW,PH);c.getContext("2d").drawImage(picture,0,0);
-  return age(c,x=>{x.fillRect(476+112,82,498,666);x.clearRect(476+152,152,420,562);},.56);
 }
 
 /* ---------- the table: real wood with its light taken out, then lit again ---------- */
@@ -308,6 +345,22 @@ function lightTable(){           // light and gloss of both lights on the table,
   for(const k of ["ld","ls","Ld","Ls","od","os","Od","Os"])o[k]=gaussCols(gaussRows(o[k],w,h,.8),w,h,1.6);      // between the points of a light its shadow is even
   return o;
 }
+// where the things touch the table, in the picture: no light gets in there, so nothing floats
+const TOUCH={left:[[[137,638],[150,643],[175,645],[205,646],[235,645],[282,643]],[[272,690],[452,690],[476,688]],                         // the lamp, the clockwork
+    [[22,782],[31,791],[42,796],[66,796],[88,792],[115,776],[145,760],[166,753]],[[176,766],[192,771],[210,770],[228,763],[246,753]],      // the gun: its butt, the guard, the barrel
+    [[262,740],[279,747],[300,762],[340,770],[375,770],[402,758],[440,760],[500,767],[546,772],[561,772],[575,786],[588,773],[600,764],[614,767],[626,759]],
+    [[230,836],[250,850],[270,856],[295,859],[320,858],[345,853],[368,846],[390,838]],CHAIN],
+  right:[[[1231,658],[1236,664],[1243,665],[1251,660]],[[1291,683],[1300,690],[1312,688]],[[1285,654],[1293,661]],[[1345,654],[1351,659],[1361,657]],[[1380,622],[1385,626]],    // the feet of the orb
+    [[1392,726],[1404,734],[1430,741],[1455,745],[1490,745],[1518,735],[1523,729],[1575,728],[1604,726]],                                   // the skull
+    [[1374,789],[1392,800],[1410,790]],[[1509,816],[1540,823],[1553,830],[1551,840],[1557,847],[1580,849],[1611,843],[1619,834]],            // the dagger: its guard, grip and blade
+    [[1556,796],[1576,777],[1606,758],[1621,752],[1629,734],[1642,727]],[[1250,948],[1340,919],[1420,881],[1500,839]]]};
+function contact(rows){          // 1 where a thing presses on the table, fading out within a few pixels
+  const o=new Float32Array(Wb*rows).fill(1);
+  for(const [wide,soft,dark,down] of [[5,1.1,.92,1],[13,4,.62,3],[34,12,.42,8]]){const c=mk(Wb,rows),x=c.getContext("2d",{willReadFrequently:true});x.filter="blur("+soft+"px)";x.lineJoin=x.lineCap="round";
+    for(const [side,X] of [["left",Lx],["right",Rx]])for(const p of TOUCH[side]){x.setTransform(1,0,0,1,X,down-T0);x.lineWidth=p===CHAIN?wide*.6:wide;x.beginPath();p.forEach((q,i)=>i?x.lineTo(...q):x.moveTo(...q));x.stroke();}
+    const d=x.getImageData(0,0,Wb,rows).data;for(let i=0;i<o.length;i++)o[i]*=1-dark*d[i*4+3]/255;}
+  return o;
+}
 function reflections(o,A,rows){  // what is left of the varnish mirrors a sixth of what stands on it at this low angle, softer with every pixel away from the foot
   const m=[0,1,2].map(()=>new Float32Array(Wb*rows));
   for(let X=0;X<Wb;X++)for(let y=0,foot=-1;y<rows;y++){if(A[y*Wb+X]>.6){foot=y;continue;}
@@ -323,18 +376,18 @@ function makeScene(){
   const im=x.getImageData(0,0,Wb,PH),o=im.data,A=new Float32Array(Wb*rows),{A:OA,hue,bin}=wood,{T,G,K,Sx,Sz}=makeTable(Wb);
   for(let y=0;y<rows;y++)for(let X=0;X<Wb;X++){const p=X<mid?X-Lx:X-Rx;if(p>=0&&p<PW)A[y*Wb+X]=OA[y*PW+p];}
   const E=lightTable(),layer=()=>{const c=mk(Wb,PH),t=c.getContext("2d");const im=t.createImageData(Wb,PH);return {c,t,im,d:im.data};},lampT=layer(),orbT=layer(),shade=layer();
-  const {lamp:La,orb:Oa}=LIGHTS,kd=EXPO/Math.PI,w=E.w,seat=(l,G)=>{const z=FL/(l.at[1]+DY-YH);return [(l.at[0]+G-Wb/2)*z/FL,z];},[lx,lz]=seat(La,Lx),[ox,oz]=seat(Oa,Rx),mirror=reflections(o,A,rows);
+  const {lamp:La,orb:Oa}=LIGHTS,kd=EXPO/Math.PI,w=E.w,seat=(l,G)=>{const z=FL/(l.at[1]+DY-YH);return [(l.at[0]+G-Wb/2)*z/FL,z];},[lx,lz]=seat(La,Lx),[ox,oz]=seat(Oa,Rx),mirror=reflections(o,A,rows),free=contact(rows);
   for(let y=0;y<rows;y++){const j=y>>1,fy=(y&1)/2,far=y<2?.35+.4*y:1,z=FL/(y+T0+DY-YH+.5);           // the far edge of a table is round, not a knife
     for(let X=0;X<Wb;X++){const i=X>>1,fx=(X&1)/2,a=j*w+i,w0=(1-fx)*(1-fy),w1=fx*(1-fy),w2=(1-fx)*fy,w3=fx*fy,g=m=>m[a]*w0+m[a+1]*w1+m[a+w]*w2+m[a+w+1]*w3;
-      const t=T[y*Wb+X],q=bin(t),b=q|0,f=q-b,gl=G[y*Wb+X]*EXPO,room=g(E.room),ao=g(E.ao),Ao=g(E.Ao),J=y*Wb+X,px=(X+.5-Wb/2)*z/FL,bare=K[J];
-      const rl=clamp(1-(Sx[J]*(lx-px)+Sz[J]*(lz-z))/.85,.15,2.2),ro=clamp(1-(Sx[J]*(ox-px)+Sz[J]*(oz-z))/1.05,.15,2.2);          // what leans towards a light is brighter
+      const t=T[y*Wb+X],q=bin(t),b=q|0,f=q-b,open=free[y*Wb+X],gl=G[y*Wb+X]*EXPO*open,room=g(E.room)*open,ao=g(E.ao),Ao=g(E.Ao),J=y*Wb+X,px=(X+.5-Wb/2)*z/FL,bare=K[J];
+      const rl=clamp(1-(Sx[J]*(lx-px)+Sz[J]*(lz-z))/.85,.15,2.2)*open,ro=clamp(1-(Sx[J]*(ox-px)+Sz[J]*(oz-z))/1.05,.15,2.2)*open;          // what leans towards a light is brighter
       const ld=g(E.ld)*La.I*ao**.5*rl,ls=g(E.ls)*La.I*La.gloss*gl*rl,od=g(E.od)*Oa.I*ao**.5*ro,os=g(E.os)*Oa.I*Oa.gloss*gl*ro,rm=room*ao;
       const Ld=g(E.Ld)*La.I*Ao**.5*rl,Ls=g(E.Ls)*La.I*La.gloss*gl*rl,Od=g(E.Od)*Oa.I*Ao**.5*ro,Os=g(E.Os)*Oa.I*Oa.gloss*gl*ro,Rm=room*Ao;
       const k=((y+T0+DY)*Wb+X)*4,al=A[y*Wb+X];
       for(let c=0;c<3;c++){
         const alb=(ALB[c]*(hue[b*3+c]*(1-f)+hue[b*3+3+c]*f)/wood.h0[c]*(1-bare)+BARE[c]*bare)*t;
         const l=(alb*ld*kd*La.hue[c]+ls*La.shine[c])*far,r=(alb*od*kd*Oa.hue[c]+os*Oa.shine[c])*far,m=alb*rm*kd*ROOM.hue[c]*far;
-        const n=mirror[c][J]*far*Math.min(1,G[J]),v=l+r+m+n,V=(alb*(Ld*La.hue[c]+Od*Oa.hue[c]+Rm*ROOM.hue[c])*kd+Ls*La.shine[c]+Os*Oa.shine[c])*far+n;
+        const n=mirror[c][J]*far*Math.min(1,G[J])*open,v=l+r+m+n,V=(alb*(Ld*La.hue[c]+Od*Oa.hue[c]+Rm*ROOM.hue[c])*kd+Ls*La.shine[c]+Os*Oa.shine[c])*far+n;
         o[k+c]=enc(v*(1-al)+LIN[o[k+c]]*al);
         lampT.d[k+c]=enc(l);orbT.d[k+c]=enc(r);shade.d[k+c]=enc((V/v)*(1-al)+al);
       }

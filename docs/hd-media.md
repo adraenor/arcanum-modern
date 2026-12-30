@@ -2,9 +2,9 @@
 
 `hd-media-helper` downloads, checks, installs and removes optional HD movies,
 portraits and story slides. The game starts it from the window described under
-[In the game](#in-the-game). No package contains it yet, and without it the game
-only offers to make local maps, as before. Showing the slides in the game is a
-separate change. No source is listed in this repository, so an ordinary build downloads nothing.
+[In the game](#in-the-game). Without it the game only
+offers to make local maps. The [launcher](launcher.md#hd-download-offer) offers the same
+download. Showing the slides in the game is a separate change. No source is listed in this repository, so an ordinary build downloads nothing.
 Listing one requires established distribution rights.
 
 ## Files
@@ -117,8 +117,8 @@ stops with exit code 4 and changes nothing; free some space and repeat.
 
 ## Helper
 
-Build it with `cargo build --locked --release -p hd-media-helper`. In a package it
-belongs in `ArcanumModern/hd/`.
+Build it with `cargo build --locked --release -p hd-media-helper`. Packages
+contain it in `ArcanumModern/hd/`.
 
 ```sh
 ArcanumModern/hd/hd-media-helper status --game "$PWD" --refresh --json

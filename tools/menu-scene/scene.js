@@ -387,6 +387,30 @@ function reflections(o,A,rows){  // what is left of the varnish mirrors a sixth 
     for(let c=0;c<3;c++)m[c][y*Wb+X]=.16*Math.exp(-d/20)*LIN[o[((up+T0+DY)*Wb+X)*4+c]];}
   return m.map(a=>gaussCols(gaussRows(a,Wb,rows,2.5),Wb,rows,2.2));
 }
+// The air around the lamp and the orb glows: brightest at the glass, then fading without an end that one could see.
+const DOME=[[43,401],[43,389],[51,384],[55,365],[64,342],[78,317],[97,297],[120,278],[150,262],[180,251],[205,243],[247,241],[262,249],[290,262],[318,279],[345,304],[365,326],[377,340],[389,366],[395,389],[395,401],[340,407],[227,408],[120,406]];
+const FINIAL=[[205,244],[211,231],[221,228],[219,218],[224,206],[230,206],[236,218],[233,228],[241,231],[247,242]],COILS=[[340,343],[352,338],[400,338],[412,343],[411,350],[420,380],[430,405],[441,430],[312,430],[318,410],[340,392],[360,352]];
+const CASE=[[270,429],[475,429],[475,505],[472,505],[472,610],[280,610],[280,505],[270,505]],BALL={x:1328,y:312,r:88};
+const AIR={lamp:{hue:[1,.22,.02],fade:[[.012,12],[.009,36],[.0007,95]]},orb:{hue:[.03,.09,1],fade:[[.0055,9],[.0024,30],[.0003,80]]}};
+function airGlow(o){
+  const h=T0+DY,mid=Math.round(Wb/2),R=rnd(1701),fall=l=>Float32Array.from({length:Wb},(_,d)=>l.fade.reduce((s,[k,r])=>s+k*Math.exp(-d/r),-2e-6)),lamp=fall(AIR.lamp),orb=fall(AIR.orb);
+  const toDome=(x,y)=>{let m=1e9,out=false;for(let i=0;i<DOME.length;i++){const [a,b]=DOME[i],[c,d]=DOME[(i+1)%DOME.length],u=c-a,v=d-b,t=clamp(((x-a)*u+(y-b)*v)/(u*u+v*v),0,1);
+    m=Math.min(m,(x-a-t*u)**2+(y-b-t*v)**2);if(u*(y-b)-v*(x-a)<0)out=true;}return out?Math.sqrt(m):0;};
+  const at=(f,d)=>{const i=Math.min(Wb-2,d|0);return Math.max(0,f[i]+(f[i+1]-f[i])*(d-i));};
+  // the things stay painted: those with an outline, and all that is brighter than the air
+  const c=mk(Wb,h),t=c.getContext("2d",{willReadFrequently:true});t.filter="blur(.6px)";
+  t.setTransform(1,0,0,1,Lx,DY);for(const q of [DOME,FINIAL,CASE,STEM,OUT.lamp,COILS]){t.globalAlpha=q===COILS?.5:1;shape(t,q);t.fill();}t.globalAlpha=1;      // one sees through the coils
+  t.setTransform(1,0,0,1,Rx,DY);for(const q of [OUT.stand,CROWN]){shape(t,q);t.fill();}t.beginPath();t.arc(BALL.x,BALL.y,BALL.r-1,0,7);t.fill();
+  const body=t.getImageData(0,0,Wb,h).data,G=new Float32Array(Wb*h*3),a=new Float32Array(Wb*h);
+  for(let y=0;y<h;y++)for(let X=0;X<Wb;X++){const i=y*Wb+X,l=at(lamp,toDome(X-Lx,y-DY)),b=at(orb,Math.max(0,Math.hypot(X-Rx-BALL.x,y-DY-BALL.y)-BALL.r));let e=0;
+    for(let q=0;q<3;q++){const v=G[i*3+q]=l*AIR.lamp.hue[q]+b*AIR.orb.hue[q];e+=LIN[o[i*4+q]]-1.7*v;}
+    if(y-DY>406&&X-Lx<312)e=0;                                                      // under the shade there is only air beside the outlines
+    a[i]=Math.max(body[i*4+3]/255,sst(.0006,.002,e));}
+  // dark folds inside of a thing belong to it
+  const far=(m,sign)=>{const n=new Float32Array(m.length),k=3;for(const [p,q] of [[m,1],[n,Wb]]){const s=p.slice();for(let i=k*q;i<s.length-k*q;i++){let v=s[i];for(let j=-k;j<=k;j++)v=Math.max(v*sign,s[i+j*q]*sign)*sign;n[i]=v;}}return n;};
+  const full=far(far(a.map(v=>v>.5?1:0),1),-1);
+  for(let i=0;i<Wb*h;i++){const f=Math.max(a[i],full[i]);if(f<1)for(let q=0;q<3;q++)o[i*4+q]=Math.floor(o[i*4+q]*f+255*Math.pow(G[i*3+q],1/2.2)*(1-f)+R());}      // rounded at random, or a dark glow would show its steps as rings
+}
 function makeScene(){
   const rows=PH-T0-DY,c=mk(Wb,PH),x=c.getContext("2d",{willReadFrequently:true});x.fillStyle="#000";x.fillRect(0,0,Wb,PH);
   const mid=Math.round(Wb/2);
@@ -412,14 +436,7 @@ function makeScene(){
       }
       o[k+3]=shade.d[k+3]=255;lampT.d[k+3]=orbT.d[k+3]=255*(1-al);
     }}
-  // the glow of the lamp in the air is the same on every side of it
-  if(Lx>0){const cxL=Lx+223,cyL=320+DY,R=Math.ceil(Math.hypot(cxL,cyL))+4,pr=new Float32Array(R*3),pn=new Float32Array(R);
-    for(let y=0;y<200;y++)for(let p=260;p<620;p++){const r=Math.hypot(p-223,y-320)|0;if(r<R){pn[r]++;for(let q=0;q<3;q++)pr[r*3+q]+=LIN[px.data[(y*PW+p)*4+q]];}}
-    let last=0;for(let r=0;r<R;r++){if(pn[r]>3){for(let q=0;q<3;q++)pr[r*3+q]/=pn[r];last=r;}else for(let q=0;q<3;q++)pr[r*3+q]=last?pr[last*3+q]*Math.exp((last-r)/40):0;}
-    const pf=gaussRows(pr,3,R,9);
-    for(let y=0;y<T0+DY;y++){const e=[0,1,2].map(q=>{let s=0;if(y>=DY)for(let j=0;j<6;j++)s+=LIN[px.data[((y-DY)*PW+j)*4+q]]/6;const r=Math.hypot(223,y-cyL)|0;return s-pf[Math.min(R-1,r)*3+q];});
-      for(let X=0;X<Lx+30;X++){const k=(y*Wb+X)*4,r=Math.min(R-1,Math.hypot(X-cxL,y-cyL)|0),f=X<Lx?1:1-(X-Lx)/30,n=((X*7919+y*104729)%97)/97-.5;
-        for(let q=0;q<3;q++){const v=Math.max(0,pf[r*3+q]+e[q]*Math.exp(Math.min(0,X-Lx)/60));o[k+q]=clamp(enc(v)*f+o[k+q]*(1-f)+n*.9,0,255);}}}}
+  airGlow(o);
   x.putImageData(im,0,0);for(const l of [lampT,orbT,shade])l.t.putImageData(l.im,0,0);
   return {c,lampT:lampT.c,orbT:orbT.c,shade:shade.c};
 }

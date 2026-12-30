@@ -2,12 +2,12 @@
  * upstream's own menu-background.png, main-menu.png and single-player.png.
  *
  * Upstream's pictures give the things, their shapes and their places. The wood of the
- * table, the light and the shadows are calculated from one lamp on the left, one orb on
- * the right and a dim room, and every surface shines as its material does: old wood,
- * tarnished brass, worn steel, bone, leather, glass. There is a table without the board,
- * and the shade of the board as a picture of its own. export.py runs this in a headless
- * browser and layers.js cuts the result into the files the engine loads. Coordinates
- * are pixels of the 1672x941 picture. */
+ * table, the clockwork with its iron case, the light and the shadows are calculated from
+ * one lamp on the left, one orb on the right and a dim room, and every surface shines as
+ * its material does: old wood, tarnished brass, worn steel, bone, leather, glass. There is
+ * a table without the board, and the shade of the board as a picture of its own. export.py
+ * runs this in a headless browser and layers.js cuts the result into the files the engine
+ * loads. Coordinates are pixels of the 1672x941 picture. */
 const load=s=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.src=s});
 const mk=(w,h)=>{const c=document.createElement("canvas");c.width=Math.round(w);c.height=Math.round(h);return c};
 const clamp=(v,a,b)=>v<a?a:v>b?b:v, sst=(a,b,v)=>{v=clamp((v-a)/(b-a),0,1);return v*v*(3-2*v)};
@@ -153,36 +153,58 @@ const WARM=[1.55,.92,.42],COLD=[.32,.62,3.6],DIM=[1.30,.95,.60];      // the lam
 // how much of a sharp gleam stays sharp and how much a rough surface spreads; its colour, where the painted one is not to be kept
 const STUFF={brass:{sharp:.38,soft:.45,hue:[1.56,.89,.26]},steel:{sharp:.30,soft:.50,hue:[1.08,.99,.86]},bone:{sharp:.10,soft:.40,hue:[1.37,.94,.50]},
   stock:{sharp:.25,soft:.35},hide:{sharp:.18,soft:.35},iron:{sharp:.15,soft:.30}};
-function age(c,path,least,rest,lamp,orb,facing){  // what is inside the path: brass (greener than least against red), steel, and the rest of it; lamp and orb: where they are and how far they reach
+// Steel in the light of the lamp is painted as yellow as brass, so on the gun and the dagger the place tells what is what:
+// the brass, what is no metal, and all the rest of them is steel. Outlines, and lines with their width.
+const METAL={
+ gun:{brass:[[[18,757],[24,764],[38,768],[50,770],[56,771],[57,784],[63,793],[72,799],[60,800],[40,799],[28,793],[18,784],[14,772]],
+   [[204,678],[222,668],[229,666],[230.5,660],[241,654.5],[255,650],[279,650],[279,655],[262,656.5],[250,660],[245,666],[246,671],[255,674.5],[257,680],[256,685],[262,690],[258,695],[240,695.5],[232,694],[224,687],[212,681]],
+   [[411.5,718],[411,740],[419.5,741.5],[420.5,756],[412.8,755.5],[399,752],[388,756],[387,749],[394,736]],
+   {w:4.5,p:[[38,741],[28,746],[21,754],[18.5,761]]},{w:4.5,p:[[104.8,713.1],[119.3,706],[139.8,700],[160.4,693.7],[177.4,689.7],[194.5,689.4],[203,694],[208.2,702.5],[209.6,714.5],[212,724.8]]},
+   {w:4.5,p:[[66.4,754.7],[59.5,763.2],[56,768.3],[54.8,776],[57,784.6],[63,792.2],[71.5,795.7],[81.8,794],[95.4,786.3],[112.5,775.2],[129.6,765],[146.7,757.2],[160.4,753.5],[173.2,749.5]]},
+   {w:4.5,p:[[433,684.8],[418,692],[400,705.3],[387.1,720.7],[379.4,738.6],[378.2,751.4],[381.5,759],[388.4,760.9]]},{w:5.5,p:[[420,748.9],[443.5,751.4],[479.4,757.8],[521.7,763]]},{w:5.5,p:[[534.5,762.2],[565.3,766.8]]}],
+  rest:[[[79,720],[100,707],[122,696],[140,689],[158,686],[166,680],[175,674],[190,673],[205,674],[212,681],[226,688],[236,694.5],[262,697.5],[281,699],[284,706],[292,712],[320,717],[345,717.5],[357,715],[368,705],[374,695],[374,686],[388,688.5],[401,691],[433,684],[460,687],
+    [500,697],[540,704],[558.8,712],[541,727],[520.4,748.9],[518.3,757],[526,775],[500,769],[460,765],[402,761],[385,762],[370,758],[340,753],[310,750],[285,747],[262,736],[258,732],[248,725],[230,722.5],[212,723],[208,700],[196,689],[178,689],[140,699]],
+   [[55,760],[62,745],[72,731],[75,733],[66,746],[60,760]],[[183.4,755.5],[187.7,759],[201.4,760.6],[223.6,753.8],[239,745.3],[246.6,735],[244,730],[232,728.2],[215,734.2],[198,743.6]],[[541,759],[553,738.5],[569,738.5],[563,744],[572,756],[564,762]]]},
+ dagger:{brass:[[[1374,782],[1379,774],[1392,765],[1439,772],[1481,782],[1487,785],[1491,777],[1500,771.5],[1510,772],[1521,779],[1528,788],[1530,795],[1545,797],[1570,801],[1600,810],[1620,821],[1620,836],[1611,845],[1590,851],[1558,849],[1551,838],[1555,829.5],[1536,819],[1507,816],[1507,803],[1502,805],
+    [1470.6,810.5],[1470.6,796],[1439,795.5],[1420,792.7],[1409,793],[1397.6,797.8],[1392,803],[1379,800],[1373,791]]],
+  rest:[[[1522,766],[1534,756],[1561,737],[1579,729],[1590,730],[1602,736],[1609,746],[1611,758],[1591,769],[1576,779],[1561,790],[1551,798],[1541,796],[1538,785],[1531,774]]]}};
+function age(c,path,least,rest,lamp,orb,facing,clear){  // what is inside the path: brass (greener than least against red, or told by its place), steel, and the rest of it; lamp and orb: where they are and how far they reach
   const m=mk(c.width,c.height),y=m.getContext("2d",{willReadFrequently:true});y.fillStyle=y.strokeStyle="#fff";y.filter="blur(1px)";path(y);y.filter="none";
   const x=c.getContext("2d",{willReadFrequently:true}),w=c.width,h=c.height,im=x.getImageData(0,0,w,h),d=im.data,a=y.getImageData(0,0,w,h).data;
+  const place=list=>{y.clearRect(0,0,w,h);y.filter="blur(1.1px)";y.lineCap=y.lineJoin="round";for(const p of list)if(p.w){y.lineWidth=p.w;y.beginPath();p.p.forEach((q,i)=>i?y.lineTo(...q):y.moveTo(...q));y.stroke();}else{shape(y,p);y.fill();}y.filter="none";return y.getImageData(0,0,w,h).data;};
+  const mb=least.brass&&place(least.brass),mo=mb&&place(least.rest);
   let y0=h,y1=0,x0=w,x1=0;for(let i=0;i<w*h;i++)if(a[i*4+3]){const X=i%w,Y=i/w|0;x0=Math.min(x0,X);x1=Math.max(x1,X);y0=Math.min(y0,Y);y1=Math.max(y1,Y);}
   const W=x1-x0+1,H=y1-y0+1,v=new Float32Array(W*H),n=new Float32Array(W*H),soft=(a,s)=>gaussCols(gaussRows(a,W,H,s),W,H,s);
   for(let j=0;j<H;j++)for(let i=0;i<W;i++){const k=((j+y0)*w+i+x0)*4,q=a[k+3]/255+1e-4;n[j*W+i]=q;v[j*W+i]=.2126*LIN[d[k]]+.7152*LIN[d[k+1]]+.0722*LIN[d[k+2]]+.25*Math.max(0,LIN[d[k+2]]-LIN[d[k+1]]-.02);}      // blue looks dark: in white light such a point is brighter
   const nb=soft(n,5),mean=soft(v.map((q,i)=>q*n[i]),5).map((q,i)=>q/nb[i]),gleam=v.map((q,i)=>Math.max(0,q-1.35*mean[i])),wide=soft(gleam.map((q,i)=>q*n[i]),4).map((q,i)=>q/nb[i]);
   const shine=(s,i)=>v[i]-gleam[i]+s.sharp*gleam[i]+s.soft*wide[i];
+  // clear: every painted line stays and gets crisper, only the brightest gleams are taken back softly, as on metal that was rubbed for years
+  const around=r=>{const m=soft(n,r);return soft(v.map((q,i)=>q*n[i]),r).map((q,i)=>q/m[i]);},near1=clear&&around(1.1),far1=clear&&around(3);
+  const crisp=i=>{const u=v[i]*Math.exp(clamp(.42*Math.log((v[i]+.012)/(near1[i]+.012)),-.4,.35)+clamp(.14*Math.log((v[i]+.012)/(far1[i]+.012)),-.2,.2));return u/(1+1.25*u);};
   for(let j=0;j<H;j++)for(let i=0;i<W;i++){const X=i+x0,Y=j+y0,k=(Y*w+X)*4,al=a[k+3]/255,q=j*W+i;if(!al)continue;
-    const r=d[k],g=d[k+1],b=d[k+2],white=sst(.70,.86,b/(r+1)),B=al*sst(least,least+.1,g/(r+1))*sst(1.02,.94,g/(r+1))*(1-white)*sst(12,40,r),S=!rest||rest===STUFF.bone?0:al*white*sst(20,60,g),O=rest?al-B-S:0;
+    const r=d[k],g=d[k+1],b=d[k+2],white=sst(.70,.86,b/(r+1)),B=mb?al*mb[k+3]/255:al*sst(least,least+.1,g/(r+1))*sst(1.02,.94,g/(r+1))*(1-white)*sst(12,40,r),S=mb?(al-B)*(1-mo[k+3]/255):!rest||rest===STUFF.bone?0:al*white*sst(20,60,g),O=rest?al-B-S:0;
     const up=v[q]/(mean[q]+.002),spots=noise(X*.11+w,Y*.11),fine=noise(X*.45,Y*.45+50),tar=clamp(sst(.40,.70,spots)*.7+.5*(fine-.4),0,1)*sst(2,1.1,up);      // tarnish stays where hands do not rub
     const [nx,ny]=facing?facing(X,Y):[0,0],near=([lx,ly,far])=>{const p=lx-X,q=ly-Y,m=Math.hypot(p,q)+1;return far*far/(m*m+far*far)*(facing?Math.max(0,(nx*p+ny*q)/m*.85+.2):1);},L=near(lamp),R=.55*near(orb);
-    const kb=(.40+.40*sst(.8,1.9,up))*(1-.42*tar),ks=(.62+.22*sst(1,2,up))*(1-.3*tar),vb=kb*shine(STUFF.brass,q),vs=ks*shine(STUFF.steel,q),vo=rest?shine(rest,q):0,sum=.45+L+R;
+    const kb=(.40+.40*sst(.8,1.9,up))*(1-.42*tar),ks=(.62+.22*sst(1,2,up))*(1-.3*tar),grain=.86+.28*noise(X*1.3+5,Y*1.3),vb=clear?crisp(q)*(1-.38*tar)*grain*.92:kb*shine(STUFF.brass,q),vs=clear?crisp(q)*(1-.25*tar)*grain:ks*shine(STUFF.steel,q),vo=clear?crisp(q)*.95:rest?shine(rest,q):0,sum=.45+L+R,hot=sst(.12,.4,v[q]);
     const old=facing?(.45+1.1*L+R)/.95:1,cold=Math.max(sst(.62,.80,b/(r+1)),sst(36,14,r+g+b));
     for(let c=0;c<3;c++){const e=LIN[d[k+c]],light=(.45*DIM[c]+L*WARM[c]+R*COLD[c])/sum,brass=STUFF.brass.hue[c]*(1-tar)+[1.50,.90,.38][c]*tar,own=e/(v[q]+1e-5);
       const other=!rest?0:rest.hue?rest.hue[c]*light*.8+own*.2*(1-cold)+rest.hue[c]*light*.2*cold:own*(1-cold)+cold*DIM[c]*light;
-      d[k+c]=enc(e*(1-B-S-O)+B*vb*brass*(.35*DIM[c]+.65*light)+S*vs*STUFF.steel.hue[c]*(.5+.5*light)+O*vo*old*other);}}
+      d[k+c]=enc(e*(1-B-S-O)+B*vb*brass*(.35*DIM[c]+.65*light)+S*vs*(mb?[1.14,.98,.80][c]*(1-hot)+[1.22,.97,.70][c]*hot:STUFF.steel.hue[c]*(.5+.5*light))+O*vo*old*other);}}
   x.putImageData(im,0,0);return c;
 }
 const STEM=[[204,402],[203.5,409],[206.5,415.5],[203.5,425],[204.5,434],[209,447.5],[209,461],[199,472.5],[192,485],[191,500],[193.5,520],[200,545],[206,572],[206.5,590],
   [230.5,590],[232,570],[238.5,545],[245,520],[248,500],[247,485],[242,472.5],[232.5,462.5],[232,447.5],[236.5,435],[238,425],[235,417],[238,411],[238,402]];
+const KNOB=[[474,626],[482,626],[489,634],[491,642],[488,652],[481,656],[474,655]];
 const CROWN=[[1384,592],[1391,560],[1399,536],[1409,520],[1424,504],[1440,494],[1470,486],[1510,481],[1546,480],[1580,487],[1601,500],[1621,522],[1636,548],[1646,580],[1649,612]];
 function agedPicture(c){         // both lights as the things see them: the left ones stand farther from the orb than in upstream's picture, the right ones from the lamp
   const box=(x,X,Y,W,H)=>x.fillRect(X,Y,W,H),L=[[223,330,300],[1140,300,170]],R=[[413,330,420],[1330,300,250]],part=n=>x=>{shape(x,OUT[n]);x.fill();},{iron,stock,bone,hide}=STUFF;
-  age(c,x=>{shape(x,STEM);x.fill();part("lamp")(x);},.30,iron,...L);
-  age(c,x=>{box(x,286,400,196,136);part("machine")(x);x.globalCompositeOperation="destination-out";box(x,GB.x,GB.y,GB.w,GB.h);},9,iron,...L);
-  age(c,x=>{box(x,1225,338,180,236);box(x,1240,170,170,95);for(const n of LEGS)part(n)(x);},.30,null,...R);
-  age(c,part("gun"),.52,stock,...L);
+  age(c,x=>{shape(x,STEM);x.fill();part("lamp")(x);},.30,iron,...L,null,true);
+  age(c,x=>{box(x,286,400,196,32);shape(x,KNOB);x.fill();},9,iron,...L);
+  {const q=makeCase(),t=mk(PW,PH),x=t.getContext("2d");x.imageSmoothingQuality="high";x.drawImage(q.c,q.x,q.y,q.w,q.h);x.globalCompositeOperation="destination-out";x.drawImage(cut(["gun"],.6),0,0);c.getContext("2d").drawImage(t,0,0);}
+  age(c,x=>{box(x,1225,338,180,236);box(x,1240,170,170,95);for(const n of LEGS)part(n)(x);},.30,null,...R,null,true);
+  age(c,part("gun"),METAL.gun,stock,...L,null,true);
   age(c,x=>{part("skull")(x);shape(x,CROWN);x.fill();},9,bone,...R,(X,Y)=>{const p=(X-1516)/140,q=(Y-620)/140,m=Math.max(1,Math.hypot(p,q));return [p/m,q/m];});
-  age(c,part("dagger"),.40,hide,...R);
+  age(c,part("dagger"),METAL.dagger,hide,...R,null,true);
   age(c,x=>{part("watch")(x);x.lineWidth=16;x.lineJoin="round";x.beginPath();CHAIN.forEach((q,i)=>i?x.lineTo(...q):x.moveTo(...q));x.stroke();
     x.globalCompositeOperation="destination-out";x.beginPath();x.ellipse(W0.x,W0.y,W0.a*.985,W0.b*.985,W0.rot,0,7);x.fill();},.40,iron,...L);
   return c;
@@ -447,22 +469,17 @@ function makeDial(){
   }
   ot.putImageData(im,0,0);
   const clean=mk(PW,PH),cx=clean.getContext("2d");cx.drawImage(bg,0,0);
-  // the window of the case is emptied where wheels turn; the painted depth stays where none passes
-  {const e=mk(PW,PH),t=e.getContext("2d");t.fillStyle="#fff";t.filter="blur(1.2px)";for(const k in WH){const q=WH[k];t.beginPath();t.arc(q.x,q.y,q.m*q.N/2+q.m+1.2,0,7);t.fill();}
-   t.filter="none";t.globalCompositeOperation="source-in";const f=t.createRadialGradient(385,545,8,395,560,80);f.addColorStop(0,"#0d0805");f.addColorStop(1,"#040302");t.fillStyle=f;t.fillRect(320,490,150,150);
-   cx.save();opening(cx);cx.clip();cx.drawImage(e,0,0);cx.restore();}
   const full=mk(PW,PH),fx=full.getContext("2d");fx.drawImage(clean,0,0);fx.imageSmoothingQuality="high";fx.drawImage(O,x0,y0,w,h);
   return {clean:full,O,x0,y0,w,h};
 }
 
 /* ---------- the clockwork: four wheels, one train ---------- */
-function opening(c){             // the window in the case, everything in front of it stays painted
-  c.beginPath();[[338.6,509.5],[360.3,509.5],[361.2,514.2],[436.5,511],[439,506.6],[455,506.6],[455.4,621.3],[440.4,622.8],[439.6,613.8],[425,615.4],[399.3,618.8],[368,622.4],[362,627.5],[353,632],[348.2,632.3],[342.6,621],[338.8,619.5]].forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.closePath();
-}
+const FRAME=[338.6,509.5,455.4,621.3],WALL=[2.8,2];      // the window in the case; its sides are so thick that the left one and the lower one are seen
+function opening(c){c.beginPath();c.roundRect(FRAME[0]+WALL[0],FRAME[1],FRAME[2]-FRAME[0]-WALL[0],FRAME[3]-FRAME[1]-WALL[1],2);}
 // N teeth, m tooth size; two wheels mesh only if m is the same and the distance is m(N1+N2)/2
 const MF=68.05*2/52,MB=53.9*2/51;
 const WH={
-  small:{N:20,m:MF,x:372.5,y:534.5,kind:"dome"},
+  small:{N:20,m:MF,x:372.5,y:534.5,kind:"cup"},
   big:{N:32,m:MF,x:377,y:602.4,kind:"disc"},
   ring:{N:38,m:MB,x:400.7,y:554.1,kind:"spokes"},
   side:{N:40,m:MB,x:482.5,y:550.2,kind:"spokes"}};
@@ -479,85 +496,50 @@ function angles(t){              // the ring wheel drives; one turn of the small
 const noise=(()=>{const R=rnd(5),p=Float32Array.from({length:4096},()=>R());const v=(x,y)=>{const i=Math.floor(x),j=Math.floor(y),f=x-i,e=y-j,a=f*f*(3-2*f),b=e*e*(3-2*e),q=(i,j)=>p[((i&63)+(j&63)*64)];
   return (q(i,j)*(1-a)+q(i+1,j)*a)*(1-b)+(q(i,j+1)*(1-a)+q(i+1,j+1)*a)*b;};return (x,y)=>.55*v(x,y)+.3*v(x*2.1+7,y*2.1+3)+.15*v(x*4.3+1,y*4.3+9);})();
 const Q=5;                       // points of the wheel drawing per picture pixel
-function makeWheel(w){
-  const rp=w.m*w.N/2,tip=rp+w.m*.92,root=rp-w.m*1.1,R=Math.ceil(tip+2),n=2*R*Q,H=new Float32Array(n*n),tx=new Float32Array(n*n*7);
-  const rim=w.kind==="spokes"?root-5.2:0,hub=w.kind==="spokes"?6.5:0;
+const BRASS=[.62,.375,.125],STEEL=[.375,.385,.405],GRIME=[.030,.020,.012];
+function makeWheel(w){           // cut out of old plate, turned on a lathe; dirt sits in the corners, the teeth are rubbed bright
+  const rp=w.m*w.N/2,tip=rp+w.m*.92,root=rp-w.m*1.1,R=Math.ceil(tip+2),n=2*R*Q,H=new Float32Array(n*n),tx=new Float32Array(n*n*7),steel=w.kind==="cup";
+  const rim=root-(w.kind==="spokes"?5.4:6.2),hub=w.kind==="spokes"?7.4:9.6,step=(r,at,l=.7)=>sst(at-l,at+l,r);
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
     const x=(i+.5)/Q-R,y=(j+.5)/Q-R,r=Math.hypot(x,y),a=Math.atan2(y,x);
     let p=a*w.N/TW;p=Math.abs(p-Math.round(p));
     const half=.226+(rp-r)/w.m*.095;                         // a tooth is wider at the root
     const side=(half-p)*TW*r/w.N,out=Math.min(tip-r,side);
     let d=Math.max(root-r,out);if(root-r<0&&out<0)d=out;
-    let base=[.30,.185,.085],rough=.5,h=0;
-    if(w.kind==="spokes"){
-      let hole=r-rim;let sp=1e9;for(let s=0;s<5;s++){const b=s*TW/5,c=Math.cos(b),q=Math.sin(b),al=x*c+y*q;if(al>0)sp=Math.min(sp,Math.abs(-x*q+y*c)-1.25-.02*r);}
-      d=Math.min(d,Math.max(hole,-sp,hub-r));
-      h=1.1*sst(0,1.1,d);base=[.25,.15,.065];
-      if(r>rim-.3&&r<root)h+=.35*sst(rim,rim+1,r)*sst(root+.4,root-1,r);
-    }else if(w.kind==="disc"){
-      h=1.3*sst(0,1.1,d);
-      const disc=29.6,gap=33.2;                     // engraved disc, dark groove, toothed rim
-      if(r<gap+.8)h-=1.8*sst(gap+.8,gap,r)*(1-sst(disc+.6,disc,r));
-      if(r<disc){const q=noise(x*.19+20,y*.19+20)+.5*noise(x*.41+3,y*.41+31);h+=.13*Math.sin(q*26)*sst(disc,disc-2,r)*sst(7.5,9.5,r);base=[.36,.25,.14];}
-      else if(r<gap)base=[.02,.014,.008];
-    }else{
-      h=1.3*sst(0,1.1,d);const cap=root-2.3;
-      if(r<cap){h+=1.1*Math.sqrt(Math.max(0,1-(r/cap)**2))+.5*sst(cap,cap-1.2,r);base=[.10,.105,.115];rough=.32;}
-    }
-    const ns=noise(x*.32+40+w.N,y*.32+11),fine=noise(x*1.5+w.N,y*1.5);
-    h+=.10*fine;const wear=.25+1.15*Math.pow(ns,1.4)*1.3,k=(j*n+i)*7;H[j*n+i]=h;
-    tx[k]=clamp(d*Q*.5+.5,0,1);tx[k+3]=base[0]*wear;tx[k+4]=base[1]*wear*(.94+.12*fine);tx[k+5]=base[2]*wear*(.85+.3*fine);tx[k+6]=rough;
+    let web=1e9,h=0,corner=0;                                // corner: how deep in a corner, where dirt stays
+    if(w.kind==="spokes"){for(let s=0;s<5;s++){const b=s*TW/5+.3,c=Math.cos(b),q=Math.sin(b),al=x*c+y*q;if(al>0)web=Math.min(web,Math.abs(-x*q+y*c)-1.5-.028*r);}d=Math.min(d,Math.max(r-rim,-web,hub-r));}
+    else if(w.kind==="disc")for(let s=0;s<6;s++){const b=s*TW/6;d=Math.min(d,Math.hypot(x-21.5*Math.cos(b),y-21.5*Math.sin(b))-5.6);}
+    h=1.1*sst(0,1,d);
+    if(w.kind!=="spokes"){const web=(1-step(r,rim))*step(r,hub);h-=1.5*web;corner=Math.max(Math.exp(-Math.abs(r-rim+.9)/1.1),Math.exp(-Math.abs(r-hub-.9)/1.1))*web;}
+    h+=.9*(1-step(r,hub));corner=Math.max(corner,Math.exp(-Math.abs(r-hub-.8)/.9)*step(r,hub));
+    if(steel&&r>hub)h+=1.6*Math.sqrt(clamp((r-hub)/(rim-hub),0,1))*(1-step(r,rim));
+    const pin=w.kind==="spokes"?3:4.2;h+=1.3*(1-step(r,pin,.5));corner=Math.max(corner,Math.exp(-Math.abs(r-pin-.7)/.6)*step(r,pin,.4));
+    if(r<1.3)h-=.9*sst(1.3,.5,r);
+    const spots=noise(x*.17+40+w.N,y*.17+11),fine=noise(x*1.7+w.N,y*1.7+5),turn=noise(r*2.3,w.N+3),k=(j*n+i)*7;
+    const edge=Math.max(sst(1.5,.3,d),sst(root-.5,tip,r)*.55),dirt=clamp(1.1*corner+1.5*sst(.50,.74,spots)*(1-edge)-.35*fine,0,1);
+    H[j*n+i]=h+.045*turn+.05*fine+.10*spots;
+    const own=(steel!==(r<hub))||r<pin?STEEL:BRASS,m=(.62+.30*edge+.22*(turn-.5)+.25*(fine-.5))*(r<pin?1.15:1);
+    tx[k]=clamp(d*Q*.5+.5,0,1);for(let c=0;c<3;c++)tx[k+3+c]=own[c]*m*(1-dirt)+GRIME[c]*2.2*dirt;tx[k+6]=.42+.30*dirt-.10*edge;
   }
   for(let j=1;j<n-1;j++)for(let i=1;i<n-1;i++){const k=(j*n+i)*7;tx[k+1]=-(H[j*n+i+1]-H[j*n+i-1])*Q/2;tx[k+2]=-(H[j*n+n+i]-H[j*n-n+i])*Q/2;}
   return Object.assign(w,{R,n,tx});
 }
-// one fixed light for the whole case, the same as on the painted screws: from above, a little from the left
-const KL=(()=>{const v=[-.36,-.74,.57],l=Math.hypot(...v);return v.map(c=>c/l)})(),KHv=(()=>{const v=[KL[0],KL[1],KL[2]+1],l=Math.hypot(...v);return v.map(c=>c/l)})();
-function lit(nx,ny,r,gc,b,rough,shade,out){
-  const l=1/Math.sqrt(nx*nx+ny*ny+1);nx*=l;ny*=l;const nz=l;
-  const nl=Math.max(0,nx*KL[0]+ny*KL[1]+nz*KL[2]),nh=Math.max(0,nx*KHv[0]+ny*KHv[1]+nz*KHv[2]);
-  const sp=Math.pow(nh,rough<.4?46:20)*(rough<.4?2.6:1.5)*shade,sky=.05+.85*sst(-.05,.95,-ny*.85-nx*.35);
-  const df=.42*nl*shade+sky*.6*(.4+.6*shade);
-  out[0]=r*(df+sp)*.98;out[1]=gc*(df+sp)*.66;out[2]=b*(df+sp)*.44;   // warm light
+// what metal of this colour and roughness sends to the eye: the lamp itself, its shade as a wide soft light above on the left,
+// a little from the table below; dull is the part that scatters like rust or dirt
+const KL=(()=>{const v=[-.36,-.74,.57],l=Math.hypot(...v);return v.map(c=>c/l)})(),GLOWS=[1.32,.935,.58];
+function lit(nx,ny,l,r,gc,b,rough,dull,shade,out){
+  const z=1/Math.sqrt(nx*nx+ny*ny+1),x=nx*z,y=ny*z,nl=Math.max(0,x*l[0]+y*l[1]+z*l[2]),nh=Math.max(0,(x*l[0]+y*l[1]+z*(l[2]+1))/Math.sqrt(2+2*l[2]));
+  const a=rough*rough,q=nh*nh*(a*a-1)+1,sp=Math.min(6,a*a/(4*q*q))*nl,rx=2*z*x,ry=2*z*y;
+  const sky=.045+.62*sst(-.15,1,-ry*.8-rx*.5)+.13*sst(.15,.95,ry),v=(1-dull)*(sp*2.1*shade+sky*(.35+.65*shade))+(.10+1.3*dull)*nl*shade+.10*dull;
+  out[0]=r*v*GLOWS[0];out[1]=gc*v*GLOWS[1];out[2]=b*v*GLOWS[2];
 }
-// what the painter put there: palettes of the painted parts, the lit disc, the still middle parts
-let PAL,disc;
-const zone=(k,r)=>k==="big"?(r<33.4?0:1):k==="small"?2:3;
-function palettes(){
-  const d=px.data,at=(x,y)=>{const i=((y|0)*PW+(x|0))*4;return [LIN[d[i]],LIN[d[i+1]],LIN[d[i+2]]];},Yl=c=>.2126*c[0]+.7152*c[1]+.0722*c[2];
-  const take=(cx,cy,r0,r1,a0,a1,min)=>{const v=[];for(let y=Math.floor(cy-r1);y<=cy+r1;y++)for(let x=Math.floor(cx-r1);x<=cx+r1;x++){const r=Math.hypot(x+.5-cx,y+.5-cy);let a=Math.atan2(y+.5-cy,x+.5-cx)*180/Math.PI;if(a<a0)a+=360;if(r<r0||r>r1||a>a1)continue;const c=at(x,y);if(Yl(c)>min)v.push(c);}return v.sort((p,q)=>Yl(p)-Yl(q));};
-  const src=[take(377,602.4,11,29,180,360,0),take(377,602.4,33.5,43,195,345,.004),take(372.5,534.5,20.5,27.5,95,265,.004),take(400.7,554.1,33,42,-65,75,.004)];
-  PAL=src.map(v=>{const o=[];for(let i=0;i<33;i++){const m=i/32*(v.length-1),w=Math.max(2,v.length*.02),a=Math.max(0,Math.floor(m-w)),b=Math.min(v.length,Math.ceil(m+w)+1),s=[0,0,0];for(let j=a;j<b;j++)for(let q=0;q<3;q++)s[q]+=v[j][q]/(b-a);o.push(s);}return o;});
-  // the engraved disc: its light stays, its engraving turns
-  const n=64,x0=345,y0=570,Y=[0,1,2].map(()=>new Float32Array(n*n)),W=new Float32Array(n*n),Ym=new Float32Array(n*n);
-  for(let j=0;j<n;j++)for(let i=0;i<n;i++){const X=x0+i+.5,Z=y0+j+.5,r=Math.hypot(X-377,Z-602.4);if(r<29.4&&r>9.5&&Z<616-(X-377)*.06){const c=at(X,Z);W[j*n+i]=1;for(let q=0;q<3;q++)Y[q][j*n+i]=c[q];Ym[j*n+i]=Yl(c);}}
-  const bl=(a,s)=>gaussCols(gaussRows(a,n,n,s),n,n,s),wb=bl(W,5),lf=Y.map(a=>{const b=bl(a,5);return b.map((v,i)=>v/Math.max(wb[i],1e-3));}),lm=bl(Ym,5).map((v,i)=>v/Math.max(wb[i],1e-3));
-  const dt=new Float32Array(n*n);for(let i=0;i<n*n;i++)dt[i]=W[i]?clamp(Ym[i]/lm[i],.25,2.6):0;
-  // the part under the case cannot be seen in the picture: the opposite half stands in for it
-  for(let j=0;j<n;j++)for(let i=0;i<n;i++)if(!W[j*n+i]){const X=2*377-(x0+i+.5),Z=2*602.4-(y0+j+.5),a=Math.round(X-x0-.5),b=Math.round(Z-y0-.5);dt[j*n+i]=a>=0&&b>=0&&a<n&&b<n&&W[b*n+a]?clamp(Ym[b*n+a]/lm[b*n+a],.25,2.6):1;}
-  const sm=(a,X,Z)=>{X=clamp(X-x0-.5,0,n-1.01);Z=clamp(Z-y0-.5,0,n-1.01);const i=X|0,j=Z|0,f=X-i,e=Z-j,k=j*n+i;return (a[k]*(1-f)+a[k+1]*f)*(1-e)+(a[k+n]*(1-f)+a[k+n+1]*f)*e;};
-  disc={light:(X,Z,q)=>sm(lf[q],X,Z),mark:(X,Z)=>sm(dt,X,Z)};
-}
-let LUT;                         // brightness of a drawn point → painted colour of the same rank
-function learn(){
-  const h=[0,1,2,3].map(()=>[]);LUT=null;
-  for(const t of [0,3.1]){const a=angles(t);tally=h;plane(gFront,["big","small"],a,null);plane(gBack,["side","ring"],a,["big","small"].map(k=>[k,Math.cos(a[k]),Math.sin(a[k])]));tally=null;}
-  LUT=h.map((v,z)=>{v.sort((a,b)=>a-b);const o=new Float32Array(257*3),P=PAL[z];let j=0;for(let i=0;i<=256;i++){while(j<v.length&&v[j]<i)j++;const u=(j/Math.max(1,v.length))*32,b=Math.min(31,u|0),f=u-b;for(let q=0;q<3;q++)o[i*3+q]=P[b][q]*(1-f)+P[b+1][q]*f;}
-    const s=gaussRows(o,3,257,5);return s;});
-}
-let tally=null;
 const GB={x:334,y:503,w:126,h:134,Z:2};
-let gBack,gFront,gCv,hubs,winMask;
+let gBack,gFront,gCv,winMask;
 function wheelsInit(){
   for(const k in WH)makeWheel(WH[k]);
   const w=GB.w*GB.Z,h=GB.h*GB.Z;gBack=mk(w,h);gFront=mk(w,h);gCv=mk(w,h);
   {const c=mk(w,h),t=c.getContext("2d");t.setTransform(GB.Z,0,0,GB.Z,-GB.x*GB.Z,-GB.y*GB.Z);opening(t);t.lineWidth=2;t.fill();t.stroke();const m=t.getImageData(0,0,w,h).data;winMask=Uint8Array.from({length:w*h},(_,i)=>m[i*4+3]>0?1:0);}
   for(const c of [gBack,gFront]){c.t=c.getContext("2d");c.im=c.t.createImageData(w,h);}
-  // round smooth parts look the same at any angle: they stay the painted ones
-  const spot=(cx,cy,r,soft)=>{const Z=4,n=Math.ceil(r+2)*2,c=mk(n*Z,n*Z),t=c.getContext("2d");t.imageSmoothingQuality="high";t.setTransform(Z,0,0,Z,(n/2-cx)*Z,(n/2-cy)*Z);
-    t.filter="blur("+soft*Z+"px)";t.beginPath();t.arc(cx,cy,r,0,7);t.fill();t.filter="none";t.globalCompositeOperation="source-in";t.drawImage(bg,0,0);return {c,x:cx-n/2,y:cy-n/2,s:n};};
-  hubs={small:spot(372.4,534.3,20.4,.35),big:spot(378.3,602.6,9.8,.4),ring:spot(401.3,554.3,9.4,.3)};
-  palettes();learn();
 }
 const smp=new Float32Array(7);
 function sample(w,c,s,X,Y,full){ // picture point → turned wheel drawing
@@ -578,18 +560,11 @@ function plane(cvs,list,ang,over){
       const X=x+(i+.5)/Z,Y=y+(j+.5)/Z,al=sample(q,c,s,X,Y,true);if(al<=.004)continue;
       const nx=smp[1]*c-smp[2]*s,ny=smp[1]*s+smp[2]*c;     // the relief turns, the light does not
       let sd=1;if(over)for(const o of over){const p=WH[o[0]];sd-=.4*sample(p,o[1],o[2],X-1.6,Y-3.2)+.28*sample(p,o[1],o[2],X-2.6,Y-5);}
-      const deep=1;
-      lit(nx,ny,smp[3],smp[4],smp[5],smp[6],Math.max(.06,sd),out);
+      lit(nx,ny,KL,smp[3],smp[4],smp[5],smp[6],0,Math.max(.06,sd),out);
       // metal turned on a lathe: two bright fans that stay in place while the wheel turns
       const rx=X-q.x,ry=Y-q.y,rr=Math.hypot(rx,ry)||1,fan=Math.pow((rx*KL[0]+ry*KL[1])/rr/.823,2);
-      const k=(j*W+i)*4,f=deep*(.42+1.05*fan*fan)*(1.22-.0042*(X-337)-.0030*(Y-507));
-      d[k+3]=255*al;
-      if(key==="big"&&rr<30.2){                            // the painted disc itself
-        const m=disc.mark(q.x+rx*c+ry*s,q.y-rx*s+ry*c),e=1-.75*sst(28.6,30.2,rr);for(let u=0;u<3;u++)d[k+u]=enc(disc.light(X,Y,u)*m*e);continue;}
-      if(key==="big"&&rr<33.4){const e=.0016+.02*sst(32.6,33.4,rr);d[k]=enc(e*1.6);d[k+1]=enc(e);d[k+2]=enc(e*.6);continue;}
-      const br=ENC[clamp((.2126*out[0]+.7152*out[1]+.0722*out[2])*f*4096,0,4096)|0],zn=zone(key,rr);
-      if(tally){if(al>.9&&(i+j)%2===0)tally[zn].push(br);continue;}
-      const T=LUT[zn],b=br*3,dk=over?clamp(.25+.75*sd,.2,1):1;d[k]=enc(T[b]*dk);d[k+1]=enc(T[b+1]*dk);d[k+2]=enc(T[b+2]*dk);
+      const k=(j*W+i)*4,f=(.70+1.05*fan*fan)*(1.25-.0046*(X-337)-.0030*(Y-507))*(over?.55:1);
+      d[k+3]=255*al;for(let u=0;u<3;u++)d[k+u]=enc(out[u]*f);
     }}
   cvs.t.putImageData(cvs.im,0,0);
 }
@@ -597,11 +572,61 @@ function wheels(t){
   const a=angles(t),{x,y,w,h,Z}=GB,c=gCv.getContext("2d"),ov=["big","small"].map(k=>[k,Math.cos(a[k]),Math.sin(a[k])]);
   plane(gFront,["big","small"],a,null);plane(gBack,["side","ring"],a,ov);
   c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation="source-over";c.clearRect(0,0,w*Z,h*Z);c.imageSmoothingQuality="high";
-  const kn=k=>{const q=hubs[k];c.drawImage(q.c,(q.x-x)*Z,(q.y-y)*Z,q.s*Z,q.s*Z);};
-  c.drawImage(gBack,0,0);kn("ring");c.drawImage(gFront,0,0);kn("big");kn("small");
+  c.drawImage(gBack,0,0);c.drawImage(gFront,0,0);
   // the wheels sit deep in the case: its edges keep the light off them
   c.setTransform(Z,0,0,Z,-x*Z,-y*Z);c.globalCompositeOperation="source-atop";c.filter="blur("+2.6*Z+"px)";c.strokeStyle="rgba(0,0,0,.85)";c.lineWidth=7;c.save();c.translate(1,2.2);opening(c);c.stroke();c.restore();c.filter="none";c.setTransform(1,0,0,1,0,0);
   c.globalCompositeOperation="destination-in";c.setTransform(Z,0,0,Z,-x*Z,-y*Z);c.filter="blur(.7px)";opening(c);c.fillStyle="#000";c.fill();c.filter="none";
+}
+
+/* ---------- the case of the clockwork: old cast iron, rubbed bright on its edges ---------- */
+function makeCase(){             // from height, metal and light, like the wheels
+  const Z=4,x0=266,y0=426,w=230,h=268,n=w*Z,m=h*Z,H=new Float32Array(n*m),M=new Float32Array(n*m*5),out=[0,0,0];
+  const box=(x,y,a,b,c,d,r)=>{const p=Math.abs(x-(a+c)/2)-(c-a)/2+r,q=Math.abs(y-(b+d)/2)-(d-b)/2+r;return r-Math.hypot(Math.max(p,0),Math.max(q,0))-Math.min(Math.max(p,q),0);};      // distance to the edge, > 0 inside
+  const up=(d,w)=>{const t=clamp(d/w,0,1);return Math.sqrt(1-(1-t)*(1-t));};
+  const SCREWS=[[343,465,15.4,.12],[452,464,15.4,-.55],[452,661,14.6,.8]],[fx0,fy0,fx1,fy1]=FRAME;
+  const scr=mk(n,m),t=scr.getContext("2d",{willReadFrequently:true}),R=rnd(19);t.setTransform(Z,0,0,Z,-x0*Z,-y0*Z);t.lineCap="round";      // scratches of many years
+  for(let i=0;i<150;i++){const X=318+R()*156,Y=430+R()*262,a=-.5+R()*1.1+(R()<.25?1.4:0),l=3+R()*R()*26;t.strokeStyle="rgba(255,255,255,"+(.15+.6*R()*R())+")";t.lineWidth=.25+.4*R();t.beginPath();t.moveTo(X,Y);t.quadraticCurveTo(X+Math.cos(a)*l*.5+R()-.5,Y+Math.sin(a)*l*.5+R()-.5,X+Math.cos(a)*l,Y+Math.sin(a)*l);t.stroke();}
+  const sd=t.getImageData(0,0,n,m).data;
+  for(let j=0;j<m;j++)for(let i=0;i<n;i++){
+    const X=x0+(i+.5)/Z,Y=y0+(j+.5)/Z,k=j*n+i,g=noise(X*.75,Y*.75),f=noise(X*2.1+9,Y*2.1),big=noise(X*.075+3,Y*.075+8);
+    const front=box(X,Y,317.4,431,474,692,2),top=box(X,Y,270.4,432,320,505.5,1.5),leg=box(X,Y,282,500,320,692,1),foot=box(X,Y,270.4,624,320,694,1.5);
+    let z=0,al=0,edge=0,low=0,met=0,rough=.44,dark=1;
+    if(front>0){
+      al=1;z=3*up(front,2.4);
+      const strap=Math.max(box(X,Y,365,427,428.4,506,1),box(X,Y,365,625,428.4,700,1)),frame=Math.min(box(X,Y,fx0-4.6,fy0-4.2,fx1+4.6,fy1+4.6,4));
+      z+=2.1*up(strap,1.8)+(strap>0?0:1.3*up(frame,1.6));
+      edge=Math.max(Math.exp(-front/1.3),strap>0?Math.exp(-strap/1.1):0,frame>0&&strap<0?Math.exp(-frame/1)*.8:0);
+      low=Math.max(strap<0?Math.exp(strap/2.2):0,frame<0&&strap<0?Math.exp(frame/2):0);
+      const win=box(X,Y,fx0,fy0,fx1,fy1,2.5);if(win>-1.6&&win<=0)edge=Math.max(edge,1+win/1.6),z-=1.1*up(1.6+win,1.6);
+      for(const s of [[322.4,541,332.6,607,3],[460.6,535,470,601,3]]){const q=box(X,Y,...s);if(q>0){const wall=Math.max(sst(s[0]+2.4,s[0]+1.7,X),sst(s[3]-1.7,s[3]-1,Y));dark=.05+.55*wall;edge=wall*.4;z-=3;}else if(q>-1.4)z-=1.2*up(1.4+q,1.4),edge=Math.max(edge,.8+q/2);}
+      for(const [cx,cy,r,a] of SCREWS){const p=Math.hypot(X-cx,Y-cy);if(p<r+2.6)low=Math.max(low,Math.exp(-Math.abs(p-r-.6)/1.2));
+        if(p<r){const u=(X-cx)*Math.cos(a)+(Y-cy)*Math.sin(a),s=Math.abs(-(X-cx)*Math.sin(a)+(Y-cy)*Math.cos(a)),slot=sst(2.5,1.9,s);z=9+8.5*Math.sqrt(Math.max(0,1-p*p/(r*r*1.06)))-4.5*slot;met=1-.75*slot;edge=.55*sst(4,2.2,s)*(1-slot);low=.5*slot+.8*Math.exp(-(r-p)/.9);dark=1-.72*slot;rough=.36;}
+        else if(p<r+1.1)dark*=.35;}
+      if(win>0){                                             // the sides of the opening and the dark behind the wheels
+        const L=sst(fx0+WALL[0],fx0+WALL[0]-.4,X)*(Y<fy1-WALL[1]*(X-fx0)/WALL[0]?1:0),B=(1-L)*sst(fy1-WALL[1]-.2,fy1-WALL[1]+.2,Y);
+        M[k*5]=-1;M[k*5+1]=L*.022+B*.050+(1-L-B)*(.0007+.0026*sst(330,450,X)*sst(510,620,Y)*(.5+f));M[k*5+4]=1;H[k]=0;continue;}
+    }else if(top>0||leg>0||foot>0){
+      al=1;const T=Math.max(top,foot),o=T>0;z=o?2*up(T,1.6):1.5*up(leg,1.4);edge=o?Math.exp(-T/1):.6*Math.exp(-leg/.9);low=.4*Math.exp(-(317.4-X)/2)+(o?0:.8*Math.exp(-(624-Y)/3));
+      dark=o?(top>0?.9:.75):.16+.5*sst(506,560,Y);
+    }
+    const old=(front>0?1:.8),worn=met?.9:clamp(1.55*edge+.9*(g-.5)*(edge>.12?1:0)-.35,0,1),cut=sd[k*4+3]/255*(met?.5:1);
+    const rust=clamp(2.2*low*(g+.15)+2.4*sst(.60,.80,big*.6+g*.4)-.6-worn,0,1)*(met?.5:1);
+    H[k]=z+(met?.05*f:(.12*g+.10*f-.35*sst(.70,.82,noise(X*.9+70,Y*.9+20)))*(1-.7*worn))+1.0*big*(met?0:1)-.10*cut+.18*rust*f;
+    const patch=sst(.28,.72,.7*big+.3*noise(X*.2+30,Y*.2)),iron=[.024+.034*patch,.0205+.020*patch,.018+.008*patch],bare=[.42,.385,.335],red=[.095,.040,.016],tone=(.65+.7*f)*(1-.55*low),wear=clamp(worn+.75*cut*(1-rust),0,1);
+    for(let c=0;c<3;c++)M[k*5+c]=((iron[c]*tone*(1-wear)+bare[c]*(met?.56:.75+.4*f)*wear)*(1-rust)+red[c]*(.55+.9*f)*rust)*old;
+    M[k*5+3]=(rough-.14*wear*(met?0:1))+2*Math.round(100*clamp(met?.05:.10*(1-wear)+.8*rust,0,.99));M[k*5+4]=al*dark;
+  }
+  const c=mk(n,m),im=c.getContext("2d").createImageData(n,m),d=im.data;
+  for(let j=1;j<m-1;j++)for(let i=1;i<n-1;i++){
+    const k=j*n+i,o=k*4,a=M[k*5+4];if(!a)continue;d[o+3]=255;
+    if(M[k*5]<0){const e=M[k*5+1];d[o]=enc(e*1.45);d[o+1]=enc(e);d[o+2]=enc(e*.62);continue;}
+    const X=x0+(i+.5)/Z,Y=y0+(j+.5)/Z,px=223-X,py=330-Y,q=Math.hypot(px,py),D=1/Math.hypot(q,.62*q),near=170*170/(q*q+170*170),dull=Math.floor(M[k*5+3]/2)/100,rough=M[k*5+3]%2;
+    let nx=-(H[k+1]-H[k-1])*Z/2,ny=-(H[k+n]-H[k-n])*Z/2;if(X<317.4)nx-=.7;
+    lit(nx,ny,[px*D,py*D,.62*q*D],M[k*5],M[k*5+1],M[k*5+2],rough,dull,1,out);
+    const cold=.014*Math.max(0,nx)/Math.hypot(nx,ny,1);
+    for(let u=0;u<3;u++)d[o+u]=enc(a*(out[u]*4*near+cold*COLD[u]*M[k*5+u]*2));
+  }
+  c.getContext("2d").putImageData(im,0,0);return {c,x:x0,y:y0,w,h};
 }
 
 /* ---------- the hands of the watch ---------- */

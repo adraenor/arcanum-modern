@@ -2780,7 +2780,7 @@ static void draw_option_list(float x, float y, float w)
         y += MENU_ROW;
         snprintf(value, sizeof(value), "%d %%", rules.rate);
         option_choice(x, y, w, tr("Gains d’expérience", "XP gain"), value, 478, 479,
-            enabled && rules.rate > 25, enabled && rules.rate < 100, enabled);
+            enabled && rules.rate > XP_RATE_STEP, enabled && rules.rate < XP_RATE_MAX, enabled);
         y += MENU_ROW;
     }
     if (options_tab == 1)
@@ -3557,7 +3557,7 @@ void modern_ui_menu_tick(void)
             ProgressionRules rules=modern_progression_rules(defaults);
             if(action==476)rules.cap=rules.cap==0?100:50;
             else if(action==477)rules.cap=rules.cap==50?100:0;
-            else rules.rate=SDL_clamp(rules.rate+(action==478?-25:25),25,100);
+            else rules.rate=SDL_clamp(rules.rate+(action==478?-XP_RATE_STEP:XP_RATE_STEP),XP_RATE_STEP,XP_RATE_MAX);
             modern_progression_set_rules(rules,defaults);
             if(defaults)save_settings();
         }
@@ -3988,7 +3988,7 @@ static void load_settings(void)
         else if(sscanf(line,"TextSize=%d",&value)==1 && value>=16 && value<=26)legacy_book=25*((value+2)/5);
         else if(sscanf(line,"ButtonTextScale=%d",&value)==1 && value>=75 && value<=150 && value%25==0)button_scale=value;
         else if(sscanf(line,"LevelCap=%d",&value)==1 && (value==0 || value==50 || value==100))defaults.cap=value;
-        else if(sscanf(line,"XPGain=%d",&value)==1 && value>=25 && value<=100 && value%25==0)defaults.rate=value;
+        else if(sscanf(line,"XPGain=%d %c",&value,&trailing)==1 && modern_xp_rate_valid(value))defaults.rate=value;
         else if(sscanf(line,"SkipMapGeneration=%d",&value)==1)skip_map_generation=value==1;
         else if (sscanf(line, "SkipHdOffer=%d", &value) == 1) skip_hd_offer = value == 1;
         else if (sscanf(line, "HdMoviesOffered=%d", &value) == 1 && value >= 0 && value < 1 << (MODERN_HD_PRESETS + 1))

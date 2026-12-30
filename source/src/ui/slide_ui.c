@@ -1,4 +1,5 @@
 #include "ui/slide_ui.h"
+#include "ui/modern_hd_slide.h"
 #include "ui/modern_ui.h"
 
 #include <stdio.h>
@@ -52,15 +53,15 @@ static int slide_ui_queue[MAX_QUEUE_SIZE];
  */
 static bool slide_ui_active;
 static int slide_ui_type;
-static SDL_Texture* slide_ui_death_texture;
-static int slide_ui_death_width, slide_ui_death_height;
+static SDL_Texture* slide_ui_native_texture;
+static int slide_ui_native_width, slide_ui_native_height;
 
 static ModernSubtitles* slide_ui_subtitles;
 
-static void slide_ui_draw_death(SDL_Renderer* renderer)
+static void slide_ui_draw_native(SDL_Renderer* renderer)
 {
     int width, height, old_width, old_height;
-    if (slide_ui_death_texture == NULL) {
+    if (slide_ui_native_texture == NULL) {
         modern_subtitles_draw(slide_ui_subtitles, renderer);
         return;
     }
@@ -70,31 +71,33 @@ static void slide_ui_draw_death(SDL_Renderer* renderer)
     SDL_SetRenderLogicalPresentation(renderer, width, height, SDL_LOGICAL_PRESENTATION_DISABLED);
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderFillRect(renderer, NULL);
-    float scale = (float)width / slide_ui_death_width;
-    if (scale * slide_ui_death_height > height) scale = (float)height / slide_ui_death_height;
-    SDL_FRect rect = { (width - slide_ui_death_width * scale) / 2,
-        (height - slide_ui_death_height * scale) / 2,
-        slide_ui_death_width * scale, slide_ui_death_height * scale };
-    SDL_RenderTexture(renderer, slide_ui_death_texture, NULL, &rect);
+    float scale = (float)width / slide_ui_native_width;
+    if (scale * slide_ui_native_height > height) scale = (float)height / slide_ui_native_height;
+    SDL_FRect rect = { (width - slide_ui_native_width * scale) / 2,
+        (height - slide_ui_native_height * scale) / 2,
+        slide_ui_native_width * scale, slide_ui_native_height * scale };
+    SDL_RenderTexture(renderer, slide_ui_native_texture, NULL, &rect);
     SDL_SetRenderLogicalPresentation(renderer, old_width, old_height, old_mode);
     modern_subtitles_draw(slide_ui_subtitles, renderer);
 }
 
-static bool slide_ui_load_death(int slide)
+/* An image drawn at output resolution in place of the original slide. */
+static bool slide_ui_load_native(int slide, const char* bmp_path, int original_width, int original_height)
 {
     /* Only replace the default grave slide; retain story-specific slides. */
-    if (slide_ui_type != SLIDE_UI_TYPE_DEATH || slide != 0) return false;
+    bool grave = slide_ui_type == SLIDE_UI_TYPE_DEATH && slide == 0;
     SDL_Renderer* renderer;
     if (tig_video_renderer_get(&renderer) != TIG_OK) return false;
-    SDL_Surface* image = SDL_LoadPNG("modern-ui/death-background.png");
+    SDL_Surface* image = grave ? SDL_LoadPNG("modern-ui/death-background.png") : NULL;
+    if (!image) image = modern_hd_slide_load(gamelib_loaded_module_name_get(), bmp_path, original_width, original_height);
     if (!image) return false;
-    slide_ui_death_width = image->w;
-    slide_ui_death_height = image->h;
-    slide_ui_death_texture = SDL_CreateTextureFromSurface(renderer, image);
+    slide_ui_native_width = image->w;
+    slide_ui_native_height = image->h;
+    slide_ui_native_texture = SDL_CreateTextureFromSurface(renderer, image);
     SDL_DestroySurface(image);
-    if (!slide_ui_death_texture) return false;
-    SDL_SetTextureScaleMode(slide_ui_death_texture, SDL_SCALEMODE_LINEAR);
-    tig_video_set_slide_overlay(slide_ui_draw_death);
+    if (!slide_ui_native_texture) return false;
+    SDL_SetTextureScaleMode(slide_ui_native_texture, SDL_SCALEMODE_LINEAR);
+    tig_video_set_slide_overlay(slide_ui_draw_native);
     return true;
 }
 
@@ -267,10 +270,13 @@ bool slide_ui_do_slide(tig_window_handle_t window_handle, int slide)
     rect.height = 600;
 
     if (slide_ui_get_assets(slide, bmp_path, sizeof(bmp_path), speech_path, sizeof(speech_path))) {
-        // The supplied widescreen asset falls back to the installed BMP if missing.
-        bool modern_death = slide_ui_load_death(slide);
-        if (modern_death || tig_video_buffer_load_from_bmp(bmp_path, &video_buffer, 0x01) == TIG_OK) {
-            if (!modern_death) {
+        // A replacement falls back to the installed BMP if missing.
+        bool original = tig_video_buffer_load_from_bmp(bmp_path, &video_buffer, 0x01) == TIG_OK;
+        TigVideoBufferData data = { 0 };
+        if (original) tig_video_buffer_data(video_buffer, &data);
+        bool native = slide_ui_load_native(slide, bmp_path, data.width, data.height);
+        if (native || original) {
+            if (!native) {
                 // Put image into window.
                 blit_info.type = TIG_WINDOW_BLIT_VIDEO_BUFFER_TO_WINDOW;
                 blit_info.vb_blit_flags = 0;
@@ -279,8 +285,8 @@ bool slide_ui_do_slide(tig_window_handle_t window_handle, int slide)
                 blit_info.dst_rect = &rect;
                 blit_info.dst_window_handle = window_handle;
                 tig_window_blit(&blit_info);
-                tig_video_buffer_destroy(video_buffer);
             }
+            if (original) tig_video_buffer_destroy(video_buffer);
 
             // Refresh screen.
             sub_51E850(window_handle);
@@ -289,10 +295,10 @@ bool slide_ui_do_slide(tig_window_handle_t window_handle, int slide)
             // Perform fade-in effect.
             slide_ui_fade_in();
 
-            // Play voiceover. Subtitles share the overlay with the modern
-            // death slide and follow the time since the voice started.
+            // Play voiceover. Subtitles share the overlay with a native
+            // slide and follow the time since the voice started.
             slide_ui_subtitles = modern_subtitles_open(speech_path, 0, "slide");
-            if (slide_ui_subtitles != NULL && !modern_death) tig_video_set_slide_overlay(slide_ui_draw_death);
+            if (slide_ui_subtitles != NULL && !native) tig_video_set_slide_overlay(slide_ui_draw_native);
             speech_handle = gsound_play_voice(speech_path, 0);
 
             // Clear initial message queue.
@@ -374,12 +380,12 @@ bool slide_ui_do_slide(tig_window_handle_t window_handle, int slide)
 
         // Keep the native image attached until the fade has fully covered it.
         slide_ui_fade_out();
-        if (modern_death || slide_ui_subtitles != NULL) tig_video_set_slide_overlay(NULL);
+        if (native || slide_ui_subtitles != NULL) tig_video_set_slide_overlay(NULL);
         modern_subtitles_close(slide_ui_subtitles);
         slide_ui_subtitles = NULL;
-        if (modern_death) {
-            SDL_DestroyTexture(slide_ui_death_texture);
-            slide_ui_death_texture = NULL;
+        if (native) {
+            SDL_DestroyTexture(slide_ui_native_texture);
+            slide_ui_native_texture = NULL;
         }
     }
 

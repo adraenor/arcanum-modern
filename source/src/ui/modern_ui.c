@@ -3545,9 +3545,11 @@ static void draw_maintained_spells(void)
     maintained_rect=integrated?top_bar_rect(535,10,340,72):(SDL_FRect){x,y,width,64};
     if(!integrated) {
         hud_panel(maintained_rect);
-        text_compact(tactical_text(TC_MAINTAINED),x+14,y+12,150,false,GOLD);
+        // Keep both baselines inside the frame as the text size grows.
+        float label_y=y+32-fonts[0].size;
+        text_compact(tactical_text(TC_MAINTAINED),x+14,label_y,150,false,GOLD);
         char count[40];snprintf(count,sizeof(count),"%d / %d",maintained_count,capacity);
-        text_draw(0,count,x+14,y+36,MUTED);
+        text_draw(0,count,x+14,label_y+24,MUTED);
     }
     bool ready=combat_input_ready(actor) && intgame_mode_get()!=INTGAME_MODE_DIALOG;
     int hovered=-1;SDL_FRect hover={0};

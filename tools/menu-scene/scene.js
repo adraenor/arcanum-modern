@@ -1,11 +1,11 @@
 /* The table of the main menu: its light, wood, watch and clockwork, calculated from
  * upstream's own menu-background.png, main-menu.png and single-player.png.
  *
- * Upstream's pictures give the things, their shapes and their places. The wood of the
- * table, the clockwork with its iron case, the light and the shadows are calculated from
- * one lamp on the left, one orb on the right and a dim room, and every surface shines as
- * its material does: old wood, tarnished brass, worn steel, bone, leather, glass. There is
- * a table without the board, and the shade of the board as a picture of its own. export.py
+ * Upstream's pictures give the things, their shapes and places, the grain of the wood and
+ * the case of the clockwork. The light and the shadows on them are calculated from one
+ * lamp on the left, one orb on the right and a dim room, and every surface shines as its
+ * material does: old wood, tarnished brass, worn steel, bone, leather, glass. There is a
+ * table without the board, and the shade of the board as a picture of its own. export.py
  * runs this in a headless browser and layers.js cuts the result into the files the engine
  * loads. Coordinates are pixels of the 1672x941 picture. */
 const load=s=>new Promise(r=>{const i=new Image();i.onload=()=>r(i);i.src=s});
@@ -249,33 +249,28 @@ function makeWood(){
   const cd=cx.getImageData(0,T0,PW,TR).data;
   for(let i=0;i<N;i++){const k=cd[i*4+3]/255;if(k)A[i]=Math.max(A[i],k*sst(1.15,2.1,(Y[i]+E)/(a[i]/b[i]+E))*sst(.36,.46,d[(i+T0*PW)*4+1]/(d[(i+T0*PW)*4]+1)));}
   const h0=[0,1,2].map(c=>{let q=0,n=0;for(let i=0;i<nb;i++){q+=s[i*4+c];n+=s[i*4+3];}return q/n;});
-  return {A,hue,bin,h0};
+  return {A,hue,bin,h0,P};
 }
-/* ---------- the wood: seven boards, each out of its own trunk ---------- */
-// The years of a tree lie round its heart like cones one in another, and a board is a flat cut through
-// them: long arches where the heart is near, long even lines where it is far. Fibres and pores run along it.
-const BANDS=[576,612,658,685,710,785,885,941].map(v=>v-T0);     // the joints between the boards
+/* ---------- the wood: upstream's own seven boards, made longer ---------- */
 const hash=(i,j)=>{let h=Math.imul(i,374761393)+Math.imul(j,668265263)|0;h=Math.imul(h^h>>>13,1274126177);return((h^h>>>16)>>>0)/4294967296};
-const fibre=(x,y)=>{const i=Math.floor(x),j=Math.floor(y),f=x-i,e=y-j,a=f*f*(3-2*f),b=e*e*(3-2*e);return (hash(i,j)*(1-a)+hash(i+1,j)*a)*(1-b)+(hash(i,j+1)*(1-a)+hash(i+1,j+1)*a)*b;};
-const BOARDS=BANDS.slice(1).map((end,b)=>{const R=rnd(211+b*13),z=y=>FL/(y+T0+DY-YH),far=z(BANDS[b]),near=z(end);
-  return {far,near,heart:(far+near)/2+(R()-.5)*1.3*(far-near),deep:.07+.24*R(),lean:(.018+.03*R())*(R()<.5?-1:1),year:.017+.012*R(),tone:.36*(R()-.5),s:R()*900+50*b,
-    cracks:Array.from({length:9},()=>({u:(R()-.5)*2.1*far,v:near+(far-near)*(.08+.84*R()),l:.25+.9*R(),w:.0030+.0055*R()*R(),k:(R()-.5)*.02}))};});
-// An old table, used for many years: its varnish is worn off where hands and things have rubbed it, the bare wood is
-// paler, greyer and dull, dirt sits in its pores and joints, the edges of the boards are round and it has cracks.
-function woodAt(q,u,v,o){        // a point of board q: the light the wood gives back, the varnish left on it, how high it is, how bare
-  const s=q.s,V=v-q.heart+.10*(noise(u*.55+s,s)-.5)+.022*(noise(u*1.9+s,v*2.3)-.5),D=q.deep+q.lean*u+.07*(noise(u*.42,s+9)-.5);
-  const r=Math.hypot(V,D),p=r/q.year+1.5*noise(r*9+s,s*.7),n=Math.floor(p),f=p-n;
-  const late=f*f*(1-sst(.9,1,f))*(.45+.9*hash(n,s|0));                    // the dark end of every year, some years stronger
-  const x=u+s,line=.5*fibre(x*2.2,v*170)+.3*fibre(x*5,v*390+7)+.2*fibre(x*11,v*820);
-  let pore=0;for(let k=0;k<2;k++){const j=Math.floor(v*430+k*.5),a=x*13+hash(j,k)*40,i=Math.floor(a),h=hash(i,j*2+k);if(h<.34){const c=a-i,l=.25+h*2;pore=Math.max(pore,sst(0,.12,c)*(1-sst(l-.12,l,c)));}}
-  const rag=noise(u*7+s,v*3)-.5,edge=Math.min(q.far-v,v-q.near)+.007*rag-.010*sst(.60,.74,noise(u*2.6+s,s*1.7)),joint=sst(.0065,.0015,edge),round=Math.exp(-Math.max(0,edge)/.016);
-  let crack=0;for(const c of q.cracks){const a=(u-c.u)/c.l;if(a<=0||a>=1)continue;const d=Math.abs(v-c.v-c.k*(u-c.u)-.012*(noise(u*3.1+c.u*9,s)-.5)),w=c.w*Math.sin(Math.PI*a)*(.5+noise(u*14,s+c.v));if(d<w*1.6)crack=Math.max(crack,sst(w*1.6,w*.5,d));}
-  const rub=.62*noise(u*.62+s*.1+41,v*1.15+17)+.30*noise(u*2.7+9,v*7.5)+.16*(line-.5)+.10*rag+.05*(3.6-v)+.28*round;                      // boards are rubbed most at their edges and near the front
-  const bare=sst(.44,.56,rub),dirt=sst(.52,.78,noise(u*1.1+70,v*2.2+90))*.45+.55*Math.exp(-Math.max(0,edge)/.03)*(.4+noise(u*4+s,v*9));
-  o[0]=Math.exp(q.tone+.95*(noise(u*.5+s,v*2.6)-.5)-(.95-.25*bare)*late+(.75+.45*bare)*(line-.5)-(.5+.5*bare)*pore-.62*dirt+.55*bare-.25)*(1-.93*joint)*(1-.88*crack);
-  o[1]=(.14+.86*(1-bare))*(.55+.45*noise(u*5+s,v*16))*(1+.22*(line-.5)-.30*pore)*(1-.9*joint)*(1-crack);
-  o[2]=-.0016*(1+bare)*pore+.0018*(1+1.6*bare)*(late+.8*(line-.5))-.0075*round-.012*joint-.007*crack+.006*(noise(u*1.7+s,v*4)-.5);
-  o[3]=bare;
+const BANDS=[576,612,658,685,710,785,885,941].map(v=>v-T0);     // the joints between the boards
+const FREE=[690,1192];           // here nothing stands on the painted table and no lamp is mirrored in it
+function longer(w,h){            // every board is continued with pieces of itself, each cut along the line where it fits best
+  const {P}=wood,o=new Float32Array(w*h);
+  for(let b=0;b+1<BANDS.length;b++){const y0=BANDS[b],y1=Math.min(h,BANDS[b+1]),n=y1-y0,R=rnd(77+b*31),lap=56;let X=-Math.floor(R()*200),end=X,last=[];
+    while(end<w){
+      const L=240+Math.floor(R()*200),first=!last.length;let best=1e9,from=0;
+      for(let k=0;k<(first?1:26);k++){const f=FREE[0]+Math.floor(R()*(FREE[1]-FREE[0]-L));if(last.some(q=>Math.abs(q-f)<45))continue;
+        let e=0;for(let y=0;y<n;y+=2)for(let i=0;i<lap&&!first;i+=2){const p=end-lap+i;if(p>=0&&p<w)e+=(o[(y+y0)*w+p]-P[(y+y0)*PW+f+i])**2;}
+        if(e<best){best=e;from=f;}}
+      if(!from)from=FREE[0]+Math.floor(R()*(FREE[1]-FREE[0]-L));
+      X=first?end:end-lap;const seam=new Float32Array(n).fill(-9);
+      if(!first){const E=new Float32Array(n*lap),B=new Int8Array(n*lap);                            // the cheapest cut from the top of the board to its bottom
+        for(let y=0;y<n;y++)for(let i=0;i<lap;i++){const p=X+i,v=p>=0&&p<w?(o[(y+y0)*w+p]-P[(y+y0)*PW+from+i])**2:0;let m=0,q=0;if(y){m=1e9;for(let a=-1;a<2;a++){const r=i+a;if(r>=3&&r<lap-3&&E[(y-1)*lap+r]<m){m=E[(y-1)*lap+r];q=a;}}}E[y*lap+i]=v+m;B[y*lap+i]=q;}
+        let i=3;for(let a=3;a<lap-3;a++)if(E[(n-1)*lap+a]<E[(n-1)*lap+i])i=a;for(let y=n-1;y>=0;y--){seam[y]=i;i+=B[y*lap+i];}}
+      for(let y=0;y<n;y++)for(let i=0;i<L;i++){const p=X+i;if(p<0||p>=w)continue;const k=(y+y0)*w+p,f=first?1:sst(seam[y]-2.5,seam[y]+2.5,i);o[k]=o[k]*(1-f)+P[(y+y0)*PW+from+i]*f;}
+      end=X+L;last=[...last,from].slice(-2);}}
+  return o;
 }
 function marks(w,h){             // what the years have left on the table: scratches, cuts, dents, rings of mugs, burns. Red: pale scratch, green: dark, blue: depth
   const layer=()=>{const c=mk(w,h);return c.getContext("2d",{willReadFrequently:true});},pale=layer(),dark=layer(),deep=layer(),R=rnd(1885),near=FL/(PH-YH),far=FL/(T0+DY-YH);
@@ -290,15 +285,17 @@ function marks(w,h){             // what the years have left on the table: scrat
   for(const [x,z,r] of [[-2.55,3.3,.030],[2.75,3.75,.036],[.35,5.0,.035],[-3.9,5.1,.04]])for(let k=0;k<6;k++)put(x+(R()-.5)*r,z+(R()-.5)*r,c=>{c.globalAlpha=.24;c.beginPath();c.ellipse(0,0,r*(.4+.8*R()),r*(.4+.7*R()),R()*3,0,7);c.fill();},dark);
   return [pale,dark,deep].map(c=>{const d=c.getImageData(0,0,w,h).data,o=new Float32Array(w*h);for(let i=0;i<o.length;i++)o[i]=d[i*4+3]/255;return o;});
 }
-function makeTable(w){           // seen by the camera; many points for every pixel, or far years would flicker
-  const h=PH-T0-DY,F=()=>new Float32Array(w*h),T=F(),G=F(),K=F(),H=F(),Sx=F(),Sz=F(),o=[0,0,0,0],N=10,g=Math.ceil(w/2)+1,[pale,dark,deep]=marks(w,h);let sum=0;
-  const t=o.map(()=>new Float32Array(g)),to=[T,G,H,K];
-  for(let y=0;y<h;y++){for(const a of t)a.fill(0);
-    for(let n=0;n<N;n++){const Y=y+(n+.5)/N,z=FL/(Y+T0+DY-YH);let b=0;while(b+1<BOARDS.length&&Y>=BANDS[b+1])b++;
-      for(let i=0;i<g;i++){woodAt(BOARDS[b],(i*2+hash(i,y*N+n)-.5-w/2)*z/FL,z,o);for(let k=0;k<4;k++)t[k][i]+=o[k]/N;}}
-    for(let X=0;X<w;X++){const i=X>>1,f=(X&1)/2,j=y*w+X;for(let k=0;k<4;k++)to[k][j]=t[k][i]*(1-f)+t[k][i+1]*f;
-      T[j]*=(1+.8*pale[j])*(1-.72*dark[j]);G[j]*=(1-.8*pale[j])*(1-.7*dark[j]);K[j]=Math.max(K[j],.8*pale[j]);H[j]-=.008*deep[j];sum+=T[j];}}
-  for(let i=0;i<w*h;i++)T[i]*=MEAN*w*h/sum;                                // as bright on average as upstream's table
+// An old dark table, used for many years: the ridges of its grain are rubbed, its varnish is worn off in places and at the
+// edges of the boards, dirt sits in its pores and joints, and it is covered with scratches.
+function makeTable(w){
+  const h=PH-T0-DY,F=()=>new Float32Array(w*h),T=longer(w,h),G=F(),K=F(),H=F(),Sx=F(),Sz=F(),[pale,dark,deep]=marks(w,h);let sum=0;
+  for(let y=0;y<h;y++){const z=FL/(y+.5+T0+DY-YH);let b=0;while(b+1<BANDS.length-1&&y>=BANDS[b+1])b++;const edge=Math.min(y-BANDS[b],BANDS[b+1]-y)/(FL/z/z);      // how far it is to the next joint
+    for(let X=0;X<w;X++){const j=y*w+X,u=(X-w/2)*z/FL,g=T[j],t=(1.35*g/(1+.35*g))**.9,line=noise(X*.05+b*31,y*1.4)+.7*noise(X*.13+9,y*2.9+b)-.85;      // painted gleams are no colour of the wood; line: its finest fibres
+      const rub=.60*noise(u*.7+41+b*7,z*1.3+17)+.30*noise(u*3.1+9,z*8)+.20*(t-.8)+.22*Math.exp(-Math.max(0,edge)/.02)+.04*(3.6-z),bare=sst(.50,.66,rub),dirt=sst(.50,.78,noise(u*1.1+70,z*2.2+90));
+      T[j]=t*Math.exp(.75*line+.5*(hash(b,3)-.5)+.5*(noise(u*.5+b*9,z*2.6)-.5)-.45*dirt)*(1+.9*pale[j])*(1-.7*dark[j]);sum+=T[j];
+      K[j]=Math.max(.75*bare*sst(.45,1.1,t),.7*pale[j]);G[j]=(1-.72*bare)*(.35+.65*noise(u*4+b*5,z*14))*(.08+.92*sst(.3,1.35,t))*(1+.8*line)*(1-.8*pale[j])*(1-.7*dark[j]);
+      H[j]=.0026*t+.0012*line-.008*deep[j];}}
+  for(let i=0;i<w*h;i++)T[i]*=MEAN*w*h/sum;
   for(let y=0;y<h;y++){const z=n=>FL/(n+T0+DY-YH+.5),a=Math.max(0,y-1),b=Math.min(h-1,y+1),dz=z(a)-z(b),dx=2*z(y)/FL;                    // how steep it is, to the right and away
     for(let X=1;X<w-1;X++){const j=y*w+X;Sx[j]=(H[j+1]-H[j-1])/dx;Sz[j]=(H[a*w+X]-H[b*w+X])/dz;}}
   return {T,G,K,Sx,Sz};
@@ -307,11 +304,11 @@ function makeTable(w){           // seen by the camera; many points for every pi
 // the orb: a glowing ball in a cup, the cup keeps its own shadow around the foot.
 const spots=(n,r,f)=>Array.from({length:n},(_,i)=>{const a=i*2.39996,d=r*Math.sqrt((i+.5)/n);return f(d*Math.cos(a),d*Math.sin(a),d);});   // points spread evenly over a round light
 const LIGHTS={
-  lamp:{at:[218,641],pts:spots(18,.40,(x,z,d)=>[x,.80+.12*(1-d*d/.16),z]),hue:[1,.54,.185],I:1.35,gloss:.30,shine:[1,.44,.115]},
-  orb:{at:[1322,672],pts:spots(9,.20,(x,z,d)=>[x,1+Math.sqrt(.05-d*d),z]),hue:[.06,.16,1],I:.42,gloss:.8,shine:[.07,.15,1]}};
+  lamp:{at:[218,641],pts:spots(18,.40,(x,z,d)=>[x,.80+.12*(1-d*d/.16),z]),hue:[1,.54,.185],I:1.35,gloss:1.0,shine:[1,.33,.055]},
+  orb:{at:[1322,672],pts:spots(9,.20,(x,z,d)=>[x,1+Math.sqrt(.05-d*d),z]),hue:[.06,.16,1],I:.60,gloss:1.5,shine:[.07,.15,1]}};
 const ROOM={x:.9,z:3.1,h:2.0,I:.40,hue:[1,.70,.42],flat:.010};
-const MEAN=.787;               // of the painted wood against the light on it, so that the table is as bright as before
-const ALB=[.235,.108,.040],BARE=[.205,.124,.066],EXPO=5.2;     // varnished wood and bare old wood
+const MEAN=.787;               // of the painted wood against the light on it
+const ALB=[.086,.0285,.0068],BARE=[.112,.050,.0170],EXPO=5.2;     // varnished wood and bare old wood
 // The things as bodies, so that their shadows have depth. One unit is the height of the camera above the table.
 const ball=(x,h,z,a,b,c)=>[0,x,h,z,a,b,c],drum=(x,z,a,c,h0,h1)=>[1,x,z,a,c,h0,h1],block=(x0,x1,z0,z1,h,lean)=>[2,x0,x1,z0,z1,h,lean];
 const rod=(a,b,r)=>{const n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2])/r);return Array.from({length:n+1},(_,i)=>ball(...a.map((v,k)=>v+(b[k]-v)*i/n),r,r,r));};
@@ -358,7 +355,7 @@ function lightTable(){           // light and gloss of both lights on the table,
         const shade=l.orb?.12+.88*sst(.35,1.7,d):1-.5*sst(2.1,3.8,d);
         const E=s.h/(r2*r)*shade/n;q[0]+=E*v;q[2]+=E*vb;
         const hx=dx/r-x*vl,hy=s.h/r+vy,hz=dz/r-z*vl,s2=(hx*hx+hz*hz)/(hy*hy),vh=(hx*-x*vl+hy*vy+hz*-z*vl)/Math.hypot(hx,hy,hz),F=.04+.96*Math.pow(1-vh,5);
-        const P=(.62*lobe(s2,.075)+.38*lobe(s2,.17))*F/(4*Math.max(vy,.12))*shade/r2/n;q[1]+=P*v;q[3]+=P*vb;}};
+        const P=(.8*lobe(s2,.06)+.2*lobe(s2,.15))*F/(4*Math.max(vy,.12))*shade/r2/n;q[1]+=P*v;q[3]+=P*vb;}};
       one(lamp);[o.ld[k],o.ls[k],o.Ld[k],o.Ls[k]]=q;one(orb);[o.od[k],o.os[k],o.Od[k],o.Os[k]]=q;
       const d2=(x-ROOM.x)**2+(z-ROOM.z)**2,under=(m,d)=>at(m,X,Y-d)*sst(-.35,.45,at(m,X,Y-d)-at(m,X,Y+d));  // in front of a thing, not behind it
       o.ao[k]=(1-.6*under(near,5))*(1-.35*under(far,14))*(1-.6*under(touch,3));o.Ao[k]=o.ao[k]*(1-.7*under(near2,5))*(1-.4*under(far2,14));
@@ -474,8 +471,9 @@ function makeDial(){
 }
 
 /* ---------- the clockwork: four wheels, one train ---------- */
-const FRAME=[338.6,509.5,455.4,621.3],WALL=[2.8,2];      // the window in the case; its sides are so thick that the left one and the lower one are seen
-function opening(c){c.beginPath();c.roundRect(FRAME[0]+WALL[0],FRAME[1],FRAME[2]-FRAME[0]-WALL[0],FRAME[3]-FRAME[1]-WALL[1],2);}
+function opening(c){             // the window in the case, everything in front of it stays painted
+  shape(c,[[334.9,508],[358,508],[359,511.8],[443,511.2],[444.5,507.6],[458.4,507.6],[458.4,618.6],[441.6,620.2],[439.8,615.2],[361,620.8],[358.8,630.5],[348.6,632],[344.2,628],[346.8,621],[342,618.2],[334.9,622.6]]);
+}
 // N teeth, m tooth size; two wheels mesh only if m is the same and the distance is m(N1+N2)/2
 const MF=68.05*2/52,MB=53.9*2/51;
 const WH={
@@ -496,33 +494,39 @@ function angles(t){              // the ring wheel drives; one turn of the small
 const noise=(()=>{const R=rnd(5),p=Float32Array.from({length:4096},()=>R());const v=(x,y)=>{const i=Math.floor(x),j=Math.floor(y),f=x-i,e=y-j,a=f*f*(3-2*f),b=e*e*(3-2*e),q=(i,j)=>p[((i&63)+(j&63)*64)];
   return (q(i,j)*(1-a)+q(i+1,j)*a)*(1-b)+(q(i,j+1)*(1-a)+q(i+1,j+1)*a)*b;};return (x,y)=>.55*v(x,y)+.3*v(x*2.1+7,y*2.1+3)+.15*v(x*4.3+1,y*4.3+9);})();
 const Q=5;                       // points of the wheel drawing per picture pixel
-const BRASS=[.62,.375,.125],STEEL=[.375,.385,.405],GRIME=[.030,.020,.012];
+const BRONZE=[.60,.325,.135],GRIME=[.030,.020,.012];
 function makeWheel(w){           // cut out of old plate, turned on a lathe; dirt sits in the corners, the teeth are rubbed bright
-  const rp=w.m*w.N/2,tip=rp+w.m*.92,root=rp-w.m*1.1,R=Math.ceil(tip+2),n=2*R*Q,H=new Float32Array(n*n),tx=new Float32Array(n*n*7),steel=w.kind==="cup";
-  const rim=root-(w.kind==="spokes"?5.4:6.2),hub=w.kind==="spokes"?7.4:9.6,step=(r,at,l=.7)=>sst(at-l,at+l,r);
+  const rp=w.m*w.N/2,tip=rp+w.m*.92,root=rp-w.m*1.1,R=Math.ceil(tip+2),n=2*R*Q,H=new Float32Array(n*n),tx=new Float32Array(n*n*7);
+  const spokes=w.kind==="spokes",rim=spokes?root-5.2:0,hub=6.5,plate=29.8,groove=33.2,mark=w.kind==="disc"&&engraving();
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
     const x=(i+.5)/Q-R,y=(j+.5)/Q-R,r=Math.hypot(x,y),a=Math.atan2(y,x);
     let p=a*w.N/TW;p=Math.abs(p-Math.round(p));
     const half=.226+(rp-r)/w.m*.095;                         // a tooth is wider at the root
     const side=(half-p)*TW*r/w.N,out=Math.min(tip-r,side);
     let d=Math.max(root-r,out);if(root-r<0&&out<0)d=out;
-    let web=1e9,h=0,corner=0;                                // corner: how deep in a corner, where dirt stays
-    if(w.kind==="spokes"){for(let s=0;s<5;s++){const b=s*TW/5+.3,c=Math.cos(b),q=Math.sin(b),al=x*c+y*q;if(al>0)web=Math.min(web,Math.abs(-x*q+y*c)-1.5-.028*r);}d=Math.min(d,Math.max(r-rim,-web,hub-r));}
-    else if(w.kind==="disc")for(let s=0;s<6;s++){const b=s*TW/6;d=Math.min(d,Math.hypot(x-21.5*Math.cos(b),y-21.5*Math.sin(b))-5.6);}
-    h=1.1*sst(0,1,d);
-    if(w.kind!=="spokes"){const web=(1-step(r,rim))*step(r,hub);h-=1.5*web;corner=Math.max(Math.exp(-Math.abs(r-rim+.9)/1.1),Math.exp(-Math.abs(r-hub-.9)/1.1))*web;}
-    h+=.9*(1-step(r,hub));corner=Math.max(corner,Math.exp(-Math.abs(r-hub-.8)/.9)*step(r,hub));
-    if(steel&&r>hub)h+=1.6*Math.sqrt(clamp((r-hub)/(rim-hub),0,1))*(1-step(r,rim));
-    const pin=w.kind==="spokes"?3:4.2;h+=1.3*(1-step(r,pin,.5));corner=Math.max(corner,Math.exp(-Math.abs(r-pin-.7)/.6)*step(r,pin,.4));
-    if(r<1.3)h-=.9*sst(1.3,.5,r);
-    const spots=noise(x*.17+40+w.N,y*.17+11),fine=noise(x*1.7+w.N,y*1.7+5),turn=noise(r*2.3,w.N+3),k=(j*n+i)*7;
-    const edge=Math.max(sst(1.5,.3,d),sst(root-.5,tip,r)*.55),dirt=clamp(1.1*corner+1.5*sst(.50,.74,spots)*(1-edge)-.35*fine,0,1);
-    H[j*n+i]=h+.045*turn+.05*fine+.10*spots;
-    const own=(steel!==(r<hub))||r<pin?STEEL:BRASS,m=(.62+.30*edge+.22*(turn-.5)+.25*(fine-.5))*(r<pin?1.15:1);
-    tx[k]=clamp(d*Q*.5+.5,0,1);for(let c=0;c<3;c++)tx[k+3+c]=own[c]*m*(1-dirt)+GRIME[c]*2.2*dirt;tx[k+6]=.42+.30*dirt-.10*edge;
+    if(spokes){let web=1e9;for(let s=0;s<5;s++){const b=s*TW/5,c=Math.cos(b),q=Math.sin(b),al=x*c+y*q;if(al>0)web=Math.min(web,Math.abs(-x*q+y*c)-1.25-.02*r);}d=Math.min(d,Math.max(r-rim,-web,hub-r));}
+    let h=1.1*sst(0,1,d),own=BRONZE,dirt=0,m=1;
+    if(spokes&&r>rim-.3&&r<root)h+=.45*sst(rim,rim+1,r)*sst(root+.4,root-1,r);
+    const spots=noise(x*.17+40+w.N,y*.17+11),fine=noise(x*1.7+w.N,y*1.7+5),turn=noise(r*2.3,w.N+3),edge=Math.max(sst(1.5,.3,d),sst(root-.5,tip,r)*.55);
+    if(mark&&r<groove+.6){                                   // the engraved plate in the middle, a dark groove around it
+      const pit=sst(plate-.3,plate+.3,r)*sst(groove+.5,groove-.3,r);h+=.8*Math.sqrt(1-Math.min(1,r/plate)**2*.9)-2*pit;
+      if(r<plate){m=1.25*mark(x,y);own=[.60,.36,.180];}dirt=pit;
+    }else dirt=clamp(.9*sst(.52,.76,spots)*(1-edge)-.35*fine+.10,0,.8);
+    H[j*n+i]=h+.03*turn+.05*fine+.10*spots;const k=(j*n+i)*7;
+    m*=.70+.34*edge+.20*(turn-.5)+.25*(fine-.5);
+    tx[k]=clamp(d*Q*.5+.5,0,1);for(let c=0;c<3;c++)tx[k+3+c]=own[c]*m*(1-dirt)+GRIME[c]*(mark&&r<groove+.6?.4:2.2)*dirt;tx[k+6]=.43+.28*dirt-.10*edge;
   }
   for(let j=1;j<n-1;j++)for(let i=1;i<n-1;i++){const k=(j*n+i)*7;tx[k+1]=-(H[j*n+i+1]-H[j*n+i-1])*Q/2;tx[k+2]=-(H[j*n+n+i]-H[j*n-n+i])*Q/2;}
   return Object.assign(w,{R,n,tx});
+}
+const PLATE=[366.5,596,1.2];     // the engraved plate in main-menu.png: its middle, and how much larger it is there
+function engraving(){            // its drawing with the painted light taken out; the case hides the lower part, there the opposite half stands in
+  const n=84,x0=PLATE[0]-n/2,y0=PLATE[1]-n/2,d=caseArt.getContext("2d").getImageData(x0,y0,n,n).data,Y=new Float32Array(n*n),W=new Float32Array(n*n),mark=new Float32Array(n*n);
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){const X=i+.5-n/2,Z=j+.5-n/2,r=Math.hypot(X,Z),k=(j*n+i)*4;if(r<35&&r>13&&Z<19-X*.05){W[j*n+i]=1;Y[j*n+i]=.2126*LIN[d[k]]+.7152*LIN[d[k+1]]+.0722*LIN[d[k+2]];}}
+  const bl=a=>gaussCols(gaussRows(a,n,n,6),n,n,6),b=bl(Y),wb=bl(W);
+  for(let i=0;i<n*n;i++)mark[i]=W[i]?clamp(Y[i]*wb[i]/b[i],.2,2.2):0;
+  for(let i=0;i<n*n;i++)if(!W[i])mark[i]=W[n*n-1-i]?mark[n*n-1-i]:1;
+  return (x,y)=>{const u=x*PLATE[2]+n/2-.5,v=y*PLATE[2]+n/2-.5,i=u|0,j=v|0,f=u-i,e=v-j,k=j*n+i;return (mark[k]*(1-f)+mark[k+1]*f)*(1-e)+(mark[k+n]*(1-f)+mark[k+n+1]*f)*e;};
 }
 // what metal of this colour and roughness sends to the eye: the lamp itself, its shade as a wide soft light above on the left,
 // a little from the table below; dull is the part that scatters like rust or dirt
@@ -534,12 +538,16 @@ function lit(nx,ny,l,r,gc,b,rough,dull,shade,out){
   out[0]=r*v*GLOWS[0];out[1]=gc*v*GLOWS[1];out[2]=b*v*GLOWS[2];
 }
 const GB={x:334,y:503,w:126,h:134,Z:2};
-let gBack,gFront,gCv,winMask;
+let gBack,gFront,gCv,hubs,caseArt,winMask;
 function wheelsInit(){
   for(const k in WH)makeWheel(WH[k]);
   const w=GB.w*GB.Z,h=GB.h*GB.Z;gBack=mk(w,h);gFront=mk(w,h);gCv=mk(w,h);
   {const c=mk(w,h),t=c.getContext("2d");t.setTransform(GB.Z,0,0,GB.Z,-GB.x*GB.Z,-GB.y*GB.Z);opening(t);t.lineWidth=2;t.fill();t.stroke();const m=t.getImageData(0,0,w,h).data;winMask=Uint8Array.from({length:w*h},(_,i)=>m[i*4+3]>0?1:0);}
   for(const c of [gBack,gFront]){c.t=c.getContext("2d");c.im=c.t.createImageData(w,h);}
+  // round smooth middle parts look the same at any angle: they stay the painted ones of main-menu.png
+  const spot=(X,Y,R,cx,cy,r)=>{const Z=8,n=Math.ceil(r+2)*2,k=r/R,c=mk(n*Z,n*Z),t=c.getContext("2d");t.imageSmoothingQuality="high";t.setTransform(Z,0,0,Z,n/2*Z,n/2*Z);
+    t.filter="blur("+.3*Z+"px)";t.beginPath();t.arc(0,0,r,0,7);t.fill();t.filter="none";t.globalCompositeOperation="source-in";t.drawImage(caseArt,-X*k,-Y*k,PW*k,PH*k);return {c,x:cx-n/2,y:cy-n/2,s:n,r};};
+  hubs={small:spot(364.6,520,23.2,WH.small.x,WH.small.y,20.6),big:spot(366.4,595.8,14.2,WH.big.x,WH.big.y,11),ring:spot(397.6,542.2,12,WH.ring.x,WH.ring.y,9.4)};
 }
 const smp=new Float32Array(7);
 function sample(w,c,s,X,Y,full){ // picture point → turned wheel drawing
@@ -572,61 +580,30 @@ function wheels(t){
   const a=angles(t),{x,y,w,h,Z}=GB,c=gCv.getContext("2d"),ov=["big","small"].map(k=>[k,Math.cos(a[k]),Math.sin(a[k])]);
   plane(gFront,["big","small"],a,null);plane(gBack,["side","ring"],a,ov);
   c.setTransform(1,0,0,1,0,0);c.globalCompositeOperation="source-over";c.clearRect(0,0,w*Z,h*Z);c.imageSmoothingQuality="high";
-  c.drawImage(gBack,0,0);c.drawImage(gFront,0,0);
+  const kn=k=>{const q=hubs[k];c.drawImage(q.c,(q.x-x)*Z,(q.y-y)*Z,q.s*Z,q.s*Z);};
+  c.drawImage(gBack,0,0);kn("ring");c.drawImage(gFront,0,0);kn("big");kn("small");
   // the wheels sit deep in the case: its edges keep the light off them
   c.setTransform(Z,0,0,Z,-x*Z,-y*Z);c.globalCompositeOperation="source-atop";c.filter="blur("+2.6*Z+"px)";c.strokeStyle="rgba(0,0,0,.85)";c.lineWidth=7;c.save();c.translate(1,2.2);opening(c);c.stroke();c.restore();c.filter="none";c.setTransform(1,0,0,1,0,0);
   c.globalCompositeOperation="destination-in";c.setTransform(Z,0,0,Z,-x*Z,-y*Z);c.filter="blur(.7px)";opening(c);c.fillStyle="#000";c.fill();c.filter="none";
 }
 
-/* ---------- the case of the clockwork: old cast iron, rubbed bright on its edges ---------- */
-function makeCase(){             // from height, metal and light, like the wheels
-  const Z=4,x0=266,y0=426,w=230,h=268,n=w*Z,m=h*Z,H=new Float32Array(n*m),M=new Float32Array(n*m*5),out=[0,0,0];
-  const box=(x,y,a,b,c,d,r)=>{const p=Math.abs(x-(a+c)/2)-(c-a)/2+r,q=Math.abs(y-(b+d)/2)-(d-b)/2+r;return r-Math.hypot(Math.max(p,0),Math.max(q,0))-Math.min(Math.max(p,q),0);};      // distance to the edge, > 0 inside
-  const up=(d,w)=>{const t=clamp(d/w,0,1);return Math.sqrt(1-(1-t)*(1-t));};
-  const SCREWS=[[343,465,15.4,.12],[452,464,15.4,-.55],[452,661,14.6,.8]],[fx0,fy0,fx1,fy1]=FRAME;
-  const scr=mk(n,m),t=scr.getContext("2d",{willReadFrequently:true}),R=rnd(19);t.setTransform(Z,0,0,Z,-x0*Z,-y0*Z);t.lineCap="round";      // scratches of many years
-  for(let i=0;i<150;i++){const X=318+R()*156,Y=430+R()*262,a=-.5+R()*1.1+(R()<.25?1.4:0),l=3+R()*R()*26;t.strokeStyle="rgba(255,255,255,"+(.15+.6*R()*R())+")";t.lineWidth=.25+.4*R();t.beginPath();t.moveTo(X,Y);t.quadraticCurveTo(X+Math.cos(a)*l*.5+R()-.5,Y+Math.sin(a)*l*.5+R()-.5,X+Math.cos(a)*l,Y+Math.sin(a)*l);t.stroke();}
-  const sd=t.getImageData(0,0,n,m).data;
-  for(let j=0;j<m;j++)for(let i=0;i<n;i++){
-    const X=x0+(i+.5)/Z,Y=y0+(j+.5)/Z,k=j*n+i,g=noise(X*.75,Y*.75),f=noise(X*2.1+9,Y*2.1),big=noise(X*.075+3,Y*.075+8);
-    const front=box(X,Y,317.4,431,474,692,2),top=box(X,Y,270.4,432,320,505.5,1.5),leg=box(X,Y,282,500,320,692,1),foot=box(X,Y,270.4,624,320,694,1.5);
-    let z=0,al=0,edge=0,low=0,met=0,rough=.44,dark=1;
-    if(front>0){
-      al=1;z=3*up(front,2.4);
-      const strap=Math.max(box(X,Y,365,427,428.4,506,1),box(X,Y,365,625,428.4,700,1)),frame=Math.min(box(X,Y,fx0-4.6,fy0-4.2,fx1+4.6,fy1+4.6,4));
-      z+=2.1*up(strap,1.8)+(strap>0?0:1.3*up(frame,1.6));
-      edge=Math.max(Math.exp(-front/1.3),strap>0?Math.exp(-strap/1.1):0,frame>0&&strap<0?Math.exp(-frame/1)*.8:0);
-      low=Math.max(strap<0?Math.exp(strap/2.2):0,frame<0&&strap<0?Math.exp(frame/2):0);
-      const win=box(X,Y,fx0,fy0,fx1,fy1,2.5);if(win>-1.6&&win<=0)edge=Math.max(edge,1+win/1.6),z-=1.1*up(1.6+win,1.6);
-      for(const s of [[322.4,541,332.6,607,3],[460.6,535,470,601,3]]){const q=box(X,Y,...s);if(q>0){const wall=Math.max(sst(s[0]+2.4,s[0]+1.7,X),sst(s[3]-1.7,s[3]-1,Y));dark=.05+.55*wall;edge=wall*.4;z-=3;}else if(q>-1.4)z-=1.2*up(1.4+q,1.4),edge=Math.max(edge,.8+q/2);}
-      for(const [cx,cy,r,a] of SCREWS){const p=Math.hypot(X-cx,Y-cy);if(p<r+2.6)low=Math.max(low,Math.exp(-Math.abs(p-r-.6)/1.2));
-        if(p<r){const u=(X-cx)*Math.cos(a)+(Y-cy)*Math.sin(a),s=Math.abs(-(X-cx)*Math.sin(a)+(Y-cy)*Math.cos(a)),slot=sst(2.5,1.9,s);z=9+8.5*Math.sqrt(Math.max(0,1-p*p/(r*r*1.06)))-4.5*slot;met=1-.75*slot;edge=.55*sst(4,2.2,s)*(1-slot);low=.5*slot+.8*Math.exp(-(r-p)/.9);dark=1-.72*slot;rough=.36;}
-        else if(p<r+1.1)dark*=.35;}
-      if(win>0){                                             // the sides of the opening and the dark behind the wheels
-        const L=sst(fx0+WALL[0],fx0+WALL[0]-.4,X)*(Y<fy1-WALL[1]*(X-fx0)/WALL[0]?1:0),B=(1-L)*sst(fy1-WALL[1]-.2,fy1-WALL[1]+.2,Y);
-        M[k*5]=-1;M[k*5+1]=L*.022+B*.050+(1-L-B)*(.0007+.0026*sst(330,450,X)*sst(510,620,Y)*(.5+f));M[k*5+4]=1;H[k]=0;continue;}
-    }else if(top>0||leg>0||foot>0){
-      al=1;const T=Math.max(top,foot),o=T>0;z=o?2*up(T,1.6):1.5*up(leg,1.4);edge=o?Math.exp(-T/1):.6*Math.exp(-leg/.9);low=.4*Math.exp(-(317.4-X)/2)+(o?0:.8*Math.exp(-(624-Y)/3));
-      dark=o?(top>0?.9:.75):.16+.5*sst(506,560,Y);
-    }
-    const old=(front>0?1:.8),worn=met?.9:clamp(1.55*edge+.9*(g-.5)*(edge>.12?1:0)-.35,0,1),cut=sd[k*4+3]/255*(met?.5:1);
-    const rust=clamp(2.2*low*(g+.15)+2.4*sst(.60,.80,big*.6+g*.4)-.6-worn,0,1)*(met?.5:1);
-    H[k]=z+(met?.05*f:(.12*g+.10*f-.35*sst(.70,.82,noise(X*.9+70,Y*.9+20)))*(1-.7*worn))+1.0*big*(met?0:1)-.10*cut+.18*rust*f;
-    const patch=sst(.28,.72,.7*big+.3*noise(X*.2+30,Y*.2)),iron=[.024+.034*patch,.0205+.020*patch,.018+.008*patch],bare=[.42,.385,.335],red=[.095,.040,.016],tone=(.65+.7*f)*(1-.55*low),wear=clamp(worn+.75*cut*(1-rust),0,1);
-    for(let c=0;c<3;c++)M[k*5+c]=((iron[c]*tone*(1-wear)+bare[c]*(met?.56:.75+.4*f)*wear)*(1-rust)+red[c]*(.55+.9*f)*rust)*old;
-    M[k*5+3]=(rough-.14*wear*(met?0:1))+2*Math.round(100*clamp(met?.05:.10*(1-wear)+.8*rust,0,.99));M[k*5+4]=al*dark;
-  }
-  const c=mk(n,m),im=c.getContext("2d").createImageData(n,m),d=im.data;
-  for(let j=1;j<m-1;j++)for(let i=1;i<n-1;i++){
-    const k=j*n+i,o=k*4,a=M[k*5+4];if(!a)continue;d[o+3]=255;
-    if(M[k*5]<0){const e=M[k*5+1];d[o]=enc(e*1.45);d[o+1]=enc(e);d[o+2]=enc(e*.62);continue;}
-    const X=x0+(i+.5)/Z,Y=y0+(j+.5)/Z,px=223-X,py=330-Y,q=Math.hypot(px,py),D=1/Math.hypot(q,.62*q),near=170*170/(q*q+170*170),dull=Math.floor(M[k*5+3]/2)/100,rough=M[k*5+3]%2;
-    let nx=-(H[k+1]-H[k-1])*Z/2,ny=-(H[k+n]-H[k-n])*Z/2;if(X<317.4)nx-=.7;
-    lit(nx,ny,[px*D,py*D,.62*q*D],M[k*5],M[k*5+1],M[k*5+2],rough,dull,1,out);
-    const cold=.014*Math.max(0,nx)/Math.hypot(nx,ny,1);
-    for(let u=0;u<3;u++)d[o+u]=enc(a*(out[u]*4*near+cold*COLD[u]*M[k*5+u]*2));
-  }
-  c.getContext("2d").putImageData(im,0,0);return {c,x:x0,y:y0,w,h};
+/* ---------- the case of the clockwork: upstream's own from main-menu.png, where it is painted larger ---------- */
+function makeCase(){
+  caseArt=mk(PW,PH);const m=caseArt.getContext("2d",{willReadFrequently:true});m.drawImage(mm,0,0);
+  age(caseArt,x=>{x.fillRect(236,398,280,310);},9,STUFF.iron,[180,290,330],[1180,300,170],null,true);
+  {const im=m.getImageData(236,398,280,310),d=im.data;                                              // old rust is brown, not orange
+    for(let i=0;i<d.length;i+=4){const e=[LIN[d[i]],LIN[d[i+1]],LIN[d[i+2]]],v=.2126*e[0]+.7152*e[1]+.0722*e[2],k=.6;for(let c=0;c<3;c++)d[i+c]=enc(1.75*(e[c]*(1-k)+v*[1.50,.895,.42][c]*k));}
+    m.putImageData(im,236,398);}
+  const Z=4,x0=262,y0=424,w=220,h=272,c=mk(w*Z,h*Z),t=c.getContext("2d"),put=(a,b,p,q,X,Y,W,H)=>t.drawImage(caseArt,a,b,p,q,Math.round((X-x0)*Z),Math.round((Y-y0)*Z),Math.round(W*Z),Math.round(H*Z));t.imageSmoothingQuality="high";
+  put(240,399.5,57,88,270,429.5,47.75,75.5);put(243,487.5,53,132,280.5,505,37.25,120);put(243,570,53,48,270,624.5,47.75,70);                    // the side of the case, its foot
+  const at=[[399.5,429.5],[420,448.75],[459,478.75],[487,505],[622,621],[652,648],[687,675],[706,692]];for(let i=1;i<at.length;i++)put(296,at[i-1][0],206,at[i][0]-at[i-1][0],317,at[i-1][1],158.75,at[i][1]-at[i-1][1]);      // its front; the screws stay round
+  // where wheels turn the window is emptied, the small dim wheels behind them stay
+  t.setTransform(Z,0,0,Z,-x0*Z,-y0*Z);t.save();opening(t);t.clip();
+  {const e=mk(w*Z,h*Z),y=e.getContext("2d");y.setTransform(Z,0,0,Z,-x0*Z,-y0*Z);const f=y.createRadialGradient(385,545,8,395,560,80);f.addColorStop(0,"#0d0805");f.addColorStop(1,"#040302");y.fillStyle=f;y.fillRect(x0,y0,w,h);
+    y.globalCompositeOperation="destination-out";y.filter="blur("+2*Z+"px)";y.beginPath();y.ellipse(431,603,17,15,0,0,7);y.fill();t.drawImage(e,x0,y0,w,h);}
+  t.restore();
+  t.globalCompositeOperation="source-atop";const f=t.createLinearGradient(300,430,476,600);f.addColorStop(0,"rgba(0,0,0,0)");f.addColorStop(1,"rgba(0,0,0,.30)");t.fillStyle=f;t.fillRect(x0,y0,w,h);      // farther from the lamp
+  return {c,x:x0,y:y0,w,h};
 }
 
 /* ---------- the hands of the watch ---------- */

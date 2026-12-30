@@ -18,7 +18,7 @@ static MenuLayout menu_layout(float width, float height)
         .menu = { left, 0, 1672 * scale, height },
         .scene = { width / 2 - 1673 * scale, 0, 3346 * scale, height },
         .board = { left + 476 * scale, 0, 720 * scale, height },
-        .shade = { width / 2 - 1673 * scale, 605 * scale, 3346 * scale, 336 * scale },
+        .shade = { width / 2 - 1673 * scale, 579 * scale, 3346 * scale, 362 * scale },
     };
 }
 

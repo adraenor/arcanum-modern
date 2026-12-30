@@ -4,19 +4,18 @@ const AXIS=8;                    // the stand's axis is 4 px right of the middle
 
 async function start(pictures){
   bg=await load(pictures.background);mm=await load(pictures.main);
-  const read=c=>{bg=c;px=c.getContext("2d").getImageData(0,0,PW,PH);};
-  read(bestPicture());wood=makeWood();read(agedPicture(bg));dial=makeDial();wheelsInit();
-  Wb=WIDTH+AXIS;ox=(Wb-PW)/2;Lx=ox+70;Rx=ox-120;      // one place for the things on every screen
+  Wb=WIDTH+AXIS;wood=makeWood();art=wholeThings();lookOfThings(art);
+  caseArt=mk(WIDE,PH);caseArt.getContext("2d").drawImage(art,0,0);wheelsInit();emptyWindow();dial=makeDial();
 }
 function stillScene(c){          // everything behind the board, with the wheels and the hands at rest
   g=c.getContext("2d");
-  wheels(0);g.save();g.translate(Lx,DY);g.imageSmoothingQuality="high";g.drawImage(gCv,GB.x,GB.y,GB.w,GB.h);hands(new Date(2026,0,1,10,9,36));g.restore();
+  wheels(0);g.save();g.translate(MX,0);g.imageSmoothingQuality="high";g.globalCompositeOperation="lighter";g.drawImage(gDeep,GB.x,GB.y,GB.w,GB.h);g.globalCompositeOperation="source-over";g.drawImage(gCv,GB.x,GB.y,GB.w,GB.h);hands(new Date(2026,0,1,10,9,36));g.drawImage(dial.glass,dial.x0,dial.y0,dial.w,dial.h);g.restore();
   const o=mk(WIDTH,PH);o.getContext("2d").drawImage(c,0,0);return o;
 }
-function boardShade(c){          // the light that the board takes off the table: rows 605 to 941, half size, multiplied
-  const o=mk(WIDTH/2,168),x=o.getContext("2d");x.imageSmoothingQuality="high";x.fillStyle="#fff";x.fillRect(0,0,o.width,1);x.drawImage(c,0,605,WIDTH,336,0,0,o.width,168);return o;
+function boardShade(c){          // the light that the board takes off the table: rows 579 to 941, half size, multiplied
+  const o=mk(WIDTH/2,181),x=o.getContext("2d");x.imageSmoothingQuality="high";x.fillStyle="#fff";x.fillRect(0,0,o.width,1);x.drawImage(c,0,579,WIDTH,362,0,0,o.width,181);return o;
 }
-async function board(picture){   // the board, its stand, and the gun and the dagger in front of them
+async function board(picture){   // the board, its stand, and the gun in front of them
   mm=await load(picture);plaque=makePlaque();return putFront();
 }
 async function layers(pictures){

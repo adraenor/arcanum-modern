@@ -93,8 +93,9 @@
 #include "modern_glyphs.h"
 #include "modern_japanese_text.h"
 #include "modern_japanese.h"
+#include "modern_credit_text_layout.h"
 
-#define FONT_COUNT 7
+#define FONT_COUNT 9
 #define BUTTON_FONT 5
 #define MENU_BUTTON_FONT 6
 #define MAX_BUTTONS 256
@@ -102,6 +103,8 @@
 typedef struct NativeFont {
     SDL_Texture* texture;
     stbtt_packedchar glyphs[GLYPH_COUNT];
+    /* Credits may not substitute .notdef or omit a printable name glyph. */
+    bool credit_glyph_coverage[TEXT_GLYPHS];
     float density;
     float size;
 } NativeFont;
@@ -518,6 +521,29 @@ SDL_Texture* modern_ui_loading_label(SDL_Renderer* target,const char* source,flo
 
 #include "modern_pad_icons.inc"
 
+/* A packed atlas slot can contain a substitute glyph or no ink at all.
+ * Build actual source-font coverage once, without changing ordinary text rendering.
+ * An unavailable font-info lookup leaves credits on their original image path. */
+static bool credit_spacing_codepoint(int c)
+{
+    return c==0x20 || c==0xa0;
+}
+
+static void native_font_credit_coverage(NativeFont* font,const unsigned char* data,const int* points)
+{
+    memset(font->credit_glyph_coverage,0,sizeof(font->credit_glyph_coverage));
+    stbtt_fontinfo info={0};
+    int offset=stbtt_GetFontOffsetForIndex(data,0);
+    if(offset<0 || !stbtt_InitFont(&info,data,offset)) return;
+    for(int i=0;i<TEXT_GLYPHS;i++) {
+        int c=points[i];
+        if(c<32 || (c>=127 && c<=159)) continue;
+        int glyph=stbtt_FindGlyphIndex(&info,c);
+        font->credit_glyph_coverage[i]=glyph>0
+            && (credit_spacing_codepoint(c) || !stbtt_IsGlyphEmpty(&info,glyph));
+    }
+}
+
 static bool make_font(NativeFont* font, unsigned char* data, float size)
 {
     const int side = 2048;
@@ -571,6 +597,7 @@ static bool make_font(NativeFont* font, unsigned char* data, float size)
                     .x1 = 1, .y1 = 1, .yoff = -.88f*em, .xoff2 = em,
                     .yoff2 = .12f*em, .xadvance = em };
             }
+            native_font_credit_coverage(&next,data,points);
             *font = next;
         }
     }
@@ -1492,8 +1519,8 @@ static void update_geometry(void)
         canvas_w=w/density;canvas_h=h/density;
         Uint64 started = SDL_GetTicks();
         int failed = 0, reduced = 0;
-        const float sizes[FONT_COUNT] = {20, 20, 24, 30, 42, 20, 20};
-        for (int i = 0; i < FONT_COUNT; i++) {
+        const float sizes[] = {20, 20, 24, 30, 42, 20, 20};
+        for (size_t i = 0; i < sizeof(sizes)/sizeof(sizes[0]); i++) {
             int scale = i == 4 || i == BUTTON_FONT || i == MENU_BUTTON_FONT ? button_scale : text_scale;
             if (!make_font(&fonts[i], book_font_data, sizes[i] * scale / 100.0f)) failed++;
             else if (fonts[i].density < density) reduced++;
@@ -4411,7 +4438,7 @@ static bool modern_ui_start(void)
         menu_background=SDL_CreateTextureFromSurface(renderer,background);
         SDL_DestroySurface(background);
     }
-    SDL_Surface* main_menu=SDL_LoadPNG("modern-ui/main-menu.png");
+    SDL_Surface* main_menu=credit_load_main_menu("modern-ui/main-menu.png");
     if(main_menu) {
         main_menu_width=(float)main_menu->w;main_menu_height=(float)main_menu->h;
         main_menu_texture=SDL_CreateTextureFromSurface(renderer,main_menu);

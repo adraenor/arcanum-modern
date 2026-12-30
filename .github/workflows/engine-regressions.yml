@@ -46,6 +46,7 @@ jobs:
             /source/CMakeLists.txt
             /source/third_party/stb/
             /game/modern-ui/Book.ttf
+            /game/modern-ui/Heading.ttf
             /game/modern-ui/subtitles/
             /resources/aid/
             /resources/tutorial/
@@ -289,9 +290,11 @@ jobs:
         run: |
           python3 tests/test_local_map_tile_budget.py
           python3 tests/test_map_fog.py
-      - name: Check credits page background
+      - name: Check credits page background and typography
         if: ${{ !cancelled() }}
-        run: python3 tests/test_credits_panel.py
+        run: |
+          python3 tests/test_credits_panel.py
+          python3 tests/test_credits_typography.py
       - name: Check startup dialog layout and keyboard choices
         if: ${{ !cancelled() }}
         run: python3 tests/test_startup_dialogs.py

@@ -999,9 +999,10 @@ fn cyrillic_pack_requirements() -> Result<()> {
     let (_fr, mut fr) = fixture("fr", false);
     fr.engine = "2.6.1".into();
     for locale in ["ru", "uk"] {
+        // Later releases need a newer engine: check the one offered to 2.6.1.
+        en.engine = "2.6.1".into();
         let meta = en.release(locale).unwrap().meta.clone();
         assert_eq!(meta.encoding, "utf-8");
-        en.engine = "2.6.1".into();
         en.compatible(&meta)?;
         assert!(fr.compatible(&meta).is_err());
         en.engine = "2.5.2".into();
@@ -1682,7 +1683,7 @@ fn incompatible_hotfix_reports_verified_marker_without_admitting_the_pack() -> R
 fn game_language_lists_all_catalogue_packs_and_explains_blocked_rows() -> Result<()> {
     let (root, _) = fixture("en", false);
     put(root.path(), "modern-ui/uap-en/active/hotfix/ready", "1.1.0-en-1\n");
-    let store = Store::open(root.path(), "2.6.3")?;
+    let store = Store::open(root.path(), BUILD_VERSION)?;
     let mut page = PackPage {
         language: "en".into(),
         picker_open: true,

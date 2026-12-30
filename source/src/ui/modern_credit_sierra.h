@@ -5,7 +5,10 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <math.h>
-#include "stb_truetype.h"
+/* modern_ui.c already emits the STB implementation. Do not include it twice. */
+#ifndef __STB_INCLUDE_STB_TRUETYPE_H__
+#include "../../third_party/stb/stb_truetype.h"
+#endif
 static uint32_t* credit_sierra_pixels(const unsigned char* data,int* width,int* height)
 {
     static const int label[]={'S','I','E','R','R','A',0x2122};

@@ -50,6 +50,16 @@ assert 'SDL_RenderTexture(renderer,current->image,&logo_src,&logo_dst);' in cred
 compiler=shlex.split(os.environ.get("CC","cc"))
 with tempfile.TemporaryDirectory(prefix="arcanum-credits-typography-") as name:
     path=Path(name)
+    # Match the actual engine translation unit: STB implementation already
+    # included through its source-relative path, no artificial STB include dir.
+    stb_start=source.index("#define STB_TRUETYPE_IMPLEMENTATION\n")
+    stb_end=source.index("\n",source.index('#include ',stb_start))
+    native_prelude=source[stb_start:stb_end]+"\n"
+    probe='#include "modern_credit_sierra.h"\nint main(void){int w,h;return credit_sierra_pixels(NULL,&w,&h)!=NULL;}\n'
+    for prelude in (native_prelude, ""):
+        (path/"sierra_include.c").write_text(prelude+probe,encoding="utf-8")
+        subprocess.run([*compiler,"-std=c17","-Werror","-c","-I"+str(src),str(path/"sierra_include.c"),"-o",str(path/"sierra_include.o")],check=True)
+    print("PASS Sierra helper compiles with production-relative STB path/implementation and standalone, no STB include flag")
     (path/"font_source.inc").write_text(font,encoding="utf-8")
     (path/"face_source.inc").write_text(face,encoding="utf-8")
     (path/"bound_layout.inc").write_text(layout,encoding="utf-8")

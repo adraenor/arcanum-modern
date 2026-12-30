@@ -12,7 +12,7 @@ original maps. **Skip and don’t ask again** hides the startup prompt. Use the
 D-pad or arrow keys to select a choice and Confirm or Enter to accept it.
 
 During generation, choose **Play now** or press Escape to stop. You can resume
-from **Options → Graphics → Clearer local maps**. Completed tiles are reused.
+from **Options → Graphics → Improved graphics → Manage files…**, under **Local maps**. Completed tiles are reused.
 
 To prepare just the location you are viewing, open its local map and choose
 **Convert to HD** next to **Back**. Choose **Cancel** or press Escape to stop.

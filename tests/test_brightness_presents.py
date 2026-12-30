@@ -18,6 +18,6 @@ for path in files:
         presents += 1
         want = f"tig_video_apply_gamma({match[1]});"
         assert lines[index - 1] == want, f"{path.relative_to(source)}: `{line}` needs `{want}` right before it"
-assert presents == 5, f"{presents} presents found: check that the new one shows the brightness"
+assert presents == 7, f"{presents} presents found: check that the new one shows the brightness"
 assert gains == presents, f"{gains} brightness calls for {presents} presents"
 print("Brightness is applied before every present")

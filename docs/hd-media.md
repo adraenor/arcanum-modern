@@ -1,8 +1,10 @@
 # HD files
 
 `hd-media-helper` downloads, checks, installs and removes optional HD movies,
-portraits and story slides. The game does not start it yet and no package contains
-it. Showing the slides in the game is a separate change. No source is listed in this repository, so an ordinary build downloads nothing.
+portraits and story slides. The game starts it from the window described under
+[In the game](#in-the-game). No package contains it yet, and without it the game
+only offers to make local maps, as before. Showing the slides in the game is a
+separate change. No source is listed in this repository, so an ordinary build downloads nothing.
 Listing one requires established distribution rights.
 
 ## Files
@@ -320,6 +322,24 @@ the same component preserves installed or partial file content when its
 preset/name/hash is unchanged. Other component files and state are never
 reconciled by this command.
 
+## In the game
+
+At the start the game asks one question about everything that can be downloaded:
+**Download**, **Play now**, **Advanced** (the size of the movies, or none of them)
+or **Skip and don’t ask again**. The size that suits the screen is chosen already.
+The window shows the total size and the free space, and nothing starts without
+enough space. If the helper cannot run, only the downloads are missing: local maps
+are made as without it. After **Play now** the download goes on behind the game; it stops when
+the game closes and resumes at the next start. Making local maps is a second
+question. **Options → Graphics → Improved graphics → Manage files…** shows the same
+parts one by one, to add or delete them.
+
+Nothing is offered while **Replacement media** is set to **Originals only**, or while
+no source is listed. `SkipHdOffer` and `HdMoviesOffered` in `modern-ui/settings.ini`
+keep the answers.
+That setting also stops a running download. **Manage files…** then only deletes; the
+download goes on after switching back.
+
 ## Verification
 
 These need neither game data nor a network:
@@ -328,4 +348,10 @@ These need neither game data nor a network:
 cargo test --locked -p hd-media-helper
 python3 -B tests/test_hd_media_manifest.py
 python3 -B tests/test_hd_movie_list.py
+cargo build --locked --release -p hd-media-helper
+cmake --build build/linux-x64 --target check-hd-files
+python3 -B tests/hd_files/check.py build/linux-x64/check-hd-files target/release/hd-media-helper --captures /tmp/hd-files
 ```
+
+The last command drives the production window with a mouse, a keyboard and a
+virtual gamepad against the real helper, and saves its screens.

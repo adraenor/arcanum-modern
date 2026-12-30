@@ -11,6 +11,7 @@
 #include "ui/modern_subtitles.h"
 #include "ui/modern_graphics.h"
 #include "ui/modern_media.h"
+#include "ui/modern_hd_files.h"
 #include "ui/modern_gamepad.h"
 #include "game/modern_save_directory.h"
 #include "ui/modern_version.h"
@@ -248,8 +249,11 @@ static void hotbar_event(const SDL_Event* event)
     }
 }
 
-static bool skip_map_generation;
+static bool skip_map_generation, skip_hd_offer;
+static int hd_presets_offered;
+static bool prepare_maps(const char* executable, bool manual);
 static void prepare_maps_manual(const ModernMap* target);
+static void manage_hd_files(void);
 static void save_settings(void);
 static void load_settings(void);
 static bool settings_loaded;
@@ -2201,6 +2205,22 @@ typedef struct HdPortrait {
 static HdPortrait hd_portraits[8];
 static Uint64 hd_portrait_clock;
 
+/* A finished download may bring portraits that were missing when they were first drawn. */
+static void hd_portraits_refresh(void)
+{
+    static ModernHdDownload seen;
+    static Uint64 next;
+    if (SDL_GetTicks() < next) return;
+    next = SDL_GetTicks() + 500;
+    const ModernHdDownload* now = modern_hd_download_poll();
+    if (now->state == seen.state && now->pictures == seen.pictures && now->preset == seen.preset) return;
+    seen = *now;
+    for (size_t i = 0; i < SDL_arraysize(hd_portraits); i++) {
+        SDL_DestroyTexture(hd_portraits[i].texture);
+        hd_portraits[i] = (HdPortrait){0};
+    }
+}
+
 static HdPortrait* hd_portrait(int number)
 {
     HdPortrait* oldest = &hd_portraits[0];
@@ -2255,6 +2275,7 @@ static HdPortrait* hd_portrait(int number)
 
 static bool draw_portrait(int number,SDL_FRect rect)
 {
+    hd_portraits_refresh();
     HdPortrait* hd = modern_media_enabled() ? hd_portrait(number) : NULL;
     if ((!hd || !hd->texture) && number!=portrait_number) {
         SDL_DestroyTexture(portrait_texture);portrait_texture=NULL;portrait_number=number;
@@ -2807,9 +2828,9 @@ static void draw_menu(void)
         option_choice(ox,y+234,ow,tr("Résolution","Resolution"),resolution,412,413,resize,resize,resize);
         if(g->selected.mode==1)text_draw(0,tr("Le plein écran sans bordure utilise la résolution du bureau.","Borderless fullscreen uses the desktop resolution."),ox,y+281,MUTED);
 
-        option_row(ox,y+310,ow,tr("Cartes locales plus nettes","Clearer local maps"),true);
+        option_row(ox,y+310,ow,tr("Graphismes améliorés","Improved graphics"),true);
         option_button((SDL_FRect){ox+option_label_width(ow),y+313,ow-option_label_width(ow),36},446,
-            tr("Préparer (environ 8 Go)","Prepare (about 8 GB)"),false,!pending);
+            tr("Gérer les fichiers…","Manage files…"),false,!pending);
         option_row(ox, y + 357, ow, tr("Médias de remplacement", "Replacement media"), true);
         option_button((SDL_FRect) { ox + option_label_width(ow), y + 360, ow - option_label_width(ow), 36 }, 425,
             modern_media_enabled() ? tr("Si disponibles", "When available") : tr("Originaux uniquement", "Originals only"),
@@ -3411,7 +3432,7 @@ void modern_ui_menu_tick(void)
     case 409: if(!modern_graphics.deadline && modern_options_select(2))options_tab=2;break;
     case 446:
         if(type==MM_WINDOW_OPTIONS && !modern_graphics.deadline) {
-            prepare_maps_manual(NULL);
+            manage_hd_files();
         }
         break;
     case 410: modern_graphics_mode(-1); break;
@@ -3425,6 +3446,11 @@ void modern_ui_menu_tick(void)
         if (type == MM_WINDOW_OPTIONS && options_tab < 0 && !modern_graphics.deadline) {
             if (modern_media_set(!modern_media_enabled())) {
                 refresh_inventory_media();
+                /* Nothing is downloaded for "Originals only"; what was agreed to waits. */
+                if (!modern_media_enabled())
+                    modern_hd_download_stop();
+                else if (modern_hd_helper_present() && modern_hd_agreed())
+                    modern_hd_download_start(NULL, false, -1, false);
             } else {
                 SDL_Log("Could not save the replacement media preference");
             }
@@ -3832,6 +3858,7 @@ static void save_settings(void)
         fprintf(f,"TextScale=%d\nButtonTextScale=%d\nLevelCap=%d\nXPGain=%d\n",
             text_scale,button_scale,defaults.cap,defaults.rate);
         fprintf(f,"FollowCamera=%d\nSkipMapGeneration=%d\n",(int)follow_camera,(int)skip_map_generation);
+        fprintf(f, "SkipHdOffer=%d\nHdMoviesOffered=%d\n", (int)skip_hd_offer, hd_presets_offered);
         fprintf(f,"CompareEquipment=%d\nShowMapNotes=%d\nJournalFavoritesOnly=%d\n",
             (int)inventory_compare,(int)memos_visible,(int)journal_favorites_default);
         fprintf(f,"ShowMapExits=%d\n",(int)map_exits_visible);
@@ -3868,6 +3895,8 @@ static void load_settings(void)
 {
     ProgressionRules defaults={50,100};
     text_scale=100;button_scale=0;follow_camera=false;skip_map_generation=false;
+    skip_hd_offer = false;
+    hd_presets_offered = 0;
     inventory_compare=true;memos_visible=true;map_exits_visible=true;journal_favorites_default=false;
     FILE* file=fopen(GAME_TEXT_SETTINGS_PATH,"r");
     configured_encoding[0] = 0;
@@ -3883,6 +3912,9 @@ static void load_settings(void)
         else if(sscanf(line,"LevelCap=%d",&value)==1 && (value==0 || value==50 || value==100))defaults.cap=value;
         else if(sscanf(line,"XPGain=%d",&value)==1 && value>=25 && value<=100 && value%25==0)defaults.rate=value;
         else if(sscanf(line,"SkipMapGeneration=%d",&value)==1)skip_map_generation=value==1;
+        else if (sscanf(line, "SkipHdOffer=%d", &value) == 1) skip_hd_offer = value == 1;
+        else if (sscanf(line, "HdMoviesOffered=%d", &value) == 1 && value >= 0 && value < 1 << (MODERN_HD_PRESETS + 1))
+            hd_presets_offered = value;
         else if(sscanf(line,"FollowCamera=%d",&value)==1)follow_camera=value==1;
         else if(sscanf(line,"CompareEquipment=%1d %c",&value,&trailing)==1 && (value==0 || value==1))inventory_compare=value==1;
         else if(sscanf(line,"ShowMapExits=%1d %c",&value,&trailing)==1 && (value==0 || value==1))map_exits_visible=value==1;
@@ -4829,6 +4861,7 @@ void modern_ui_message(const char* text)
 
 void modern_ui_exit(void)
 {
+    modern_hd_download_stop();
     classic_text_exit();
     save_directory_shutdown();
     modern_pad_exit(&gamepad);

@@ -208,8 +208,8 @@ game files. Allow about **8 GB** for Arcanum and Vormantown, plus temporary
 working space. Choose **Play now** to use the original maps or **Skip and don’t
 ask again** to hide the prompt.
 
-Start or resume generation from **Options → Graphics → Clearer local maps**. Completed
-tiles are reused. If preparation fails, check `modern-ui/.map-work/generation.log`
+Start or resume generation from **Options → Graphics → Improved graphics → Manage
+files…**, under **Local maps**. Completed tiles are reused. If preparation fails, check `modern-ui/.map-work/generation.log`
 in the game folder.
 
 ### Unofficial Arcanum Patch (UAP)

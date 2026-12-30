@@ -6,6 +6,7 @@ use renaissance_desktop::{
     uap_protocol::{Mode, Offer},
 };
 
+mod hd_offer;
 mod install;
 mod notes;
 use notes::{history_text, release_text, Notes};
@@ -137,6 +138,9 @@ enum Phase {
     OfferFrenchPack,
     FrenchPackChoice(bool),
     FrenchPackFailed,
+    OfferHd,
+    HdChoice(bool),
+    HdFailed(i32),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -149,11 +153,11 @@ enum PackUpdate {
 
 impl Phase {
     fn has_offer(self) -> bool {
-        self.offer().is_some() || self == Self::OfferFrenchPack
+        self.offer().is_some() || matches!(self, Self::OfferFrenchPack | Self::OfferHd)
     }
 
     fn preparation_failed(self) -> bool {
-        matches!(self, Self::PreparationFailed | Self::FrenchPackFailed)
+        matches!(self, Self::PreparationFailed | Self::FrenchPackFailed | Self::HdFailed(_))
     }
 
     fn offer(self) -> Option<Offer> {
@@ -180,6 +184,7 @@ struct View {
     installed: String,
     ready: bool,
     stage: String,
+    hd: Option<hd_offer::HdOffer>,
 }
 
 struct App {
@@ -189,6 +194,8 @@ struct App {
     resume: Option<String>,
     preview: bool,
     language: String,
+    /// The display in pixels, once the window has told it.
+    screen: std::sync::OnceLock<(u32, u32)>,
     state: Mutex<View>,
     cancel_update: AtomicBool,
     language_selection: std::sync::atomic::AtomicU8,
@@ -244,6 +251,7 @@ impl App {
             resume,
             preview,
             language,
+            screen: Default::default(),
             state: Mutex::new(v),
             cancel_update: AtomicBool::new(false),
             language_selection: 0.into(),
@@ -305,6 +313,9 @@ impl App {
             }
             if !self.stopped() {
                 self.prepare_packs();
+            }
+            if let Err(e) = self.prepare_hd() {
+                self.record(e);
             }
         }
         self.set(View::finish_preparation);

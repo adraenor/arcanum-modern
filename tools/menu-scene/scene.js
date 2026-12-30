@@ -14,7 +14,7 @@ const clamp=(v,a,b)=>v<a?a:v>b?b:v, sst=(a,b,v)=>{v=clamp((v-a)/(b-a),0,1);retur
 // all light is added and multiplied in linear light, not in screen values
 const LIN=Float32Array.from({length:256},(_,i)=>Math.pow(i/255,2.2));
 const ENC=Uint8ClampedArray.from({length:4097},(_,i)=>Math.round(255*Math.pow(i/4096,1/2.2)));
-const enc=v=>ENC[v<=0?0:v>=1?4096:(v*4096)|0];
+const enc=v=>v<.02?Math.round(255*Math.pow(v<0?0:v,1/2.2)):ENC[v>=1?4096:(v*4096)|0];      // in the dark the table is too coarse
 const rnd=s=>()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 
 let bg,mm,plaque,Wb,ox,Lx,Rx,scene,px,wood,dial,g;
@@ -23,27 +23,16 @@ const shape=(x,p)=>{x.beginPath();p.forEach((q,i)=>i?x.lineTo(...q):x.moveTo(...
 const round=(x,p)=>{const m=i=>[0,1].map(k=>(p[i%p.length][k]+p[(i+1)%p.length][k])/2);x.beginPath();x.moveTo(...m(0));for(let i=1;i<=p.length;i++)x.quadraticCurveTo(...p[i%p.length],...m(i));x.closePath();};   // the same without corners
 
 /* ---------- the best of upstream's three pictures ---------- */
-// main-menu.png holds a sharper front half of the gun, seen from a slightly other side. The pairs are the
-// same points of the gun in menu-background.png and in main-menu.png; between them the picture is bent evenly.
-const GUN=[[414.2,691.7,343.3,710.3],[379.2,738.3,305.3,761.7],[386.7,760.8,320,789.7],[411.3,718.7,340.3,739.2],[409.7,740.8,338.7,765.8],[418.3,741.7,348,766.3],[418.3,757.5,347,782.5],[399.7,747,327.2,772.5],
-  [522,763.7,462.5,800.3],[518.8,755,459.7,793.3],[558.3,726.3,495.8,762.5],[559.2,712,499.2,745],[562.5,722,504.2,755.8],[462.3,690,398.3,713.7],[527.7,699,468.3,728.8],[620,713.8,565,748.7],[598.3,740.8,541.7,775],
-  [609.2,768,559.2,812],[632.5,735,583.3,775],[578.3,752,525,793.3],[573.3,787,520.8,831.7],[564.2,771.7,510.3,815],[588,766.7,532.5,808.3],[530,758.3,470.8,796.7],[530,738.3,471.7,779.2]];
-const RING=[[414,686],[405,691],[396,699],[388,708],[380,721],[375.5,735],[375.5,748],[378,756],[384,763],[392,767],[392,800],[660,800],[660,680],[414,680]];   // the front half starts at the brass ring
-function bend(pairs){            // thin plate through the pairs
-  const n=pairs.length,N=n+3,u=(a,b,c,d)=>{const r=(a-c)**2+(b-d)**2;return r?r*Math.log(r):0;},M=[];
-  for(let i=0;i<n;i++)M.push([...pairs.map((p,j)=>u(pairs[i][0],pairs[i][1],p[0],p[1])+(i===j?BEND:0)),1,pairs[i][0],pairs[i][1],pairs[i][2],pairs[i][3]]);
-  for(const k of [()=>1,p=>p[0],p=>p[1]])M.push([...pairs.map(k),0,0,0,0,0]);
-  for(let c=0;c<N;c++){let p=c;for(let r=c;r<N;r++)if(Math.abs(M[r][c])>Math.abs(M[p][c]))p=r;[M[c],M[p]]=[M[p],M[c]];
-    for(let r=0;r<N;r++)if(r!==c){const f=M[r][c]/M[c][c];if(f)for(let k=c;k<N+2;k++)M[r][k]-=f*M[c][k];}}
-  const w=M.map((r,i)=>[r[N]/r[i],r[N+1]/r[i]]);
-  return (x,y)=>[0,1].map(k=>{let s=w[n][k]+w[n+1][k]*x+w[n+2][k]*y;for(let i=0;i<n;i++)s+=w[i][k]*u(x,y,pairs[i][0],pairs[i][1]);return s;});
-}
-const BEND=300;                  // how far the plate may miss a point that was read a little wrong
+// main-menu.png holds a sharper front half of the gun, a little larger and turned. It is only moved, turned and
+// scaled onto the gun of menu-background.png: whatever is straight there, the barrel and the ramrod, stays straight.
+// Only the end of the ramrod is painted two points too high behind its clamp; it goes back into the line.
+const FRONT=(x,y)=>{y-=2.1*sst(532,535.5,x)*sst(568,564.5,x)*sst(755,760,y)*sst(776,771.5,y);return [1.0982*x+.0083*y-117.47,.0754*x+1.1406*y-110.06];};
+const RING=[[409,689.5],[399.5,696.5],[388.5,708.5],[380,720.5],[375,731.5],[373.5,742.5],[373.5,751.5],[377,759.5],[385,765.5],[392,768],[392,800],[660,800],[660,680],[457,680],[456,688.5],[452,689.5],[440,688],[432,688],[426,690.5],[421,695],[416,691]];   // the front half starts at the brass ring
 function bestPicture(){          // menu-background.png with that gun, and without the pale scraps in the glass of the orb
   const c=mk(PW,PH),x=c.getContext("2d",{willReadFrequently:true});x.drawImage(mm,0,0);const m=x.getImageData(0,0,PW,PH).data;x.drawImage(bg,0,0);
-  const X=360,Y=680,w=280,h=112,p=mk(PW,PH),t=p.getContext("2d"),im=t.createImageData(w,h),old=x.getImageData(X,Y,w,h).data,at=bend(GUN);
+  const X=360,Y=680,w=280,h=112,p=mk(PW,PH),t=p.getContext("2d"),im=t.createImageData(w,h),old=x.getImageData(X,Y,w,h).data;
   const cubic=(a,b,c,d,f)=>b+.5*f*(c-a+f*(2*a-5*b+4*c-d+f*(3*(b-c)+d-a))),fit=[0,1,2].map(()=>[0,0]);
-  for(let j=0;j<h;j++)for(let i=0;i<w;i++){const [u,v]=at(X+i+.5,Y+j+.5),a=clamp(Math.floor(u-.5),1,PW-3),b=clamp(Math.floor(v-.5),1,PH-3),f=u-.5-a,e=v-.5-b,k=(j*w+i)*4;
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){const [u,v]=FRONT(X+i+.5,Y+j+.5),a=clamp(Math.floor(u-.5),1,PW-3),b=clamp(Math.floor(v-.5),1,PH-3),f=u-.5-a,e=v-.5-b,k=(j*w+i)*4;
     for(let q=0;q<3;q++){const r=n=>cubic(...[-1,0,1,2].map(o=>m[((b+n)*PW+a+o)*4+q]),f);im.data[k+q]=cubic(r(-1),r(0),r(1),r(2),e);
       if(i>65&&i<150&&j>22&&j<62){fit[q][0]+=LIN[old[k+q]];fit[q][1]+=LIN[im.data[k+q]];}}
     im.data[k+3]=255;}
@@ -128,7 +117,7 @@ function putFront(){             // the gun lies on the stand, the blade lies in
 const OUT={
  lamp:[[205,560],[205,580],[206,592],[204,600],[198,607],[186,614],[170,620],[150,626],[139,630],[134,635],[138,641],[150,645],[175,647],[205,648],[235,647],[280,645],[280,619],[262,616],[248,610],[236,602],[231,592],[232,580],[233,560]],
  machine:[[281,540],[475,540],[475,626],[482,626],[489,634],[491,642],[488,652],[481,656],[475,655],[476,680],[474,689],[452,691],[271,691],[270,650],[270,625],[281,623]],
- gun:[[17,760],[18,752],[22,744],[32,739],[45,736],[60,730],[80,717],[100,710],[122,699],[140,692],[158,689],[166,683],[175,677],[190,676],[205,675],[222,669],[229,667],[230,661],[240,656],[255,651.5],[278,651],[285,649],[295,642],[305,636],[318,632],[330,627],[342,619],[346,621],[341,632],[340,637],[344,640],[352,647],[372,650],[390,653],[403,655],[412,654],[420,653.5],[428,657],[438,655.5],[447,657],[453,665],[455,675],[454,684],[460,686],[480,689],[500,693],[520,696],[540,700],[556,703],[580,708],[600,711],[612,712.5],[622,714],[628.5,720.5],[631.8,731],[631.8,744],[628,756],[622,763.5],[614,767.5],[606,767],[599,763.5],[590,764],[588.5,772],[586,779],[582,784.5],[575,787.5],[568,785.5],[562,777],[560,770],[546,772],[534,773.5],[524,772],[500,767.5],[480,765],[460,762.5],[440,760.5],[420,758.5],[402,759],[392,763],[384,766],[375,771],[360,773],[340,771],[320,768],[300,763],[285,753],[279,747],[263,740],[258,743],[245,755],[228,765],[210,772],[192,773],[178,769],[170,761],[170,752],[160,755],[145,761],[130,769],[115,778],[100,787],[88,794],[78,798],[66,798],[55,796],[42,798],[30,792],[21,783],[16,772]],
+ gun:[[17,760],[18,752],[22,744],[32,739],[45,736],[60,730],[80,717],[100,710],[122,699],[140,692],[158,689],[166,683],[175,677],[190,676],[205,675],[222,669],[229,667],[230,661],[240,656],[255,651.5],[278,651],[285,649],[295,642],[305,636],[318,632],[330,627],[342,619],[346,621],[341,632],[340,637],[344,640],[352,647],[372,650],[390,653],[403,655],[412,654],[420,653.5],[428,657],[438,655.5],[447,657],[453,665],[455,675],[454,684],[457,688.5],[463,690.5],[480,692.3],[500,695.8],[520,699],[540,701.5],[562,704.8],[586,707.9],[605,709.5],[612,711],[620,711.7],[625,713.8],[629,717.3],[631.5,721.2],[632.7,731],[632.3,738],[629,751],[625,757.7],[620,763],[615,767],[609.5,768.5],[604,767.5],[600,764],[588.5,764.5],[587,768.5],[593.5,770],[590.5,776],[586,776],[584,779.6],[582,784],[579,787],[575,788],[571,787],[568,783.5],[566,777],[559,779],[555,776],[550.5,779],[548,783.5],[546.5,788],[542.5,791],[538.5,791.5],[534.5,789],[532.3,783.5],[533,778.5],[536,774.5],[528,772],[500,769],[475,765.5],[450,761],[422,755.5],[417,759],[410,761],[402,761.5],[392,763],[384,766],[375,771],[360,773],[340,771],[320,768],[300,763],[285,753],[279,747],[263,740],[258,743],[245,755],[228,765],[210,772],[192,773],[178,769],[170,761],[170,752],[160,755],[145,761],[130,769],[115,778],[100,787],[88,794],[78,798],[66,798],[55,796],[42,798],[30,792],[21,783],[16,772]],
  watch:[[225,823],[227,813],[230,805],[234,797],[246,790],[265,785],[290,781.5],[315,781],[340,783],[362,789],[378,797],[385,805],[388,814],[389,818],[398,818.5],[403,826],[399,835],[388,839],[380,842],[368,847],[345,854],[320,859],[295,860],[270,857],[250,851],[236,844],[228,836]],
  stand:[[1281,576],[1290,569],[1302,567],[1310,570],[1314,540],[1342,540],[1343,564],[1360,565],[1372,570],[1380,576],[1390,571],[1393,585],[1378,593],[1355,599],[1330,603],[1300,604],[1276,603],[1272,597],[1284,592],[1281,585]],
  leg1:[[1281,599],[1294,603],[1284,613],[1280,621],[1269,631],[1260,639],[1254,650],[1251,661],[1243,666],[1233,664],[1230,656],[1235,648],[1241,640],[1243,632],[1252,621],[1263,611],[1272,605]],
@@ -158,17 +147,17 @@ const STUFF={brass:{sharp:.38,soft:.45,hue:[1.56,.89,.26]},steel:{sharp:.30,soft
 const METAL={
  gun:{brass:[[[18,757],[24,764],[38,768],[50,770],[56,771],[57,784],[63,793],[72,799],[60,800],[40,799],[28,793],[18,784],[14,772]],
    [[204,678],[222,668],[229,666],[230.5,660],[241,654.5],[255,650],[279,650],[279,655],[262,656.5],[250,660],[245,666],[246,671],[255,674.5],[257,680],[256,685],[262,690],[258,695],[240,695.5],[232,694],[224,687],[212,681]],
-   [[411.5,718],[411,740],[419.5,741.5],[420.5,756],[412.8,755.5],[399,752],[388,756],[387,749],[394,736]],
+   [[412.5,716],[411.5,739.5],[418.5,739.5],[421,743.5],[420.5,752.5],[417.5,756],[412.5,754],[400,753],[395,757],[390,753],[388,747],[389.5,739],[393,731.5],[399,725],[406,718.5]],
    {w:4.5,p:[[38,741],[28,746],[21,754],[18.5,761]]},{w:4.5,p:[[104.8,713.1],[119.3,706],[139.8,700],[160.4,693.7],[177.4,689.7],[194.5,689.4],[203,694],[208.2,702.5],[209.6,714.5],[212,724.8]]},
    {w:4.5,p:[[66.4,754.7],[59.5,763.2],[56,768.3],[54.8,776],[57,784.6],[63,792.2],[71.5,795.7],[81.8,794],[95.4,786.3],[112.5,775.2],[129.6,765],[146.7,757.2],[160.4,753.5],[173.2,749.5]]},
-   {w:4.5,p:[[433,684.8],[418,692],[400,705.3],[387.1,720.7],[379.4,738.6],[378.2,751.4],[381.5,759],[388.4,760.9]]},{w:5.5,p:[[420,748.9],[443.5,751.4],[479.4,757.8],[521.7,763]]},{w:5.5,p:[[534.5,762.2],[565.3,766.8]]}],
-  rest:[[[79,720],[100,707],[122,696],[140,689],[158,686],[166,680],[175,674],[190,673],[205,674],[212,681],[226,688],[236,694.5],[262,697.5],[281,699],[284,706],[292,712],[320,717],[345,717.5],[357,715],[368,705],[374,695],[374,686],[388,688.5],[401,691],[433,684],[460,687],
-    [500,697],[540,704],[558.8,712],[541,727],[520.4,748.9],[518.3,757],[526,775],[500,769],[460,765],[402,761],[385,762],[370,758],[340,753],[310,750],[285,747],[262,736],[258,732],[248,725],[230,722.5],[212,723],[208,700],[196,689],[178,689],[140,699]],
-   [[55,760],[62,745],[72,731],[75,733],[66,746],[60,760]],[[183.4,755.5],[187.7,759],[201.4,760.6],[223.6,753.8],[239,745.3],[246.6,735],[244,730],[232,728.2],[215,734.2],[198,743.6]],[[541,759],[553,738.5],[569,738.5],[563,744],[572,756],[564,762]]]},
+   {w:5.5,p:[[413.3,691.7],[404,699],[393,711],[385.4,721.7],[380.4,733.3],[378.3,742.5],[378.3,751],[381.7,758],[388.3,762],[396,763.3]]},{w:6,p:[[420,746.6],[523,761.9]]},{w:6.5,p:[[535,765],[565,769.8]]}],
+  rest:[[[79,720],[100,707],[122,696],[140,689],[158,686],[166,680],[175,674],[190,673],[205,674],[212,681],[226,688],[236,694.5],[262,697.5],[281,699],[284,706],[292,712],[320,717],[345,717.5],[357,715],[368,705],[374,695],[374,686],[388,688.5],[401,691],[412,691],[417,691.5],[421.5,694],
+    [431.5,688.5],[452,689.5],[465,692],[475,695],[486,698],[500,700.4],[512.5,702],[528,704.2],[551,708],[556.5,711.5],[542,728],[528,744.2],[522.7,749.6],[519.4,757],[524,763],[528,772],[524,775],[500,772],[460,766],[402,763],[385,764],[370,758],[340,753],[310,750],[285,747],[262,736],[258,732],[248,725],[230,722.5],[212,723],[208,700],[196,689],[178,689],[140,699]],
+   [[55,760],[62,745],[72,731],[75,733],[66,746],[60,760]],[[183.4,755.5],[187.7,759],[201.4,760.6],[223.6,753.8],[239,745.3],[246.6,735],[244,730],[232,728.2],[215,734.2],[198,743.6]],[[536,763],[543,757],[548,749],[554,744.5],[562,744.8],[560,748],[561,756],[568,759],[567,764]]]},
  dagger:{brass:[[[1374,782],[1379,774],[1392,765],[1439,772],[1481,782],[1487,785],[1491,777],[1500,771.5],[1510,772],[1521,779],[1528,788],[1530,795],[1545,797],[1570,801],[1600,810],[1620,821],[1620,836],[1611,845],[1590,851],[1558,849],[1551,838],[1555,829.5],[1536,819],[1507,816],[1507,803],[1502,805],
     [1470.6,810.5],[1470.6,796],[1439,795.5],[1420,792.7],[1409,793],[1397.6,797.8],[1392,803],[1379,800],[1373,791]]],
   rest:[[[1522,766],[1534,756],[1561,737],[1579,729],[1590,730],[1602,736],[1609,746],[1611,758],[1591,769],[1576,779],[1561,790],[1551,798],[1541,796],[1538,785],[1531,774]]]}};
-function age(c,path,least,rest,lamp,orb,facing,clear){  // what is inside the path: brass (greener than least against red, or told by its place), steel, and the rest of it; lamp and orb: where they are and how far they reach
+function age(c,path,least,rest,lamp,orb,facing,clear){  // what is inside the path: brass (greener than least against red, told by its place, or all of it when least is 0), steel, and the rest of it; lamp and orb: where they are and how far they reach
   const m=mk(c.width,c.height),y=m.getContext("2d",{willReadFrequently:true});y.fillStyle=y.strokeStyle="#fff";y.filter="blur(1px)";path(y);y.filter="none";
   const x=c.getContext("2d",{willReadFrequently:true}),w=c.width,h=c.height,im=x.getImageData(0,0,w,h),d=im.data,a=y.getImageData(0,0,w,h).data;
   const place=list=>{y.clearRect(0,0,w,h);y.filter="blur(1.1px)";y.lineCap=y.lineJoin="round";for(const p of list)if(p.w){y.lineWidth=p.w;y.beginPath();p.p.forEach((q,i)=>i?y.lineTo(...q):y.moveTo(...q));y.stroke();}else{shape(y,p);y.fill();}y.filter="none";return y.getImageData(0,0,w,h).data;};
@@ -182,12 +171,13 @@ function age(c,path,least,rest,lamp,orb,facing,clear){  // what is inside the pa
   const around=r=>{const m=soft(n,r);return soft(v.map((q,i)=>q*n[i]),r).map((q,i)=>q/m[i]);},near1=clear&&around(1.1),far1=clear&&around(3);
   const crisp=i=>{const u=v[i]*Math.exp(clamp(.42*Math.log((v[i]+.012)/(near1[i]+.012)),-.4,.35)+clamp(.14*Math.log((v[i]+.012)/(far1[i]+.012)),-.2,.2));return u/(1+1.25*u);};
   for(let j=0;j<H;j++)for(let i=0;i<W;i++){const X=i+x0,Y=j+y0,k=(Y*w+X)*4,al=a[k+3]/255,q=j*W+i;if(!al)continue;
-    const r=d[k],g=d[k+1],b=d[k+2],white=sst(.70,.86,b/(r+1)),B=mb?al*mb[k+3]/255:al*sst(least,least+.1,g/(r+1))*sst(1.02,.94,g/(r+1))*(1-white)*sst(12,40,r),S=mb?(al-B)*(1-mo[k+3]/255):!rest||rest===STUFF.bone?0:al*white*sst(20,60,g),O=rest?al-B-S:0;
+    const r=d[k],g=d[k+1],b=d[k+2],white=sst(.70,.86,b/(r+1)),B=mb?al*mb[k+3]/255:least?al*sst(least,least+.1,g/(r+1))*sst(1.02,.94,g/(r+1))*(1-white)*sst(12,40,r):al*sst(1.3,.9,b/(r+3)),S=mb?(al-B)*(1-mo[k+3]/255):!least||!rest||rest===STUFF.bone?0:al*white*sst(20,60,g),O=rest?al-B-S:0;
     const up=v[q]/(mean[q]+.002),spots=noise(X*.11+w,Y*.11),fine=noise(X*.45,Y*.45+50),tar=clamp(sst(.40,.70,spots)*.7+.5*(fine-.4),0,1)*sst(2,1.1,up);      // tarnish stays where hands do not rub
     const [nx,ny]=facing?facing(X,Y):[0,0],near=([lx,ly,far])=>{const p=lx-X,q=ly-Y,m=Math.hypot(p,q)+1;return far*far/(m*m+far*far)*(facing?Math.max(0,(nx*p+ny*q)/m*.85+.2):1);},L=near(lamp),R=.55*near(orb);
     const kb=(.40+.40*sst(.8,1.9,up))*(1-.42*tar),ks=(.62+.22*sst(1,2,up))*(1-.3*tar),grain=.86+.28*noise(X*1.3+5,Y*1.3),vb=clear?crisp(q)*(1-.38*tar)*grain*.92:kb*shine(STUFF.brass,q),vs=clear?crisp(q)*(1-.25*tar)*grain:ks*shine(STUFF.steel,q),vo=clear?crisp(q)*.95:rest?shine(rest,q):0,sum=.45+L+R,hot=sst(.12,.4,v[q]);
+    const fold=least?0:sst(1,.4,up);                                                 // in a fold the light goes from brass to brass and gets browner
     const old=facing?(.45+1.1*L+R)/.95:1,cold=Math.max(sst(.62,.80,b/(r+1)),sst(36,14,r+g+b));
-    for(let c=0;c<3;c++){const e=LIN[d[k+c]],light=(.45*DIM[c]+L*WARM[c]+R*COLD[c])/sum,brass=STUFF.brass.hue[c]*(1-tar)+[1.50,.90,.38][c]*tar,own=e/(v[q]+1e-5);
+    for(let c=0;c<3;c++){const e=LIN[d[k+c]],light=(.45*DIM[c]+L*WARM[c]+R*COLD[c])/sum,brass=(STUFF.brass.hue[c]*(1-tar)+[1.50,.90,.38][c]*tar)*(1-fold)+[2.24,.73,.06][c]*fold,own=e/(v[q]+1e-5);
       const other=!rest?0:rest.hue?rest.hue[c]*light*.8+own*.2*(1-cold)+rest.hue[c]*light*.2*cold:own*(1-cold)+cold*DIM[c]*light;
       d[k+c]=enc(e*(1-B-S-O)+B*vb*brass*(.35*DIM[c]+.65*light)+S*vs*(mb?[1.14,.98,.80][c]*(1-hot)+[1.22,.97,.70][c]*hot:STUFF.steel.hue[c]*(.5+.5*light))+O*vo*old*other);}}
   x.putImageData(im,0,0);return c;
@@ -198,15 +188,15 @@ const KNOB=[[474,626],[482,626],[489,634],[491,642],[488,652],[481,656],[474,655
 const CROWN=[[1384,592],[1391,560],[1399,536],[1409,520],[1424,504],[1440,494],[1470,486],[1510,481],[1546,480],[1580,487],[1601,500],[1621,522],[1636,548],[1646,580],[1649,612]];
 function agedPicture(c){         // both lights as the things see them: the left ones stand farther from the orb than in upstream's picture, the right ones from the lamp
   const box=(x,X,Y,W,H)=>x.fillRect(X,Y,W,H),L=[[223,330,300],[1140,300,170]],R=[[413,330,420],[1330,300,250]],part=n=>x=>{shape(x,OUT[n]);x.fill();},{iron,stock,bone,hide}=STUFF;
-  age(c,x=>{shape(x,STEM);x.fill();part("lamp")(x);},.30,iron,...L,null,true);
+  age(c,x=>{shape(x,STEM);x.fill();part("lamp")(x);},0,null,...L,null,true);
   age(c,x=>{box(x,286,400,196,32);shape(x,KNOB);x.fill();},9,iron,...L);
   {const q=makeCase(),t=mk(PW,PH),x=t.getContext("2d");x.imageSmoothingQuality="high";x.drawImage(q.c,q.x,q.y,q.w,q.h);x.globalCompositeOperation="destination-out";x.drawImage(cut(["gun"],.6),0,0);c.getContext("2d").drawImage(t,0,0);}
-  age(c,x=>{box(x,1225,338,180,236);box(x,1240,170,170,95);for(const n of LEGS)part(n)(x);},.30,null,...R,null,true);
+  age(c,x=>{box(x,1225,338,180,236);box(x,1240,170,170,95);for(const n of LEGS)part(n)(x);},0,null,R[0],[1330,300,120],null,true);
   age(c,part("gun"),METAL.gun,stock,...L,null,true);
   age(c,x=>{part("skull")(x);shape(x,CROWN);x.fill();},9,bone,...R,(X,Y)=>{const p=(X-1516)/140,q=(Y-620)/140,m=Math.max(1,Math.hypot(p,q));return [p/m,q/m];});
   age(c,part("dagger"),METAL.dagger,hide,...R,null,true);
   age(c,x=>{part("watch")(x);x.lineWidth=16;x.lineJoin="round";x.beginPath();CHAIN.forEach((q,i)=>i?x.lineTo(...q):x.moveTo(...q));x.stroke();
-    x.globalCompositeOperation="destination-out";x.beginPath();x.ellipse(W0.x,W0.y,W0.a*.985,W0.b*.985,W0.rot,0,7);x.fill();},.40,iron,...L);
+    x.globalCompositeOperation="destination-out";x.beginPath();x.ellipse(W0.x,W0.y,W0.a*.985,W0.b*.985,W0.rot,0,7);x.fill();},0,null,...L);
   return c;
 }
 
@@ -255,20 +245,21 @@ function makeWood(){
 const hash=(i,j)=>{let h=Math.imul(i,374761393)+Math.imul(j,668265263)|0;h=Math.imul(h^h>>>13,1274126177);return((h^h>>>16)>>>0)/4294967296};
 const BANDS=[576,612,658,685,710,785,885,941].map(v=>v-T0);     // the joints between the boards
 const FREE=[690,1192];           // here nothing stands on the painted table and no lamp is mirrored in it
-function longer(w,h){            // every board is continued with pieces of itself, each cut along the line where it fits best
+function longer(w,h){            // every board is continued with pieces of itself, every second one turned by half a circle, each a little longer or shorter and cut along the line where it fits best
   const {P}=wood,o=new Float32Array(w*h);
-  for(let b=0;b+1<BANDS.length;b++){const y0=BANDS[b],y1=Math.min(h,BANDS[b+1]),n=y1-y0,R=rnd(77+b*31),lap=56;let X=-Math.floor(R()*200),end=X,last=[];
+  for(let b=0;b+1<BANDS.length;b++){const y0=BANDS[b],y1=Math.min(h,BANDS[b+1]),n=y1-y0,R=rnd(77+b*31),lap=56;let X=-Math.floor(R()*200),end=X,last=[],turn=true,from=0,L=0,k=1;
+    const read=(y,u)=>{const i=u|0,j=(y+y0)*PW+from+i;return P[j]+(P[j+1]-P[j])*(u-i);},at=(y,i)=>{const f=turn?sst(2,5,Math.min(y,n-1-y)):0;return (f<1?read(y,i*k)*(1-f):0)+(f?read(n-1-y,(L-1-i)*k)*f:0);};      // the joints stay as they are
     while(end<w){
-      const L=240+Math.floor(R()*200),first=!last.length;let best=1e9,from=0;
-      for(let k=0;k<(first?1:26);k++){const f=FREE[0]+Math.floor(R()*(FREE[1]-FREE[0]-L));if(last.some(q=>Math.abs(q-f)<45))continue;
-        let e=0;for(let y=0;y<n;y+=2)for(let i=0;i<lap&&!first;i+=2){const p=end-lap+i;if(p>=0&&p<w)e+=(o[(y+y0)*w+p]-P[(y+y0)*PW+f+i])**2;}
-        if(e<best){best=e;from=f;}}
-      if(!from)from=FREE[0]+Math.floor(R()*(FREE[1]-FREE[0]-L));
+      L=240+Math.floor(R()*160);k=.8+.4*R();turn=!turn;const first=!last.length;let best=1e9,pick=0;
+      for(let t=0;t<(first?1:26);t++){from=FREE[0]+Math.floor(R()*(FREE[1]-FREE[0]-L*k));if(last.length>1&&Math.abs(last[0]-from)<45)continue;
+        let e=0;for(let y=0;y<n;y+=2)for(let i=0;i<lap&&!first;i+=2){const p=end-lap+i;if(p>=0&&p<w)e+=(o[(y+y0)*w+p]-at(y,i))**2;}
+        if(e<best){best=e;pick=from;}}
+      if(pick)from=pick;
       X=first?end:end-lap;const seam=new Float32Array(n).fill(-9);
       if(!first){const E=new Float32Array(n*lap),B=new Int8Array(n*lap);                            // the cheapest cut from the top of the board to its bottom
-        for(let y=0;y<n;y++)for(let i=0;i<lap;i++){const p=X+i,v=p>=0&&p<w?(o[(y+y0)*w+p]-P[(y+y0)*PW+from+i])**2:0;let m=0,q=0;if(y){m=1e9;for(let a=-1;a<2;a++){const r=i+a;if(r>=3&&r<lap-3&&E[(y-1)*lap+r]<m){m=E[(y-1)*lap+r];q=a;}}}E[y*lap+i]=v+m;B[y*lap+i]=q;}
+        for(let y=0;y<n;y++)for(let i=0;i<lap;i++){const p=X+i,v=p>=0&&p<w?(o[(y+y0)*w+p]-at(y,i))**2:0;let m=0,q=0;if(y){m=1e9;for(let a=-1;a<2;a++){const r=i+a;if(r>=3&&r<lap-3&&E[(y-1)*lap+r]<m){m=E[(y-1)*lap+r];q=a;}}}E[y*lap+i]=v+m;B[y*lap+i]=q;}
         let i=3;for(let a=3;a<lap-3;a++)if(E[(n-1)*lap+a]<E[(n-1)*lap+i])i=a;for(let y=n-1;y>=0;y--){seam[y]=i;i+=B[y*lap+i];}}
-      for(let y=0;y<n;y++)for(let i=0;i<L;i++){const p=X+i;if(p<0||p>=w)continue;const k=(y+y0)*w+p,f=first?1:sst(seam[y]-2.5,seam[y]+2.5,i);o[k]=o[k]*(1-f)+P[(y+y0)*PW+from+i]*f;}
+      for(let y=0;y<n;y++)for(let i=0;i<L;i++){const p=X+i;if(p<0||p>=w)continue;const q=(y+y0)*w+p,f=first?1:sst(seam[y]-2.5,seam[y]+2.5,i);o[q]=o[q]*(1-f)+at(y,i)*f;}
       end=X+L;last=[...last,from].slice(-2);}}
   return o;
 }
@@ -293,8 +284,8 @@ function makeTable(w){
     for(let X=0;X<w;X++){const j=y*w+X,u=(X-w/2)*z/FL,g=T[j],t=(1.35*g/(1+.35*g))**.9,line=noise(X*.05+b*31,y*1.4)+.7*noise(X*.13+9,y*2.9+b)-.85;      // painted gleams are no colour of the wood; line: its finest fibres
       const rub=.60*noise(u*.7+41+b*7,z*1.3+17)+.30*noise(u*3.1+9,z*8)+.20*(t-.8)+.22*Math.exp(-Math.max(0,edge)/.02)+.04*(3.6-z),bare=sst(.50,.66,rub),dirt=sst(.50,.78,noise(u*1.1+70,z*2.2+90));
       T[j]=t*Math.exp(.75*line+.5*(hash(b,3)-.5)+.5*(noise(u*.5+b*9,z*2.6)-.5)-.45*dirt)*(1+.9*pale[j])*(1-.7*dark[j]);sum+=T[j];
-      K[j]=Math.max(.75*bare*sst(.45,1.1,t),.7*pale[j]);G[j]=(1-.72*bare)*(.35+.65*noise(u*4+b*5,z*14))*(.08+.92*sst(.3,1.35,t))*(1+.8*line)*(1-.8*pale[j])*(1-.7*dark[j]);
-      H[j]=.0026*t+.0012*line-.008*deep[j];}}
+      K[j]=Math.max(.75*bare*sst(.45,1.1,t),.7*pale[j]);G[j]=(1-.72*bare)*(.35+.65*noise(u*4+b*5,z*14))*(.22+.78*sst(.25,1.45,t))*(1+.6*line)*(1-.8*pale[j])*(1-.7*dark[j]);
+      H[j]=.0018*t+.0009*line-.008*deep[j];}}
   for(let i=0;i<w*h;i++)T[i]*=MEAN*w*h/sum;
   for(let y=0;y<h;y++){const z=n=>FL/(n+T0+DY-YH+.5),a=Math.max(0,y-1),b=Math.min(h-1,y+1),dz=z(a)-z(b),dx=2*z(y)/FL;                    // how steep it is, to the right and away
     for(let X=1;X<w-1;X++){const j=y*w+X;Sx[j]=(H[j+1]-H[j-1])/dx;Sz[j]=(H[a*w+X]-H[b*w+X])/dz;}}
@@ -304,11 +295,11 @@ function makeTable(w){
 // the orb: a glowing ball in a cup, the cup keeps its own shadow around the foot.
 const spots=(n,r,f)=>Array.from({length:n},(_,i)=>{const a=i*2.39996,d=r*Math.sqrt((i+.5)/n);return f(d*Math.cos(a),d*Math.sin(a),d);});   // points spread evenly over a round light
 const LIGHTS={
-  lamp:{at:[218,641],pts:spots(18,.40,(x,z,d)=>[x,.80+.12*(1-d*d/.16),z]),hue:[1,.54,.185],I:1.35,gloss:1.0,shine:[1,.33,.055]},
-  orb:{at:[1322,672],pts:spots(9,.20,(x,z,d)=>[x,1+Math.sqrt(.05-d*d),z]),hue:[.06,.16,1],I:.60,gloss:1.5,shine:[.07,.15,1]}};
-const ROOM={x:.9,z:3.1,h:2.0,I:.40,hue:[1,.70,.42],flat:.010};
+  lamp:{at:[218,641],pts:spots(18,.40,(x,z,d)=>[x,.80+.12*(1-d*d/.16),z]),hue:[1,.54,.185],I:.22,gloss:4.4,shine:[1,.24,.03]},
+  orb:{at:[1322,672],pts:spots(9,.20,(x,z,d)=>[x,1+Math.sqrt(.05-d*d),z]),hue:[.06,.16,1],I:.40,gloss:1.4,shine:[.07,.15,1]}};
+const ROOM={x:.9,z:2.9,h:1.5,I:1.1,hue:[1,.60,.30]};
 const MEAN=.787;               // of the painted wood against the light on it
-const ALB=[.086,.0285,.0068],BARE=[.112,.050,.0170],EXPO=5.2;     // varnished wood and bare old wood
+const ALB=[.018,.0032,.00045],BARE=[.026,.0083,.0018],EXPO=5.2;     // varnished wood and bare old wood: almost black, one sees what the varnish mirrors
 // The things as bodies, so that their shadows have depth. One unit is the height of the camera above the table.
 const ball=(x,h,z,a,b,c)=>[0,x,h,z,a,b,c],drum=(x,z,a,c,h0,h1)=>[1,x,z,a,c,h0,h1],block=(x0,x1,z0,z1,h,lean)=>[2,x0,x1,z0,z1,h,lean];
 const rod=(a,b,r)=>{const n=Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2])/r);return Array.from({length:n+1},(_,i)=>ball(...a.map((v,k)=>v+(b[k]-v)*i/n),r,r,r));};
@@ -355,11 +346,11 @@ function lightTable(){           // light and gloss of both lights on the table,
         const shade=l.orb?.12+.88*sst(.35,1.7,d):1-.5*sst(2.1,3.8,d);
         const E=s.h/(r2*r)*shade/n;q[0]+=E*v;q[2]+=E*vb;
         const hx=dx/r-x*vl,hy=s.h/r+vy,hz=dz/r-z*vl,s2=(hx*hx+hz*hz)/(hy*hy),vh=(hx*-x*vl+hy*vy+hz*-z*vl)/Math.hypot(hx,hy,hz),F=.04+.96*Math.pow(1-vh,5);
-        const P=(.8*lobe(s2,.06)+.2*lobe(s2,.15))*F/(4*Math.max(vy,.12))*shade/r2/n;q[1]+=P*v;q[3]+=P*vb;}};
+        const P=(.8*lobe(s2,.06)+.2*lobe(s2,.12))*F/(4*Math.max(vy,.12))*shade/r2/n;q[1]+=P*v;q[3]+=P*vb;}};
       one(lamp);[o.ld[k],o.ls[k],o.Ld[k],o.Ls[k]]=q;one(orb);[o.od[k],o.os[k],o.Od[k],o.Os[k]]=q;
       const d2=(x-ROOM.x)**2+(z-ROOM.z)**2,under=(m,d)=>at(m,X,Y-d)*sst(-.35,.45,at(m,X,Y-d)-at(m,X,Y+d));  // in front of a thing, not behind it
       o.ao[k]=(1-.6*under(near,5))*(1-.35*under(far,14))*(1-.6*under(touch,3));o.Ao[k]=o.ao[k]*(1-.7*under(near2,5))*(1-.4*under(far2,14));
-      o.room[k]=ROOM.I*ROOM.h/Math.pow(ROOM.h*ROOM.h+d2,1.5)+ROOM.flat;
+      o.room[k]=ROOM.I*ROOM.h/Math.pow(ROOM.h*ROOM.h+d2,1.5);
     }}
   for(const k of ["ld","ls","Ld","Ls","od","os","Od","Os"])o[k]=gaussCols(gaussRows(o[k],w,h,.8),w,h,1.6);      // between the points of a light its shadow is even
   return o;
@@ -367,7 +358,7 @@ function lightTable(){           // light and gloss of both lights on the table,
 // where the things touch the table, in the picture: no light gets in there, so nothing floats
 const TOUCH={left:[[[137,638],[150,643],[175,645],[205,646],[235,645],[282,643]],[[272,690],[452,690],[476,688]],                         // the lamp, the clockwork
     [[22,782],[31,791],[42,796],[66,796],[88,792],[115,776],[145,760],[166,753]],[[176,766],[192,771],[210,770],[228,763],[246,753]],      // the gun: its butt, the guard, the barrel
-    [[262,740],[279,747],[300,762],[340,770],[375,770],[402,758],[440,760],[500,767],[546,772],[561,772],[575,786],[588,773],[600,764],[614,767],[626,759]],
+    [[262,740],[279,747],[300,762],[340,770],[375,770],[402,760],[440,759.5],[500,769],[530,775],[534,788],[543,790],[549,781],[561,777],[566,780],[575,787],[584,779],[600,764],[610,768],[626,756]],
     [[230,836],[250,850],[270,856],[295,859],[320,858],[345,853],[368,846],[390,838]],CHAIN],
   right:[[[1231,658],[1236,664],[1243,665],[1251,660]],[[1291,683],[1300,690],[1312,688]],[[1285,654],[1293,661]],[[1345,654],[1351,659],[1361,657]],[[1380,622],[1385,626]],    // the feet of the orb
     [[1392,726],[1404,734],[1430,741],[1455,745],[1490,745],[1518,735],[1523,729],[1575,728],[1604,726]],                                   // the skull
@@ -380,18 +371,18 @@ function contact(rows){          // 1 where a thing presses on the table, fading
     const d=x.getImageData(0,0,Wb,rows).data;for(let i=0;i<o.length;i++)o[i]*=1-dark*d[i*4+3]/255;}
   return o;
 }
-function reflections(o,A,rows){  // what is left of the varnish mirrors a sixth of what stands on it at this low angle, softer with every pixel away from the foot
+function reflections(o,A,rows){  // what is left of the varnish mirrors a quarter of what stands on it at this low angle, softer with every pixel away from the foot
   const m=[0,1,2].map(()=>new Float32Array(Wb*rows));
   for(let X=0;X<Wb;X++)for(let y=0,foot=-1;y<rows;y++){if(A[y*Wb+X]>.6){foot=y;continue;}
     const d=y-foot,up=foot-d;if(foot<0||up<0||A[up*Wb+X]<.6)continue;
-    for(let c=0;c<3;c++)m[c][y*Wb+X]=.16*Math.exp(-d/20)*LIN[o[((up+T0+DY)*Wb+X)*4+c]];}
+    for(let c=0;c<3;c++)m[c][y*Wb+X]=.24*Math.exp(-d/28)*LIN[o[((up+T0+DY)*Wb+X)*4+c]];}
   return m.map(a=>gaussCols(gaussRows(a,Wb,rows,2.5),Wb,rows,2.2));
 }
 // The air around the lamp and the orb glows: brightest at the glass, then fading without an end that one could see.
 const DOME=[[43,401],[43,389],[51,384],[55,365],[64,342],[78,317],[97,297],[120,278],[150,262],[180,251],[205,243],[247,241],[262,249],[290,262],[318,279],[345,304],[365,326],[377,340],[389,366],[395,389],[395,401],[340,407],[227,408],[120,406]];
 const FINIAL=[[205,244],[211,231],[221,228],[219,218],[224,206],[230,206],[236,218],[233,228],[241,231],[247,242]],COILS=[[340,343],[352,338],[400,338],[412,343],[411,350],[420,380],[430,405],[441,430],[312,430],[318,410],[340,392],[360,352]];
-const CASE=[[270,429],[475,429],[475,505],[472,505],[472,610],[280,610],[280,505],[270,505]],BALL={x:1328,y:312,r:88};
-const AIR={lamp:{hue:[1,.22,.02],fade:[[.012,12],[.009,36],[.0007,95]]},orb:{hue:[.03,.09,1],fade:[[.0055,9],[.0024,30],[.0003,80]]}};
+const CASE=[[270,429],[475,429],[475,505],[472,505],[472,610],[280,610],[280,505],[270,505]],BALL={x:1329.75,y:312,a:88,b:81};
+const AIR={lamp:{hue:[1,.21,.004],fade:[[.034,10],[.018,28],[.0010,60]]},orb:{hue:[0,.010,1],fade:[[.0035,8],[.0055,26],[.0002,60]]}};      // read from main-menu.png
 function airGlow(o){
   const h=T0+DY,mid=Math.round(Wb/2),R=rnd(1701),fall=l=>Float32Array.from({length:Wb},(_,d)=>l.fade.reduce((s,[k,r])=>s+k*Math.exp(-d/r),-2e-6)),lamp=fall(AIR.lamp),orb=fall(AIR.orb);
   const toDome=(x,y)=>{let m=1e9,out=false;for(let i=0;i<DOME.length;i++){const [a,b]=DOME[i],[c,d]=DOME[(i+1)%DOME.length],u=c-a,v=d-b,t=clamp(((x-a)*u+(y-b)*v)/(u*u+v*v),0,1);
@@ -400,9 +391,9 @@ function airGlow(o){
   // the things stay painted: those with an outline, and all that is brighter than the air
   const c=mk(Wb,h),t=c.getContext("2d",{willReadFrequently:true});t.filter="blur(.6px)";
   t.setTransform(1,0,0,1,Lx,DY);for(const q of [DOME,FINIAL,CASE,STEM,OUT.lamp,COILS]){t.globalAlpha=q===COILS?.5:1;shape(t,q);t.fill();}t.globalAlpha=1;      // one sees through the coils
-  t.setTransform(1,0,0,1,Rx,DY);for(const q of [OUT.stand,CROWN]){shape(t,q);t.fill();}t.beginPath();t.arc(BALL.x,BALL.y,BALL.r-1,0,7);t.fill();
+  t.setTransform(1,0,0,1,Rx,DY);for(const q of [OUT.stand,CROWN]){shape(t,q);t.fill();}t.beginPath();t.ellipse(BALL.x,BALL.y,BALL.a,BALL.b,0,0,7);t.fill();
   const body=t.getImageData(0,0,Wb,h).data,G=new Float32Array(Wb*h*3),a=new Float32Array(Wb*h);
-  for(let y=0;y<h;y++)for(let X=0;X<Wb;X++){const i=y*Wb+X,l=at(lamp,toDome(X-Lx,y-DY)),b=at(orb,Math.max(0,Math.hypot(X-Rx-BALL.x,y-DY-BALL.y)-BALL.r));let e=0;
+  for(let y=0;y<h;y++)for(let X=0;X<Wb;X++){const i=y*Wb+X,l=at(lamp,toDome(X-Lx,y-DY)),p=X-Rx-BALL.x,q=y-DY-BALL.y,b=at(orb,Math.max(0,Math.hypot(p,q)*(1-1/(Math.hypot(p/BALL.a,q/BALL.b)||1))));let e=0;
     for(let q=0;q<3;q++){const v=G[i*3+q]=l*AIR.lamp.hue[q]+b*AIR.orb.hue[q];e+=LIN[o[i*4+q]]-1.7*v;}
     if(y-DY>406&&X-Lx<312)e=0;                                                      // under the shade there is only air beside the outlines
     a[i]=Math.max(body[i*4+3]/255,sst(.0006,.002,e));}

@@ -2651,6 +2651,8 @@ static bool graphics_page_action(int action)
     if (!modern_graphics.deadline && next != graphics_page) {
         graphics_page = next;
         graphics_page_focus_pending = true;
+        /* A message such as "resume here" belongs to the page it was shown on. */
+        modern_graphics.status[0] = '\0';
         button_count = 0;
         pressed_action = -1;
         click_captured = false;

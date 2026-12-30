@@ -23,7 +23,7 @@ with zipfile.ZipFile(archive) as z:
     names=z.namelist();assert len(names)==len(set(names))
     expected={'arcanum-modern.exe','renaissance-launcher.exe','Play Arcanum Renaissance.bat'}|{'modern-ui/'+s for s in p.ASSETS}|set(p.MOVIE_LIBRARIES['windows'])
     expected |= {renderer, 'ArcanumModern/launcher/background.png'}
-    expected |= {'ArcanumModern/uap/uap-helper.exe', 'ArcanumModern/uap/7z.exe', 'ArcanumModern/uap/7z.dll'}
+    expected |= {'ArcanumModern/uap/uap-helper.exe', 'ArcanumModern/uap/7z.exe', 'ArcanumModern/uap/7z.dll', 'ArcanumModern/hd/hd-media-helper.exe'}
     assert renderer+'.exe' not in names
     p.validate_pe_dependencies({name:z.read(name) for name in names if name == renderer or name.lower().endswith(('.exe','.dll'))})
     for name in names:

@@ -215,7 +215,9 @@ jobs:
           python3 tests/test_aid_descriptions.py
       - name: Check Modern dialogue pages
         if: ${{ !cancelled() }}
-        run: python3 tests/test_dialogue_pages.py
+        run: |
+          python3 tests/test_dialogue_pages.py
+          python3 tests/test_dialogue_background_preference.py
       - name: Check dialogue answers from the number pad
         if: ${{ !cancelled() }}
         run: python3 tests/test_dialogue_keys.py

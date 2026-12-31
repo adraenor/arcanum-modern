@@ -2,12 +2,13 @@
 #include "modern_credit_text_adapter.inc"
 #include "modern_credit_bindings.h"
 #include "modern_credit_team.h"
+#include "modern_credit_team_labels.inc"
 #include "modern_credit_sierra.h"
 #include "../../../shared/world_updates_codec.h"
 
 /* Load the already-admitted native menu texture from exactly the verified
  * bytes. Unknown/modded files keep the original SDL_LoadPNG path and merely
- * omit the optional team page; no extra asset or exported image is created. */
+ * omit the optional extra pages; no extra asset or exported image is created. */
 static bool credit_team_menu_admitted;
 static SDL_Surface* credit_load_main_menu(const char* path)
 {
@@ -263,28 +264,36 @@ static bool credit_is_team(void)
     return album.index==album.original_count && album.count>album.original_count;
 }
 
+static bool credit_is_extra(void)
+{
+    return album.index>=album.original_count && album.index<album.count;
+}
+
 static SDL_FRect credit_rect(CreditRect r)
 {
     return (SDL_FRect){r.x,r.y,r.w,r.h};
 }
 
-static bool credit_prepare_team(CreditTeamLayout* team)
+static bool credit_prepare_extra(CreditExtraPage page,CreditTeamLayout* team)
 {
     return main_menu_texture && credit_prepare_faces()
-        && credit_team_layout(canvas_w,canvas_h,main_menu_width,main_menu_height,credit_team_menu_admitted,credit_native_measure,NULL,team);
+        && credit_team_layout_fallback(page,canvas_w,canvas_h,main_menu_width,main_menu_height,credit_team_menu_admitted,
+            credit_team_label,credit_native_measure,NULL,team);
 }
 
 static void credit_render_team(const CreditTeamLayout* team,Uint8 light)
 {
     SDL_FRect src=credit_rect(team->logo_src),dst=credit_rect(team->logo_dst);
-    SDL_SetTextureColorMod(main_menu_texture,light,light,light);
-    SDL_RenderTexture(renderer,main_menu_texture,&src,&dst);
-    SDL_SetTextureColorMod(main_menu_texture,255,255,255);
+    if(dst.w>0){
+        SDL_SetTextureColorMod(main_menu_texture,light,light,light);
+        SDL_RenderTexture(renderer,main_menu_texture,&src,&dst);
+        SDL_SetTextureColorMod(main_menu_texture,255,255,255);
+    }
     SDL_Color divider={(Uint8)(75u*light/255),(Uint8)(64u*light/255),(Uint8)(49u*light/255),255};
-    for(size_t i=0;i<2;i++)fill(credit_rect(team->dividers[i]),divider);
+    fill(credit_rect(team->divider),divider);
     SDL_Color edge={(Uint8)(119u*light/255),(Uint8)(92u*light/255),(Uint8)(60u*light/255),255};
-    outline((SDL_FRect){dst.x-2,dst.y-2,dst.w+4,dst.h+4},edge);
-    for(size_t i=0;i<CREDIT_TEAM_ROWS;i++){
+    if(dst.w>0)outline((SDL_FRect){dst.x-2,dst.y-2,dst.w+4,dst.h+4},edge);
+    for(size_t i=0;i<team->count;i++){
         const CreditTeamPlaced* row=&team->rows[i];
         SDL_Color color=row->gold?GOLD:MENU_IVORY;
         color.r=(Uint8)((unsigned)color.r*light/255);
@@ -338,7 +347,7 @@ static bool credit_event(SDL_Event* event)
         }
         if(event->button.down) album.pressed=hit;
         else {
-            if(hit==album.pressed) album.action=hit;
+            if(hit!=CREDIT_NONE && hit==album.pressed) album.action=hit;
             album.pressed=CREDIT_NONE;
         }
         return true;
@@ -366,13 +375,13 @@ static void draw_credits(SDL_Renderer* target)
     centered(3,menu_text(sub_5496C0(MM_WINDOW_MAINMENU)->num+2),canvas_w/2,title.y+8,GOLD);
 
     CreditTeamLayout team_layout;
-    bool team=credit_is_team();
+    bool extra=credit_is_extra();
     album.team_link=(SDL_FRect){0};
-    bool native_team=team && credit_prepare_team(&team_layout);
-    if(team && !native_team) album.team_unavailable=true;
+    bool native_team=extra && credit_prepare_extra(credit_is_team()?CREDIT_TEAM:CREDIT_LOCALIZATIONS,&team_layout);
+    if(extra && !native_team) album.team_unavailable=true;
     /* If a resize invalidates the optional page, render the last valid original
      * until the navigation loop safely returns to it. Never dereference a virtual page. */
-    CreditPage* current=&album.pages[team?album.original_count-1:album.index];
+    CreditPage* current=&album.pages[extra?album.original_count-1:album.index];
     float panel_h=canvas_h-196;
     float panel_w=fminf(canvas_w-32,fmaxf(canvas_h*.69f,
         fminf(canvas_h*1.12f,panel_h*current->crop.w/current->crop.h+30)));
@@ -473,7 +482,8 @@ bool modern_ui_credits(const int* slides,int count,
         album.pages=pages;
         album.original_count=count;
         CreditTeamLayout team_layout;
-        album.count=count+(credit_prepare_team(&team_layout)?1:0);
+        album.count=count+((credit_prepare_extra(CREDIT_TEAM,&team_layout)
+            && credit_prepare_extra(CREDIT_LOCALIZATIONS,&team_layout))?2:0);
         tig_video_set_slide_overlay(draw_credits);
         gsound_stop_all(25);
         tig_sound_handle_t music=gsound_play_music_indefinitely("sound\\music\\DwarvenMusic.mp3",25);
@@ -481,7 +491,7 @@ bool modern_ui_credits(const int* slides,int count,
         while(album.index<album.count && !quit) {
             album.page_started=SDL_GetTicks();
             Uint64 elapsed=0,previous=album.page_started;
-            tig_sound_handle_t voice=credit_is_team()?TIG_SOUND_HANDLE_INVALID:gsound_play_voice(pages[album.index].voice,0);
+            tig_sound_handle_t voice=credit_is_extra()?TIG_SOUND_HANDLE_INVALID:gsound_play_voice(pages[album.index].voice,0);
             for(;;) {
                 tig_ping();
                 TigMessage msg;
@@ -499,7 +509,7 @@ bool modern_ui_credits(const int* slides,int count,
                 album.action=CREDIT_NONE;
                 if(quit || action==CREDIT_RETURN) {quit=true;break;}
                 if(album.team_unavailable) {
-                    /* Optional team page cannot displace an original on resize. */
+                    /* Optional extra pages cannot displace an original on resize. */
                     album.team_unavailable=false;
                     album.count=album.original_count;
                     album.index=album.original_count-1;
@@ -513,7 +523,7 @@ bool modern_ui_credits(const int* slides,int count,
                     album.index+=action==CREDIT_NEXT?1:-1;
                     break;
                 }
-                if(!album.paused && elapsed>=(credit_is_team()?30000:10000)
+                if(!album.paused && elapsed>=(credit_is_extra()?30000:10000)
                     && (voice==TIG_SOUND_HANDLE_INVALID || !tig_sound_is_playing(voice))) {
                     album.index++;
                     break;

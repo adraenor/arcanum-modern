@@ -28,6 +28,14 @@ static void text_draw_scaled(int f,const char* text,float x,float y,SDL_Color co
 #include "modern_credit_text_adapter.inc"
 #include "modern_credit_bindings.h"
 #include "modern_credit_team.h"
+static bool french;
+static const char* tr(const char* fr,const char* en){return french?fr:en;}
+#include "modern_credit_team_labels.inc"
+static const char* invalid_label(CreditLabel label,bool localized){
+    if(localized && label==CL_LOCALIZATION)return "𐐷";
+    return credit_team_label(label,localized);
+}
+
 #include "modern_credit_sierra.h"
 typedef struct {const CreditTextPage* text;const CreditBinding* binding;} CreditPage;
 #include "bound_layout.inc"
@@ -109,21 +117,49 @@ int main(int argc,char** argv){
             unsigned before=drawn;credit_render_native_text(&layout,255);assert(drawn-before==layout.count);
         }
         printf("%dx%d text scale %d: real Noto glyph coverage all 220 rows, %u native fits, %u safe bitmap fallbacks\n",sizes[d][0],sizes[d][1],zoom[z],fits,fallback);assert(fits==11);
-        CreditTeamLayout team;
-        assert(credit_team_layout(canvas_w,canvas_h,1672,941,true,credit_native_measure,NULL,&team));
-        assert(sizeof(credit_team_rows)/sizeof(credit_team_rows[0])==CREDIT_TEAM_ROWS);
-        assert(!strcmp(team.rows[CREDIT_TEAM_ROWS-1].row.text,"And other project contributors"));
-        assert(!strcmp(team.rows[CREDIT_TEAM_ROWS-2].row.text,"github.com/adraenor/arcanum-modern"));
-        float min_height=1000, min_scale=1;
-        for(size_t i=0;i<CREDIT_TEAM_ROWS;i++){
-            assert(!strcmp(team.rows[i].row.text,credit_team_rows[i].text));
-            assert(team.rows[i].ink.h*density>=7);
-            min_height=fminf(min_height,team.rows[i].ink.h*density);
-            min_scale=fminf(min_scale,team.rows[i].scale);
+        for(int lang=0;lang<2;lang++){
+            french=lang==1;
+            for(int page=CREDIT_TEAM;page<=CREDIT_LOCALIZATIONS;page++){
+                CreditTeamLayout team;
+                assert(credit_team_layout(page,canvas_w,canvas_h,1672,941,true,
+                    credit_team_label,true,credit_native_measure,NULL,&team));
+                size_t expected=page==CREDIT_TEAM?sizeof(credit_team_rows)/sizeof(*credit_team_rows):
+                    sizeof(credit_localization_rows)/sizeof(*credit_localization_rows);
+                assert(team.count==expected);
+                if(page==CREDIT_TEAM){
+                    assert(!strcmp(team.rows[team.count-2].row.text,"github.com/adraenor/arcanum-modern"));
+                    assert(!strcmp(team.rows[team.count-1].row.text,credit_team_label(CL_OTHER,true)));
+                    assert(team.logo_dst.w>0 && team.link.w>0);
+                    assert(strstr(team.rows[3].row.text,"Adraenor") && strstr(team.rows[4].row.text,"Ilya Nechay (ginkokun)"));
+                } else {
+                    assert(team.logo_dst.w==0 && team.link.w==0);
+                    assert(!strcmp(team.rows[0].row.text,credit_team_label(CL_LOCALIZATION,true)));
+                    assert(strstr(team.rows[2].row.text,"Clan DLAN"));
+                    assert(strstr(team.rows[team.count-1].row.text,"Ilya Nechay (ginkokun)"));
+                }
+                float min_height=1000,min_scale=1;
+                for(size_t i=0;i<team.count;i++){
+                    assert(team.rows[i].row.text==team.text[i]);
+                    const CreditTeamRow* row=page==CREDIT_TEAM?&credit_team_rows[i]:&credit_localization_rows[i];
+                    if(*row->value)assert(strstr(team.rows[i].row.text,row->value));
+                    assert(team.rows[i].ink.h*density>=7);
+                    min_height=fminf(min_height,team.rows[i].ink.h*density);
+                    min_scale=fminf(min_scale,team.rows[i].scale);
+                }
+                printf("page %d %s: %zu rows, min physical ink %.2fpx, min scales %.2f\n",page+12,french?"FR":"EN",team.count,min_height,min_scale);
+                assert(!credit_team_layout(page,canvas_w,canvas_h,1673,941,true,credit_team_label,true,credit_native_measure,NULL,&team));
+                assert(!credit_team_layout(page,canvas_w,canvas_h,1672,941,false,credit_team_label,true,credit_native_measure,NULL,&team));
+            }
         }
-        printf("team roster: %d rows, min physical ink %.2fpx, min scales %.2f\n",CREDIT_TEAM_ROWS,min_height,min_scale);
-        assert(!credit_team_layout(canvas_w,canvas_h,1673,941,true,credit_native_measure,NULL,&team));
-        assert(!credit_team_layout(canvas_w,canvas_h,1672,941,false,credit_native_measure,NULL,&team));
+        french=false;
+        CreditTeamLayout fallback_layout;
+        assert(!credit_team_layout(CREDIT_LOCALIZATIONS,canvas_w,canvas_h,1672,941,true,
+            invalid_label,true,credit_native_measure,NULL,&fallback_layout));
+        assert(credit_team_layout_fallback(CREDIT_LOCALIZATIONS,canvas_w,canvas_h,1672,941,true,
+            invalid_label,credit_native_measure,NULL,&fallback_layout));
+        assert(!strcmp(fallback_layout.rows[0].row.text,"Localization"));
+        assert(!credit_team_layout_fallback(CREDIT_LOCALIZATIONS,canvas_w,canvas_h,1672,941,false,
+            invalid_label,credit_native_measure,NULL,&fallback_layout));
         if(zoom[z]==100){
 #ifdef SYNTHETIC_LOGO_RECT
             assert(fits==11);

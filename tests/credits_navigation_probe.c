@@ -29,10 +29,10 @@ int main(void){
     album.action=CREDIT_NONE;album.index=10;
     assert(!credit_is_team()&&!credit_available(CREDIT_NEXT)&&credit_available(CREDIT_PREVIOUS));
     click(credit_button(CREDIT_NEXT));assert(album.action==CREDIT_NONE);
-    album.count=12;assert(!credit_is_team()&&credit_available(CREDIT_NEXT));
+    album.count=13;assert(!credit_is_team()&&credit_available(CREDIT_NEXT));
     click(credit_button(CREDIT_NEXT));assert(album.action==CREDIT_NEXT);
     album.index=11;album.action=CREDIT_NONE;album.team_link=(SDL_FRect){600,740,240,20};
-    assert(credit_is_team()&&!credit_available(CREDIT_NEXT)&&credit_available(CREDIT_PREVIOUS));
+    assert(credit_is_team()&&credit_is_extra()&&credit_available(CREDIT_NEXT)&&credit_available(CREDIT_PREVIOUS));
     click(album.team_link);assert(album.action==CREDIT_LINK);
     album.action=CREDIT_NONE;key(SDL_SCANCODE_LEFT,false);assert(album.action==CREDIT_PREVIOUS);
     album.action=CREDIT_NONE;key(SDL_SCANCODE_LEFT,true);assert(album.action==CREDIT_NONE);
@@ -40,6 +40,16 @@ int main(void){
     album.action=CREDIT_NONE;key(SDL_SCANCODE_ESCAPE,false);assert(album.action==CREDIT_RETURN);
     album.action=CREDIT_NONE;album.index=10;click(album.team_link);assert(album.action==CREDIT_NONE);
     album.index=11;album.team_link=(SDL_FRect){0};click((SDL_FRect){600,740,240,20});assert(album.action==CREDIT_NONE);
+    album.index=12;assert(!credit_is_team()&&credit_is_extra()&&!credit_available(CREDIT_NEXT));
+    album.team_link=(SDL_FRect){600,740,240,20};album.action=CREDIT_NONE;
+    click(album.team_link);assert(album.action==CREDIT_NONE);
+    click(credit_button(CREDIT_PREVIOUS));assert(album.action==CREDIT_PREVIOUS);
+    album.action=CREDIT_NONE;key(SDL_SCANCODE_SPACE,false);assert(album.action==CREDIT_PAUSE);
+    SDL_Event release={.type=SDL_EVENT_MOUSE_BUTTON_UP,.button={false,SDL_BUTTON_LEFT,1,1}};
+    assert(credit_event(&release));assert(album.action==CREDIT_PAUSE);
+    album.action=CREDIT_NONE;key(SDL_SCANCODE_SPACE,false);assert(album.action==CREDIT_PAUSE);
+    assert(credit_event(&release));assert(album.action==CREDIT_PAUSE);
+    album.action=CREDIT_NONE;
     SDL_Event event={.type=SDL_EVENT_WINDOW_FOCUS_LOST};album.pressed=CREDIT_LINK;credit_event(&event);assert(album.pressed==CREDIT_NONE);
-    puts("PASS original 11-page endpoints and optional 12th page; actual key/mouse path, explicit link click only, focus loss and unavailable link");
+    puts("PASS original 11-page endpoints and optional 12th/13th pages; unmatched release preserves pause; actual key/mouse path, explicit link click only, focus loss and unavailable link");
 }

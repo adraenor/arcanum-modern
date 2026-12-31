@@ -23,7 +23,7 @@ font=source[a:b]+function(source,"static float text_measure(")+function(button,"
 face="static float credit_face_density;\nstatic int credit_face_scale;\n"+function(credits,"static void credit_discard_faces(")+function(credits,"static bool credit_prepare_faces(")
 layout=function(credits,"static bool credit_prepare_bound_text(")
 menu="static bool credit_team_menu_admitted;\n"+function(credits,"static SDL_Surface* credit_load_main_menu(")
-nav=credits[credits.index("enum CreditAction {"):credits.index("static bool credit_is_team(")]+function(credits,"static bool credit_is_team(")+function(credits,"static SDL_FRect credit_button(")+function(credits,"static bool credit_available(")+function(credits,"static bool credit_event(")
+nav=credits[credits.index("enum CreditAction {"):credits.index("static bool credit_is_team(")]+function(credits,"static bool credit_is_team(")+function(credits,"static bool credit_is_extra(")+function(credits,"static SDL_FRect credit_button(")+function(credits,"static bool credit_available(")+function(credits,"static bool credit_event(")
 
 # Ensure the fixture checks the actual production hook and lifecycle wiring.
 assert "current->binding && credit_prepare_faces()" in credits
@@ -32,10 +32,11 @@ assert "for(int i=0;i<FONT_COUNT;i++) {SDL_DestroyTexture(fonts[i].texture);font
 assert "const float sizes[] = {20, 20, 24, 30, 42, 20, 20};" in source
 assert "i < sizeof(sizes)/sizeof(sizes[0])" in source
 assert "credit_discard_faces();credit_face_density=0;credit_face_scale=0;" in credits
-assert 'album.count=count+(credit_prepare_team(&team_layout)?1:0);' in credits
-assert 'CreditPage* current=&album.pages[team?album.original_count-1:album.index];' in credits
-assert 'voice=credit_is_team()?TIG_SOUND_HANDLE_INVALID:gsound_play_voice(pages[album.index].voice,0);' in credits
-assert 'elapsed>=(credit_is_team()?30000:10000)' in credits
+assert 'album.count=count+((credit_prepare_extra(CREDIT_TEAM,&team_layout)' in credits
+assert '&& credit_prepare_extra(CREDIT_LOCALIZATIONS,&team_layout))?2:0);' in credits
+assert 'CreditPage* current=&album.pages[extra?album.original_count-1:album.index];' in credits
+assert 'voice=credit_is_extra()?TIG_SOUND_HANDLE_INVALID:gsound_play_voice(pages[album.index].voice,0);' in credits
+assert 'elapsed>=(credit_is_extra()?30000:10000)' in credits
 assert 'if(action==CREDIT_LINK && credit_is_team() && album.team_link.w>0) SDL_OpenURL(CREDIT_TEAM_URL);' in credits
 assert credits.count('SDL_OpenURL(')==1
 assert 'album.count=album.original_count;' in credits

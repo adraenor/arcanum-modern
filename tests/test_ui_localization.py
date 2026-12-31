@@ -122,6 +122,14 @@ fixture="S\tЮ\nFollow the plotted route\tСледовать маршруту\n"
 assert(!strcmp(modern_ui_translate("S","S"),"Ю"));
 assert(!strcmp(modern_ui_translate("route","Follow the plotted route"),"Следовать маршруту"));
 reset_catalogue();
+// Credits role/language labels use the existing external catalogue; personal
+// names and links are assembled separately in the credit page layout.
+fixture="Renaissance adaptation\tAdaptacja Renaissance\n"
+        "Polish\tPolski\n";
+assert(!strcmp(modern_ui_translate("Adaptation Renaissance","Renaissance adaptation"),"Adaptacja Renaissance"));
+assert(!strcmp(modern_ui_translate("Polonais","Polish"),"Polski"));
+assert(!strcmp(modern_ui_translate("Localisation","Localization"),"Localization"));
+reset_catalogue();
 '''
 code+=r'''
 fixture="Casts any random spell:30% chance you will be the target\tChance to target you: 30%\n";

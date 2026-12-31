@@ -141,7 +141,7 @@ int main(int argc,char** argv){
                     assert(!strcmp(team.rows[16].row.text,credit_team_label(CL_JA,true)));
                     assert(strstr(team.rows[17].row.text,"higesho"));
                     assert(strstr(team.rows[18].row.text,"Adraenor") && strstr(team.rows[18].row.text,credit_team_label(CL_AND_CONTRIBUTORS,true)));
-                    assert(strstr(team.rows[team.count-4].row.text,credit_team_label(CL_IN_PREPARATION,true)));
+                    assert(!strcmp(team.rows[team.count-4].row.text,credit_team_label(CL_CZ,true)));
                     assert(strstr(team.rows[team.count-1].row.text,"Ilya Nechay (ginkokun)"));
                 }
                 float min_height=1000,min_scale=1;

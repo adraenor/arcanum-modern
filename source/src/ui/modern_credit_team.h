@@ -66,7 +66,7 @@ static const CreditTeamRow credit_localization_rows[]={
     {CL_OFFICIAL,"Play-It",CL_NONE,1,793,404,500,25,false},
     {CL_UAP_ADAPT,"Eselter",CL_NONE,1,793,431,500,25,false},
     {CL_RENAISSANCE,"Ilya Nechay (ginkokun)",CL_NONE,1,793,458,500,25,false},
-    {CL_CZ,"",CL_IN_PREPARATION,CREDIT_ROLE_FONT,793,507,500,27,true},
+    {CL_CZ,"",CL_NONE,CREDIT_ROLE_FONT,793,507,500,27,true},
     {CL_ORIGINAL,"Birdman",CL_AND_TEAM,1,793,541,500,25,false},
     {CL_UAP_ADAPT,"DDTerr",CL_NONE,1,793,568,500,25,false},
     {CL_RENAISSANCE,"Ilya Nechay (ginkokun)",CL_NONE,1,793,595,500,25,false},

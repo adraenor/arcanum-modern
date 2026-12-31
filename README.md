@@ -523,7 +523,7 @@ no original game data in its standard packages.
   [Arcanum Renaissance](https://github.com/adraenor/arcanum-modern/issues).
 - **French localization**: official localization team; participant Philippe Tessier; Renaissance adaptation Adraenor.
 - **German localization**: official localization and voice teams; donor pack Drog Black Tooth; Renaissance adaptation Adraenor.
-- **Czech localization (in preparation)**: original Birdman and team; UAP adaptation DDTerr; Renaissance adaptation Ilya Nechay (ginkokun).
+- **Czech localization**: original Birdman and team; UAP adaptation DDTerr; Renaissance adaptation Ilya Nechay (ginkokun).
 - **Noto fonts and Japanese glyphs**: [SIL Open Font License](game/modern-ui/FONT-LICENSE.txt).
 - **FFmpeg**: LGPL 2.1 or later. Runtime packages include license notices;
   matching dependency sources and build scripts are distributed as separate

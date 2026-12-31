@@ -261,8 +261,15 @@ int main(void)
     for (fail_at = 1; fail_at <= 8; fail_at++) check_absent();
     fail_at = 0;
     driver = SDL_SOFTWARE_RENDERER; check_absent(); driver = "opengl";
-    no_thread = 1; check_absent(); no_thread = 0;
+    /* Without a thread the scene is set up at once. */
+    no_thread = 1;
+    modern_death_scene_prepare();
+    assert(modern_death_scene_load(&screen) && textures == 8 && !surfaces);
+    modern_death_scene_release();
+    no_thread = 0;
     /* Prepared, but not shown: the software renderer, or a slide that was skipped. */
+    modern_death_scene_prepare();
+    driver = SDL_SOFTWARE_RENDERER; check_absent(); driver = "opengl";
     modern_death_scene_prepare();
     assert(threads == 1 && !surfaces);
     modern_death_scene_release();

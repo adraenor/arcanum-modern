@@ -862,12 +862,18 @@ void modern_death_scene_prepare(void)
 bool modern_death_scene_load(SDL_Renderer* renderer)
 {
     /* Without a graphics card a frame takes so long that the fades, which count frames, would drag on. */
-    if (!SDL_strcmp(SDL_GetRendererName(renderer), SDL_SOFTWARE_RENDERER)) return false;
+    if (!SDL_strcmp(SDL_GetRendererName(renderer), SDL_SOFTWARE_RENDERER)) {
+        modern_death_scene_release();
+        return false;
+    }
     int prepared = 0;
-    if (!preparing) modern_death_scene_prepare();
-    SDL_WaitThread(preparing, &prepared);
+    if (preparing) {
+        SDL_WaitThread(preparing, &prepared);
+    } else {
+        prepared = prepare(NULL);
+    }
     preparing = NULL;
-    bool ready = prepared == 1; /* -1 without a thread */
+    bool ready = prepared == 1;
     if (ready) {
         sky = smooth_texture(SDL_CreateTextureFromSurface(renderer, sky_picture), SDL_BLENDMODE_NONE);
         leaves = picture_texture(renderer, leaf_picture);

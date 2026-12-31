@@ -11,7 +11,7 @@
 #define CREDIT_TEAM_MENU_SHA256 "521492d3b68146b98449ae5593537230df50476efc8db510112ffad0fe191ecf"
 #include <stdio.h>
 #include <string.h>
-typedef enum { CL_NONE, CL_UNOFFICIAL, CL_FAITHFUL, CL_PROJECT, CL_MAINTAINER, CL_CONTRIBUTOR, CL_FOUNDATIONS, CL_AND_CONTRIBUTORS, CL_CONTRIBUTORS, CL_LOCALIZATION, CL_ES, CL_FR, CL_DE, CL_IT, CL_RU, CL_UK, CL_PL, CL_CZ, CL_ORIGINAL, CL_OFFICIAL_TEAM, CL_OFFICIAL_VOICE, CL_OFFICIAL, CL_UAP_ADAPT, CL_RENAISSANCE, CL_DONOR, CL_PARTICIPANT, CL_AND_TEAM, CL_ORIGINAL_ARCANUM, CL_OTHER } CreditLabel;
+typedef enum { CL_NONE, CL_UNOFFICIAL, CL_FAITHFUL, CL_PROJECT, CL_MAINTAINER, CL_CONTRIBUTOR, CL_FOUNDATIONS, CL_AND_CONTRIBUTORS, CL_CONTRIBUTORS, CL_LOCALIZATION, CL_ES, CL_FR, CL_DE, CL_IT, CL_RU, CL_UK, CL_PL, CL_CZ, CL_ORIGINAL, CL_OFFICIAL_TEAM, CL_OFFICIAL_VOICE, CL_OFFICIAL, CL_UAP_ADAPT, CL_RENAISSANCE, CL_DONOR, CL_PARTICIPANT, CL_AND_TEAM, CL_ORIGINAL_ARCANUM, CL_OTHER, CL_JA, CL_IN_PREPARATION } CreditLabel;
 typedef enum { CREDIT_TEAM, CREDIT_LOCALIZATIONS } CreditExtraPage;
 typedef const char* (*CreditLabelText)(CreditLabel label,bool localized);
 typedef struct {CreditLabel label; const char* value; CreditLabel tail; int font; float x,y,w,h; bool gold;} CreditTeamRow;
@@ -29,6 +29,8 @@ static const CreditTeamRow credit_team_rows[]={
     {CL_CONTRIBUTORS,"",CL_NONE,CREDIT_SECTION_FONT,793,359,500,34,true},
     {CL_NONE,"javicacheiro · xojltoh · hwang207",CL_NONE,1,793,407,500,32,false},
     {CL_NONE,"7guest · Arrjik · petrepatrasc",CL_NONE,1,793,446,500,32,false},
+    {CL_NONE,"OliverCooperMirror · Seldon24",CL_NONE,1,793,485,500,25,false},
+    {CL_NONE,"LazarusHimself",CL_NONE,1,793,512,500,25,false},
     {CL_ORIGINAL_ARCANUM,"Troika Games · Sierra",CL_NONE,1,533,561,990,30,false},
     {CL_NONE,"github.com/adraenor/arcanum-modern",CL_NONE,1,533,602,990,30,true},
     {CL_OTHER,"",CL_NONE,CREDIT_ROLE_FONT,533,646,990,30,false},
@@ -50,6 +52,9 @@ static const CreditTeamRow credit_localization_rows[]={
     {CL_IT,"",CL_NONE,CREDIT_ROLE_FONT,273,507,500,27,true},
     {CL_ORIGINAL,"Tommaso (Sololuminoso)",CL_NONE,1,273,541,500,25,false},
     {CL_RENAISSANCE,"Michele (MicheleLopsDev)",CL_NONE,1,273,568,500,25,false},
+    {CL_JA,"",CL_NONE,CREDIT_ROLE_FONT,273,612,500,27,true},
+    {CL_ORIGINAL,"higesho",CL_NONE,1,273,646,500,25,false},
+    {CL_RENAISSANCE,"Adraenor",CL_AND_CONTRIBUTORS,1,273,673,500,25,false},
     {CL_RU,"",CL_NONE,CREDIT_ROLE_FONT,793,96,500,27,true},
     {CL_NONE,"Grand Fix: Double G / Gentle_Giant, eml78",CL_NONE,1,793,130,500,25,false},
     {CL_NONE,"Mini Fix: Thorn",CL_NONE,1,793,157,500,25,false},
@@ -61,7 +66,7 @@ static const CreditTeamRow credit_localization_rows[]={
     {CL_OFFICIAL,"Play-It",CL_NONE,1,793,404,500,25,false},
     {CL_UAP_ADAPT,"Eselter",CL_NONE,1,793,431,500,25,false},
     {CL_RENAISSANCE,"Ilya Nechay (ginkokun)",CL_NONE,1,793,458,500,25,false},
-    {CL_CZ,"",CL_NONE,CREDIT_ROLE_FONT,793,507,500,27,true},
+    {CL_CZ,"",CL_IN_PREPARATION,CREDIT_ROLE_FONT,793,507,500,27,true},
     {CL_ORIGINAL,"Birdman",CL_AND_TEAM,1,793,541,500,25,false},
     {CL_UAP_ADAPT,"DDTerr",CL_NONE,1,793,568,500,25,false},
     {CL_RENAISSANCE,"Ilya Nechay (ginkokun)",CL_NONE,1,793,595,500,25,false},
@@ -111,7 +116,7 @@ static bool credit_team_layout(CreditExtraPage page,float canvas_w,float canvas_
         if(out->logo_dst.y+out->logo_dst.h>y+159*unit || out->logo_src.x+out->logo_src.w>menu_w || out->logo_src.y+out->logo_src.h>menu_h) return false;
         out->divider=(CreditRect){x+532*unit,y+359*unit,2*unit,176*unit};
     } else {
-        out->divider=(CreditRect){x+532*unit,y+96*unit,2*unit,542*unit};
+        out->divider=(CreditRect){x+532*unit,y+96*unit,2*unit,602*unit};
     }
     for(size_t i=0;i<count;i++){
         const CreditTeamRow* row=&rows[i]; CreditGlyphBounds b;

@@ -126,15 +126,22 @@ int main(int argc,char** argv){
                 size_t expected=page==CREDIT_TEAM?sizeof(credit_team_rows)/sizeof(*credit_team_rows):
                     sizeof(credit_localization_rows)/sizeof(*credit_localization_rows);
                 assert(team.count==expected);
+                assert(team.count==(page==CREDIT_TEAM?18:34));
                 if(page==CREDIT_TEAM){
                     assert(!strcmp(team.rows[team.count-2].row.text,"github.com/adraenor/arcanum-modern"));
                     assert(!strcmp(team.rows[team.count-1].row.text,credit_team_label(CL_OTHER,true)));
                     assert(team.logo_dst.w>0 && team.link.w>0);
                     assert(strstr(team.rows[3].row.text,"Adraenor") && strstr(team.rows[4].row.text,"Ilya Nechay (ginkokun)"));
+                    assert(strstr(team.rows[13].row.text,"OliverCooperMirror") && strstr(team.rows[13].row.text,"Seldon24"));
+                    assert(strstr(team.rows[14].row.text,"LazarusHimself"));
                 } else {
                     assert(team.logo_dst.w==0 && team.link.w==0);
                     assert(!strcmp(team.rows[0].row.text,credit_team_label(CL_LOCALIZATION,true)));
                     assert(strstr(team.rows[2].row.text,"Clan DLAN"));
+                    assert(!strcmp(team.rows[16].row.text,credit_team_label(CL_JA,true)));
+                    assert(strstr(team.rows[17].row.text,"higesho"));
+                    assert(strstr(team.rows[18].row.text,"Adraenor") && strstr(team.rows[18].row.text,credit_team_label(CL_AND_CONTRIBUTORS,true)));
+                    assert(strstr(team.rows[team.count-4].row.text,credit_team_label(CL_IN_PREPARATION,true)));
                     assert(strstr(team.rows[team.count-1].row.text,"Ilya Nechay (ginkokun)"));
                 }
                 float min_height=1000,min_scale=1;

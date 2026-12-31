@@ -30,6 +30,8 @@ static const char* credit_team_label(CreditLabel label,bool localized)
     case CL_AND_TEAM: return localized?tr("et son équipe","and team"):"and team";
     case CL_ORIGINAL_ARCANUM: return localized?tr("Arcanum original","Original Arcanum"):"Original Arcanum";
     case CL_OTHER: return localized?tr("Et les autres contributeurs au projet","And other project contributors"):"And other project contributors";
+    case CL_JA: return localized?tr("Japonais","Japanese"):"Japanese";
+    case CL_IN_PREPARATION: return localized?tr("(en préparation)","(in preparation)"):"(in preparation)";
     case CL_NONE: return "";
     }
     return "";

@@ -123,6 +123,7 @@ static int vertex_count, index_count;
 /* Where the scene is on the screen, the moment the scene shows, and the moment of the springs. */
 static float scale, left, top;
 static double started, moved;
+static bool shown;
 
 static float clamped(float v)
 {
@@ -742,6 +743,9 @@ static void fade_sides(SDL_Renderer* renderer)
 void modern_death_scene_draw(SDL_Renderer* renderer, int width, int height)
 {
     if (!scene || width <= 0 || height <= 0) return;
+    /* The evening goes on from the moment it was prepared for. */
+    if (!shown) started = moved - SDL_GetTicks() / 1000.0;
+    shown = true;
     double now = started + SDL_GetTicks() / 1000.0;
     float t = (float)now, glow = noise(t * .16f, 3) - .5f;
     const SDL_FRect trees = { 0, 0, SCENE_W, 192 }, big = { 0, FRONT_BIG_Y, SCENE_W, 205 };
@@ -788,6 +792,7 @@ void modern_death_scene_release(void)
     SDL_DestroyTexture(near_mist);
     SDL_DestroyTexture(profile);
     sky = leaves = scene = front = clouds = far_mist = near_mist = profile = NULL;
+    shown = false;
 }
 
 static SDL_Surface* open_picture(const char* path, int width, int height)
@@ -849,6 +854,9 @@ static int SDLCALL prepare(void* unused)
     make_branches();
     hang_leaves(leaf_picture, front_picture);
     grow_grass(front_picture);
+    /* Another moment of the evening every time, but never one without fallen leaves. */
+    moved = -1e9;
+    advance(60 + SDL_GetTicks() % 60000 / 1000.0);
     /* Edges stay clean when the colour is multiplied by the cover before a picture is stretched. */
     return SDL_PremultiplySurfaceAlpha(leaf_picture, false) && SDL_PremultiplySurfaceAlpha(scene_picture, false)
         && SDL_PremultiplySurfaceAlpha(front_picture, false);
@@ -856,15 +864,15 @@ static int SDLCALL prepare(void* unused)
 
 void modern_death_scene_prepare(void)
 {
-    preparing = SDL_CreateThread(prepare, "Death scene", NULL);
+    if (!preparing) preparing = SDL_CreateThread(prepare, "Death scene", NULL);
 }
 
-bool modern_death_scene_load(SDL_Renderer* renderer)
+void modern_death_scene_load(SDL_Renderer* renderer)
 {
     /* Without a graphics card a frame takes so long that the fades, which count frames, would drag on. */
     if (!SDL_strcmp(SDL_GetRendererName(renderer), SDL_SOFTWARE_RENDERER)) {
         modern_death_scene_release();
-        return false;
+        return;
     }
     int prepared = 0;
     if (preparing) {
@@ -885,12 +893,19 @@ bool modern_death_scene_load(SDL_Renderer* renderer)
         profile = blade_profile(renderer);
         ready = sky && leaves && scene && front && clouds && far_mist && near_mist && profile;
         if (!ready) SDL_Log("Death scene: %s; showing the still picture", SDL_GetError());
-        /* Another moment of the evening every time, but never one without fallen leaves. */
-        Uint64 ticks = SDL_GetTicks();
-        started = 60 + ticks % 60000 / 1000.0 - ticks / 1000.0;
-        moved = -1e9;
     }
     close_pictures();
-    if (!ready) modern_death_scene_release();
-    return ready;
+    if (!ready) {
+        modern_death_scene_release();
+        return;
+    }
+    /* A renderer takes longest for the first picture. It is drawn here, and cleared away before anything is shown. */
+    modern_death_scene_draw(renderer, SCENE_W, SCENE_H);
+    SDL_FlushRenderer(renderer);
+    shown = false;
+}
+
+bool modern_death_scene_ready(void)
+{
+    return scene != NULL;
 }

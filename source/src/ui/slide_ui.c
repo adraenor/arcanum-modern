@@ -94,7 +94,7 @@ static bool slide_ui_load_native(int slide, const char* bmp_path, int original_w
     bool grave = slide_ui_type == SLIDE_UI_TYPE_DEATH && slide == 0;
     SDL_Renderer* renderer;
     if (tig_video_renderer_get(&renderer) != TIG_OK) return false;
-    slide_ui_native_moves = grave && modern_death_scene_load(renderer);
+    slide_ui_native_moves = grave && modern_death_scene_ready();
     if (slide_ui_native_moves) {
         tig_video_set_slide_overlay(slide_ui_draw_native);
         return true;
@@ -154,6 +154,7 @@ void slide_ui_start(int type)
     TigWindowData window_data;
     tig_window_handle_t window_handle;
     tig_sound_handle_t sound_handle;
+    SDL_Renderer* renderer;
     int index;
 
     slide_ui_active = true;
@@ -179,9 +180,11 @@ void slide_ui_start(int type)
         return;
     }
 
-    // The grave is set up while the screen gets dark, so that nobody waits for it.
-    if (type == SLIDE_UI_TYPE_DEATH && slide_ui_queue_size > 0 && slide_ui_queue[0] == 0) {
-        modern_death_scene_prepare();
+    // The grave is ready before the screen gets dark, so that nobody waits for
+    // it in the dark. Its preparation began with the death.
+    if (type == SLIDE_UI_TYPE_DEATH && slide_ui_queue_size > 0 && slide_ui_queue[0] == 0
+        && tig_video_renderer_get(&renderer) == TIG_OK) {
+        modern_death_scene_load(renderer);
     }
 
     // Perform initial fade-out.
@@ -459,7 +462,7 @@ void slide_ui_fade_out(void)
 {
     FadeData fade_data;
 
-    fade_data.flags = 0;
+    fade_data.flags = slide_ui_native_moves ? TIG_FADE_ON_TIME : 0;
     fade_data.duration = 2.0f;
     fade_data.steps = 48;
     fade_data.color = tig_color_make(0, 0, 0);
@@ -475,7 +478,7 @@ void slide_ui_fade_in(void)
 {
     FadeData fade_data;
 
-    fade_data.flags = FADE_IN;
+    fade_data.flags = slide_ui_native_moves ? FADE_IN | TIG_FADE_ON_TIME : FADE_IN;
     fade_data.duration = 2.0f;
     fade_data.steps = 48;
     gfade_run(&fade_data);

@@ -13,12 +13,21 @@ root = Path(__file__).resolve().parents[1]
 slide = (root / 'source/src/ui/slide_ui.c').read_text(encoding='utf-8')
 # One line decides that the grave lives; the still picture stays behind it for a missing file.
 assert slide.count('modern_death_scene_load(') == 1
-assert slide.index('slide_ui_native_moves = grave && modern_death_scene_load(renderer);') < slide.index('SDL_LoadPNG("modern-ui/death-background.png")')
+assert slide.index('slide_ui_native_moves = grave && modern_death_scene_ready();') < slide.index('SDL_LoadPNG("modern-ui/death-background.png")')
 assert '(Uint64)elapsed) || slide_ui_native_moves) {' in slide and slide.count('modern_death_scene_release();') == 2
 package = (root / 'tools/package-windows.py').read_text(encoding='utf-8')
-# The pictures are read while the screen gets dark, for the default grave only; what nobody used is let go.
+# Nobody waits for it in the dark: the pictures are read from the death on, and the scene is
+# loaded before the screen gets dark, for the default grave only. What nobody used is let go.
 start = slide[slide.index('void slide_ui_start(int type)\n{'):slide.index('void slide_ui_prepare(int type)\n{')]
-assert start.index('type == SLIDE_UI_TYPE_DEATH && slide_ui_queue_size > 0 && slide_ui_queue[0] == 0') < start.index('modern_death_scene_prepare();') < start.index('slide_ui_fade_out();') < start.index('modern_death_scene_release();')
+assert start.index('type == SLIDE_UI_TYPE_DEATH && slide_ui_queue_size > 0 && slide_ui_queue[0] == 0') < start.index('modern_death_scene_load(renderer);') < start.index('slide_ui_fade_out();') < start.index('modern_death_scene_release();')
+# Its fades keep their time on a computer that is slow to draw it; all others are as before.
+assert slide.count('TIG_FADE_ON_TIME') == slide.count('slide_ui_native_moves ? TIG_FADE_ON_TIME : 0;') + slide.count('slide_ui_native_moves ? FADE_IN | TIG_FADE_ON_TIME : FADE_IN;') == 2
+def ui(name):
+    return (root / 'source/src/ui' / name).read_text(encoding='utf-8')
+assert 'void end_death(void)\n{\n    modern_death_scene_prepare();\n' in ui('tb_ui.c')
+load = ui('anim_ui.c')
+assert 'modern_death_scene_release();' in load[load.index('bool anim_ui_load('):load.index('void anim_ui_event_add(')]
+assert '{ "Slide-UI", NULL, modern_death_scene_release, slide_ui_mod_load, slide_ui_mod_unload, modern_death_scene_release,' in ui('gameuilib.c')
 # The two functions that choose and draw the slide are compiled below.
 native = slide[slide.index('static void slide_ui_draw_native('):slide.index('/**\n * Called when a module is being loaded.')]
 for name in ('sky', 'leaves', 'scene', 'front'):
@@ -85,6 +94,7 @@ bool SDL_GetRenderDrawBlendMode(SDL_Renderer* renderer, SDL_BlendMode* mode);
 bool SDL_SetRenderDrawBlendMode(SDL_Renderer* renderer, SDL_BlendMode mode);
 bool SDL_RenderTexture(SDL_Renderer* renderer, SDL_Texture* texture, const SDL_FRect* from, const SDL_FRect* to);
 bool SDL_RenderGeometry(SDL_Renderer* renderer, SDL_Texture* texture, const SDL_Vertex* v, int count, const int* order, int used);
+bool SDL_FlushRenderer(SDL_Renderer* renderer);
 Uint64 SDL_GetTicks(void);
 """
 
@@ -100,7 +110,7 @@ code = r"""
 #include "ui/modern_death_scene.c"
 
 static SDL_Renderer screen;
-static int threads, no_thread, surfaces, textures, created, fail_at, calls;
+static int threads, no_thread, surfaces, textures, created, fail_at, calls, flushed;
 static const char *missing, *wrong, *driver = "opengl";
 static int logical_w = 800, logical_h = 600, said, asked;
 static SDL_RendererLogicalPresentation logical_mode = SDL_LOGICAL_PRESENTATION_LETTERBOX;
@@ -216,6 +226,7 @@ bool SDL_RenderGeometry(SDL_Renderer* r, SDL_Texture* t, const SDL_Vertex* v, in
     drawn[calls].texture = t; drawn[calls++].shapes = true;
     return true;
 }
+bool SDL_FlushRenderer(SDL_Renderer* r) { assert(r == &screen); flushed = calls; return true; }
 
 /* What slide_ui.c needs from the rest of the game. */
 enum { TIG_OK, SLIDE_UI_TYPE_DEATH, SLIDE_UI_TYPE_END_GAME };
@@ -241,10 +252,18 @@ static bool covers(SDL_FRect r, float width, float height)
 {
     return r.x <= .01f && r.y <= .01f && r.x + r.w >= width - .01f && r.y + r.h >= height - .01f;
 }
+static bool load(void)
+{
+    created = calls = grass_count = flushed = 0;
+    modern_death_scene_load(&screen);
+    /* The renderer has drawn everything once. */
+    assert(!modern_death_scene_ready() || (flushed == calls && calls > 9));
+    assert(!surfaces && !threads && textures == (modern_death_scene_ready() ? 8 : 0));
+    return modern_death_scene_ready();
+}
 static void check_absent(void)
 {
-    created = 0;
-    assert(!modern_death_scene_load(&screen) && !surfaces && !textures && !threads);
+    assert(!load());
     calls = 0; modern_death_scene_draw(&screen, 1280, 800); assert(!calls);
     modern_death_scene_release();
 }
@@ -264,28 +283,29 @@ int main(void)
     /* Without a thread the scene is set up at once. */
     no_thread = 1;
     modern_death_scene_prepare();
-    assert(modern_death_scene_load(&screen) && textures == 8 && !surfaces);
+    assert(load());
     modern_death_scene_release();
     no_thread = 0;
-    /* Prepared, but not shown: the software renderer, or a slide that was skipped. */
+    /* Prepared, but not shown: the software renderer, or a death that was undone by loading a game. */
     modern_death_scene_prepare();
     driver = SDL_SOFTWARE_RENDERER; check_absent(); driver = "opengl";
     modern_death_scene_prepare();
+    modern_death_scene_prepare();
     assert(threads == 1 && !surfaces);
     modern_death_scene_release();
-    assert(!threads && !surfaces && !textures);
+    assert(!threads && !surfaces && !textures && !modern_death_scene_ready());
 
     /* The slide: without one of the pictures the still one, whole and in the middle, as before. */
     slide_ui_type = SLIDE_UI_TYPE_DEATH;
     missing = "scene";
-    assert(slide_ui_load_native(0, "grave.bmp", 800, 600) && !slide_ui_native_moves && textures == 1 && !surfaces && overlay);
+    assert(!load() && slide_ui_load_native(0, "grave.bmp", 800, 600) && !slide_ui_native_moves && textures == 1 && !surfaces && overlay);
     calls = 0; overlay(&screen);
     assert(calls == 1 && said == 1 && drawn[0].texture == slide_ui_native_texture);
     assert(fabsf(drawn[0].to.h - 1080) < .01f && fabsf(drawn[0].to.x + drawn[0].to.w / 2 - 1280) < .01f);
     SDL_DestroyTexture(slide_ui_native_texture); slide_ui_native_texture = NULL; missing = NULL;
     /* With all of them the scene, under the subtitles. */
-    assert(slide_ui_load_native(0, "grave.bmp", 800, 600) && slide_ui_native_moves && !slide_ui_native_texture && textures == 8 && !asked);
-    calls = 0; overlay(&screen);
+    assert(load() && slide_ui_load_native(0, "grave.bmp", 800, 600) && slide_ui_native_moves && !slide_ui_native_texture && textures == 8 && !asked);
+    calls = grass_count = 0; overlay(&screen);
     assert(calls > 9 && said == 2 && drawn[0].texture == sky);
     modern_death_scene_release(); slide_ui_native_moves = false; overlay = NULL;
     /* Any other slide never. */
@@ -295,10 +315,14 @@ int main(void)
 
     /* The game may have run for weeks. */
     ticks = 40 * 86400000ULL + 12345;
-    created = 0;
     modern_death_scene_prepare();
-    assert(threads == 1);
-    assert(modern_death_scene_load(&screen) && textures == 8 && !surfaces && !threads);
+    assert(threads == 1 && load());
+    /* The wind has blown before, and waits while the screen gets dark: the first frame has little to catch up. */
+    double before = moved;
+    assert(before > 60);
+    ticks += 1200;
+    draw(1280, 800);
+    assert(fabs(moved - before) < .001 && fabs(started + ticks / 1000.0 - before) < .001);
     assert(branch_count == 89 && branch_count <= MAX_BRANCHES && stalk_count == MAX_STALKS);
     assert(blade_count > 2000 && blade_count < MAX_BLADES && leaf_index_count > 10000);
     for (int i = 0; i < branch_count; i++) assert(branches[i].parent < i && isfinite(branches[i].x[JOINTS - 1]));
@@ -384,8 +408,7 @@ int main(void)
     assert(!textures && !surfaces && !scene);
     modern_death_scene_release();
     /* The next death. */
-    created = 0;
-    assert(modern_death_scene_load(&screen) && branch_count == 89 && stalk_count == MAX_STALKS);
+    assert(load() && branch_count == 89 && stalk_count == MAX_STALKS);
     draw(1280, 800);
     modern_death_scene_release();
     assert(!textures && !surfaces);

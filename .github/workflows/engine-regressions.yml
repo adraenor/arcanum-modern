@@ -177,6 +177,9 @@ jobs:
       - name: Check random encounter save counters
         if: ${{ !cancelled() }}
         run: python3 tests/test_wmap_encounter_save.py
+      - name: Check dynamic map object reads and failure diagnostics
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_map_dynamic.py
       - name: Check that every present applies the brightness
         if: ${{ !cancelled() }}
         run: python3 tests/test_brightness_presents.py

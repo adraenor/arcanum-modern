@@ -95,10 +95,7 @@ static bool slide_ui_load_native(int slide, const char* bmp_path, int original_w
     SDL_Renderer* renderer;
     if (tig_video_renderer_get(&renderer) != TIG_OK) return false;
     slide_ui_native_moves = grave && modern_death_scene_ready();
-    if (slide_ui_native_moves) {
-        tig_video_set_slide_overlay(slide_ui_draw_native);
-        return true;
-    }
+    if (slide_ui_native_moves) return true;
     SDL_Surface* image = grave ? SDL_LoadPNG("modern-ui/death-background.png") : NULL;
     if (!image) image = modern_hd_slide_load(gamelib_loaded_module_name_get(), bmp_path, original_width, original_height);
     if (!image) return false;
@@ -108,7 +105,6 @@ static bool slide_ui_load_native(int slide, const char* bmp_path, int original_w
     SDL_DestroySurface(image);
     if (!slide_ui_native_texture) return false;
     SDL_SetTextureScaleMode(slide_ui_native_texture, SDL_SCALEMODE_LINEAR);
-    tig_video_set_slide_overlay(slide_ui_draw_native);
     return true;
 }
 
@@ -312,6 +308,9 @@ bool slide_ui_do_slide(tig_window_handle_t window_handle, int slide)
             // Refresh screen.
             sub_51E850(window_handle);
             tig_window_display();
+
+            // That frame is still dark, no need to draw a native slide for it.
+            if (native) tig_video_set_slide_overlay(slide_ui_draw_native);
 
             // Perform fade-in effect.
             slide_ui_fade_in();

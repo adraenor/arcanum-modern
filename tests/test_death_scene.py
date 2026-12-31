@@ -20,6 +20,8 @@ package = (root / 'tools/package-windows.py').read_text(encoding='utf-8')
 # loaded before the screen gets dark, for the default grave only. What nobody used is let go.
 start = slide[slide.index('void slide_ui_start(int type)\n{'):slide.index('void slide_ui_prepare(int type)\n{')]
 assert start.index('type == SLIDE_UI_TYPE_DEATH && slide_ui_queue_size > 0 && slide_ui_queue[0] == 0') < start.index('modern_death_scene_load(renderer);') < start.index('slide_ui_fade_out();') < start.index('modern_death_scene_release();')
+show = slide[slide.index('bool slide_ui_do_slide(tig_window_handle_t window_handle, int slide)\n{'):]
+assert show.index('tig_window_display();') < show.index('if (native) tig_video_set_slide_overlay(slide_ui_draw_native);') < show.index('slide_ui_fade_in();')
 # Its fades keep their time on a computer that is slow to draw it; all others are as before.
 assert slide.count('TIG_FADE_ON_TIME') == slide.count('slide_ui_native_moves ? TIG_FADE_ON_TIME : 0;') + slide.count('slide_ui_native_moves ? FADE_IN | TIG_FADE_ON_TIME : FADE_IN;') == 2
 def ui(name):
@@ -235,9 +237,7 @@ static ModernSubtitles* slide_ui_subtitles;
 static int slide_ui_type, slide_ui_native_width, slide_ui_native_height;
 static SDL_Texture* slide_ui_native_texture;
 static bool slide_ui_native_moves;
-static void (*overlay)(SDL_Renderer*);
 static int tig_video_renderer_get(SDL_Renderer** r) { *r = &screen; return TIG_OK; }
-static void tig_video_set_slide_overlay(void (*draw)(SDL_Renderer*)) { overlay = draw; }
 static const char* gamelib_loaded_module_name_get(void) { return "Arcanum"; }
 static SDL_Surface* modern_hd_slide_load(const char* module, const char* path, int w, int h) { (void)module; (void)path; (void)w; (void)h; asked++; return NULL; }
 static void modern_subtitles_draw(ModernSubtitles* subtitles, SDL_Renderer* r) { (void)subtitles; (void)r; assert(logical_w == 800 && logical_h == 600 && logical_mode == SDL_LOGICAL_PRESENTATION_LETTERBOX); said++; }
@@ -298,20 +298,20 @@ int main(void)
     /* The slide: without one of the pictures the still one, whole and in the middle, as before. */
     slide_ui_type = SLIDE_UI_TYPE_DEATH;
     missing = "scene";
-    assert(!load() && slide_ui_load_native(0, "grave.bmp", 800, 600) && !slide_ui_native_moves && textures == 1 && !surfaces && overlay);
-    calls = 0; overlay(&screen);
+    assert(!load() && slide_ui_load_native(0, "grave.bmp", 800, 600) && !slide_ui_native_moves && textures == 1 && !surfaces);
+    calls = 0; slide_ui_draw_native(&screen);
     assert(calls == 1 && said == 1 && drawn[0].texture == slide_ui_native_texture);
     assert(fabsf(drawn[0].to.h - 1080) < .01f && fabsf(drawn[0].to.x + drawn[0].to.w / 2 - 1280) < .01f);
     SDL_DestroyTexture(slide_ui_native_texture); slide_ui_native_texture = NULL; missing = NULL;
     /* With all of them the scene, under the subtitles. */
     assert(load() && slide_ui_load_native(0, "grave.bmp", 800, 600) && slide_ui_native_moves && !slide_ui_native_texture && textures == 8 && !asked);
-    calls = grass_count = 0; overlay(&screen);
+    calls = grass_count = 0; slide_ui_draw_native(&screen);
     assert(calls > 9 && said == 2 && drawn[0].texture == sky);
-    modern_death_scene_release(); slide_ui_native_moves = false; overlay = NULL;
+    modern_death_scene_release(); slide_ui_native_moves = false;
     /* Any other slide never. */
     assert(!slide_ui_load_native(7, "story.bmp", 800, 600) && asked == 1);
     slide_ui_type = SLIDE_UI_TYPE_END_GAME;
-    assert(!slide_ui_load_native(0, "end.bmp", 800, 600) && asked == 2 && !slide_ui_native_moves && !overlay && !textures);
+    assert(!slide_ui_load_native(0, "end.bmp", 800, 600) && asked == 2 && !slide_ui_native_moves && !textures);
 
     /* The game may have run for weeks. */
     ticks = 40 * 86400000ULL + 12345;

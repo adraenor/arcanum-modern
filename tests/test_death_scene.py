@@ -16,6 +16,8 @@ assert slide.count('modern_death_scene_load(') == 1
 assert slide.index('slide_ui_native_moves = grave && modern_death_scene_load(renderer);') < slide.index('SDL_LoadPNG("modern-ui/death-background.png")')
 assert '(Uint64)elapsed) || slide_ui_native_moves) {' in slide and slide.count('modern_death_scene_release();') == 1
 package = (root / 'tools/package-windows.py').read_text(encoding='utf-8')
+# The two functions that choose and draw the slide are compiled below.
+native = slide[slide.index('static void slide_ui_draw_native('):slide.index('/**\n * Called when a module is being loaded.')]
 for name in ('sky', 'leaves', 'scene', 'front'):
     assert f"'death-{name}.png'" in package, name
 
@@ -36,7 +38,9 @@ header = r"""
 #define SDL_zerop(p) memset((p), 0, sizeof(*(p)))
 #define SDL_memcpy memcpy
 #define SDL_qsort qsort
+#define SDL_strcmp strcmp
 #define SDL_Log(...) ((void)0)
+#define SDL_SOFTWARE_RENDERER "software"
 typedef uint8_t Uint8;
 typedef uint64_t Uint64;
 typedef struct { float x, y; } SDL_FPoint;
@@ -51,6 +55,14 @@ typedef enum { SDL_TEXTUREACCESS_STATIC, SDL_TEXTUREACCESS_STREAMING } SDL_Textu
 typedef struct { int w, h, pitch; void* pixels; } SDL_Surface;
 typedef struct { int w, h; SDL_BlendMode blend; SDL_ScaleMode scale; float light; } SDL_Texture;
 typedef struct { int unused; } SDL_Renderer;
+typedef enum { SDL_LOGICAL_PRESENTATION_DISABLED, SDL_LOGICAL_PRESENTATION_LETTERBOX } SDL_RendererLogicalPresentation;
+const char* SDL_GetError(void);
+const char* SDL_GetRendererName(SDL_Renderer* renderer);
+bool SDL_GetRenderOutputSize(SDL_Renderer* renderer, int* w, int* h);
+bool SDL_GetRenderLogicalPresentation(SDL_Renderer* renderer, int* w, int* h, SDL_RendererLogicalPresentation* mode);
+bool SDL_SetRenderLogicalPresentation(SDL_Renderer* renderer, int w, int h, SDL_RendererLogicalPresentation mode);
+bool SDL_SetRenderDrawColor(SDL_Renderer* renderer, Uint8 r, Uint8 g, Uint8 b, Uint8 a);
+bool SDL_RenderFillRect(SDL_Renderer* renderer, const SDL_FRect* rect);
 SDL_Surface* SDL_LoadPNG(const char* path);
 SDL_Surface* SDL_ConvertSurface(SDL_Surface* surface, SDL_PixelFormat format);
 void SDL_DestroySurface(SDL_Surface* surface);
@@ -82,7 +94,9 @@ code = r"""
 
 static SDL_Renderer screen;
 static int surfaces, textures, created, fail_at, calls;
-static const char *missing, *wrong;
+static const char *missing, *wrong, *driver = "opengl";
+static int logical_w = 800, logical_h = 600, said, asked;
+static SDL_RendererLogicalPresentation logical_mode = SDL_LOGICAL_PRESENTATION_LETTERBOX;
 static Uint64 ticks;
 static SDL_BlendMode draw_blend = SDL_BLENDMODE_BLEND;
 /* What was drawn, in order. */
@@ -147,6 +161,13 @@ bool SDL_SetTextureColorModFloat(SDL_Texture* t, float r, float g, float b) { as
 bool SDL_GetRenderDrawBlendMode(SDL_Renderer* r, SDL_BlendMode* m) { (void)r; *m = draw_blend; return true; }
 bool SDL_SetRenderDrawBlendMode(SDL_Renderer* r, SDL_BlendMode m) { (void)r; draw_blend = m; return true; }
 Uint64 SDL_GetTicks(void) { return ticks; }
+const char* SDL_GetError(void) { return "no memory"; }
+const char* SDL_GetRendererName(SDL_Renderer* r) { assert(r == &screen); return driver; }
+bool SDL_GetRenderOutputSize(SDL_Renderer* r, int* w, int* h) { (void)r; *w = 2560; *h = 1080; return true; }
+bool SDL_GetRenderLogicalPresentation(SDL_Renderer* r, int* w, int* h, SDL_RendererLogicalPresentation* m) { (void)r; *w = logical_w; *h = logical_h; *m = logical_mode; return true; }
+bool SDL_SetRenderLogicalPresentation(SDL_Renderer* r, int w, int h, SDL_RendererLogicalPresentation m) { (void)r; logical_w = w; logical_h = h; logical_mode = m; return true; }
+bool SDL_SetRenderDrawColor(SDL_Renderer* r, Uint8 red, Uint8 g, Uint8 b, Uint8 a) { (void)r; assert(!red && !g && !b && a == 255); return true; }
+bool SDL_RenderFillRect(SDL_Renderer* r, const SDL_FRect* rect) { (void)r; assert(!rect && !calls); return true; }
 bool SDL_RenderTexture(SDL_Renderer* r, SDL_Texture* t, const SDL_FRect* from, const SDL_FRect* to)
 {
     assert(r == &screen && t && to && t->scale == SDL_SCALEMODE_LINEAR && calls < 64);
@@ -173,6 +194,20 @@ bool SDL_RenderGeometry(SDL_Renderer* r, SDL_Texture* t, const SDL_Vertex* v, in
     return true;
 }
 
+/* What slide_ui.c needs from the rest of the game. */
+enum { TIG_OK, SLIDE_UI_TYPE_DEATH, SLIDE_UI_TYPE_END_GAME };
+typedef struct ModernSubtitles ModernSubtitles;
+static ModernSubtitles* slide_ui_subtitles;
+static int slide_ui_type, slide_ui_native_width, slide_ui_native_height;
+static SDL_Texture* slide_ui_native_texture;
+static bool slide_ui_native_moves;
+static void (*overlay)(SDL_Renderer*);
+static int tig_video_renderer_get(SDL_Renderer** r) { *r = &screen; return TIG_OK; }
+static void tig_video_set_slide_overlay(void (*draw)(SDL_Renderer*)) { overlay = draw; }
+static const char* gamelib_loaded_module_name_get(void) { return "Arcanum"; }
+static SDL_Surface* modern_hd_slide_load(const char* module, const char* path, int w, int h) { (void)module; (void)path; (void)w; (void)h; asked++; return NULL; }
+static void modern_subtitles_draw(ModernSubtitles* subtitles, SDL_Renderer* r) { (void)subtitles; (void)r; assert(logical_w == 800 && logical_h == 600 && logical_mode == SDL_LOGICAL_PRESENTATION_LETTERBOX); said++; }
+@@NATIVE@@
 static void draw(int width, int height)
 {
     calls = grass_count = 0;
@@ -202,6 +237,25 @@ int main(void)
     }
     for (fail_at = 1; fail_at <= 8; fail_at++) check_absent();
     fail_at = 0;
+    driver = SDL_SOFTWARE_RENDERER; check_absent(); driver = "opengl";
+
+    /* The slide: without one of the pictures the still one, whole and in the middle, as before. */
+    slide_ui_type = SLIDE_UI_TYPE_DEATH;
+    missing = "scene";
+    assert(slide_ui_load_native(0, "grave.bmp", 800, 600) && !slide_ui_native_moves && textures == 1 && !surfaces && overlay);
+    calls = 0; overlay(&screen);
+    assert(calls == 1 && said == 1 && drawn[0].texture == slide_ui_native_texture);
+    assert(fabsf(drawn[0].to.h - 1080) < .01f && fabsf(drawn[0].to.x + drawn[0].to.w / 2 - 1280) < .01f);
+    SDL_DestroyTexture(slide_ui_native_texture); slide_ui_native_texture = NULL; missing = NULL;
+    /* With all of them the scene, under the subtitles. */
+    assert(slide_ui_load_native(0, "grave.bmp", 800, 600) && slide_ui_native_moves && !slide_ui_native_texture && textures == 8 && !asked);
+    calls = 0; overlay(&screen);
+    assert(calls > 9 && said == 2 && drawn[0].texture == sky);
+    modern_death_scene_release(); slide_ui_native_moves = false; overlay = NULL;
+    /* Any other slide never. */
+    assert(!slide_ui_load_native(7, "story.bmp", 800, 600) && asked == 1);
+    slide_ui_type = SLIDE_UI_TYPE_END_GAME;
+    assert(!slide_ui_load_native(0, "end.bmp", 800, 600) && asked == 2 && !slide_ui_native_moves && !overlay && !textures);
 
     /* The game may have run for weeks. */
     ticks = 40 * 86400000ULL + 12345;
@@ -305,7 +359,7 @@ with tempfile.TemporaryDirectory(prefix='arcanum-death-scene-') as temp:
     temp = Path(temp)
     (temp / 'SDL3').mkdir()
     (temp / 'SDL3/SDL.h').write_text('#pragma once\n' + header, encoding='utf-8')
-    (temp / 'test.c').write_text(code, encoding='utf-8')
+    (temp / 'test.c').write_text(code.replace('@@NATIVE@@', native), encoding='utf-8')
     subprocess.run([*shlex.split(os.environ.get('CC', 'cc')), '-std=gnu11', '-O1', '-Wall', '-Wextra', '-Werror',
                     f'-DGAME="{(root / "game").as_posix()}"', '-I', str(temp), '-I', str(root / 'source/src'),
                     '-isystem', str(root / 'source/third_party/stb'), str(temp / 'test.c'), '-lm', '-o', str(temp / 'test')], check=True)

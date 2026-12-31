@@ -191,7 +191,7 @@ Separate the artwork from the information that changes during play. Paint socket
 
 The menu pictures are calculated by tools/menu-scene from menu-background.png, main-menu.png and single-player.png. A replacement may have any resolution with the same proportions.
 
-The pictures of the moving death screen are calculated by tools/death-scene from death-background.png. A replacement must keep their sizes; the engine shows death-background.png if one of them does not fit.
+The pictures of the moving death screen are calculated by tools/death-scene from death-background.png. A replacement must keep their sizes; the engine shows death-background.png if one of them is missing or does not fit, and with the software renderer. A replaced death-background.png is therefore seen only without the four, or after calculating them again.
 
 ### Slicing and rotation
 

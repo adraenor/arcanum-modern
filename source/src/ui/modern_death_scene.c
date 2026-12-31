@@ -348,6 +348,7 @@ static void hang_leaves(const SDL_Surface* picture, const SDL_Surface* maps)
         corner->loose = map_point(maps, FRONT_MAPS_X + column, FRONT_HOLD_Y + row)[0] / 255.f;
         corner->phase = chance(column * 7.7 + row * 31.3) * TURN;
         corner->hertz = 2.1f + 1.9f * chance(column * 3.1 + row * 17.9);
+        if (corner->loose == 0) continue;
         for (int k = 0; k < 3; k++) hold[k].distance = 1e9f;
         for (int k = 0; k < branch_count; k++) {
             Hold found = nearest(k, corner->x, corner->y);
@@ -821,6 +822,8 @@ static SDL_Texture* blade_profile(SDL_Renderer* renderer)
 
 bool modern_death_scene_load(SDL_Renderer* renderer)
 {
+    /* Without a graphics card a frame takes so long that the fades, which count frames, would drag on. */
+    if (!SDL_strcmp(SDL_GetRendererName(renderer), SDL_SOFTWARE_RENDERER)) return false;
     SDL_Surface* sky_picture = open_picture("modern-ui/death-sky.png", SCENE_W, SKY_H);
     SDL_Surface* leaf_picture = open_picture("modern-ui/death-leaves.png", (MESH_COLS - 1) * MESH_STEP, (MESH_ROWS - 1) * MESH_STEP);
     SDL_Surface* scene_picture = open_picture("modern-ui/death-scene.png", SCENE_W, SCENE_H);
@@ -844,6 +847,7 @@ bool modern_death_scene_load(SDL_Renderer* renderer)
         near_mist = weather_texture(renderer, MIST_W, NEAR_H, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
         profile = blade_profile(renderer);
         ready = sky && leaves && scene && front && clouds && far_mist && near_mist && profile;
+        if (!ready) SDL_Log("Death scene: %s; showing the still picture", SDL_GetError());
         /* Another moment of the evening every time, but never one without fallen leaves. */
         Uint64 ticks = SDL_GetTicks();
         started = 60 + ticks % 60000 / 1000.0 - ticks / 1000.0;

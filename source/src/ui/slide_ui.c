@@ -179,6 +179,11 @@ void slide_ui_start(int type)
         return;
     }
 
+    // The grave is set up while the screen gets dark, so that nobody waits for it.
+    if (type == SLIDE_UI_TYPE_DEATH && slide_ui_queue_size > 0 && slide_ui_queue[0] == 0) {
+        modern_death_scene_prepare();
+    }
+
     // Perform initial fade-out.
     slide_ui_fade_out();
 
@@ -215,6 +220,8 @@ void slide_ui_start(int type)
             tig_window_display();
         }
     }
+
+    modern_death_scene_release();
 
     // Perform fade-in when we're presenting credits. Otherwise the caller is
     // responsible to remove fading.

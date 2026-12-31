@@ -99,6 +99,8 @@ typedef struct Blade {
     SDL_FColor root, tip;
 } Blade;
 
+static SDL_Thread* preparing;
+static SDL_Surface *sky_picture, *leaf_picture, *scene_picture, *front_picture;
 static SDL_Texture *sky, *leaves, *scene, *front, *clouds, *far_mist, *near_mist, *profile;
 
 static Branch branches[MAX_BRANCHES], stalks[MAX_STALKS];
@@ -763,8 +765,20 @@ void modern_death_scene_draw(SDL_Renderer* renderer, int width, int height)
     if (left + SCENE_LEFT * scale > .5f) fade_sides(renderer);
 }
 
+static void close_pictures(void)
+{
+    SDL_DestroySurface(sky_picture);
+    SDL_DestroySurface(leaf_picture);
+    SDL_DestroySurface(scene_picture);
+    SDL_DestroySurface(front_picture);
+    sky_picture = leaf_picture = scene_picture = front_picture = NULL;
+}
+
 void modern_death_scene_release(void)
 {
+    SDL_WaitThread(preparing, NULL);
+    preparing = NULL;
+    close_pictures();
     SDL_DestroyTexture(sky);
     SDL_DestroyTexture(leaves);
     SDL_DestroyTexture(scene);
@@ -793,10 +807,8 @@ static SDL_Texture* smooth_texture(SDL_Texture* texture, SDL_BlendMode mode)
     return texture;
 }
 
-/* Edges stay clean when the colour is multiplied by the cover before the picture is stretched. */
 static SDL_Texture* picture_texture(SDL_Renderer* renderer, SDL_Surface* picture)
 {
-    if (!SDL_PremultiplySurfaceAlpha(picture, false)) return NULL;
     return smooth_texture(SDL_CreateTextureFromSurface(renderer, picture), SDL_BLENDMODE_BLEND_PREMULTIPLIED);
 }
 
@@ -820,24 +832,43 @@ static SDL_Texture* blade_profile(SDL_Renderer* renderer)
     return smooth_texture(texture, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
 }
 
+/* All that can be done without the renderer. */
+static int SDLCALL prepare(void* unused)
+{
+    (void)unused;
+    sky_picture = open_picture("modern-ui/death-sky.png", SCENE_W, SKY_H);
+    leaf_picture = open_picture("modern-ui/death-leaves.png", (MESH_COLS - 1) * MESH_STEP, (MESH_ROWS - 1) * MESH_STEP);
+    scene_picture = open_picture("modern-ui/death-scene.png", SCENE_W, SCENE_H);
+    front_picture = open_picture("modern-ui/death-front.png", FRONT_W, FRONT_H);
+    if (!sky_picture || !leaf_picture || !scene_picture || !front_picture) return 0;
+    for (int i = 0; i < GUSTS; i++) gusts[i] = chance(i);
+    for (int i = 0; i < LATTICE * LATTICE; i++) lattice[i] = chance(i + .5);
+    for (int i = 0; i < CLOUD_W * CLOUD_H; i++) {
+        SDL_memcpy(&cloud_shade[i * 3], map_point(front_picture, FRONT_MAPS_X + i % CLOUD_W, FRONT_SHADE_Y + i / CLOUD_W), 3);
+    }
+    make_branches();
+    hang_leaves(leaf_picture, front_picture);
+    grow_grass(front_picture);
+    /* Edges stay clean when the colour is multiplied by the cover before a picture is stretched. */
+    return SDL_PremultiplySurfaceAlpha(leaf_picture, false) && SDL_PremultiplySurfaceAlpha(scene_picture, false)
+        && SDL_PremultiplySurfaceAlpha(front_picture, false);
+}
+
+void modern_death_scene_prepare(void)
+{
+    preparing = SDL_CreateThread(prepare, "Death scene", NULL);
+}
+
 bool modern_death_scene_load(SDL_Renderer* renderer)
 {
     /* Without a graphics card a frame takes so long that the fades, which count frames, would drag on. */
     if (!SDL_strcmp(SDL_GetRendererName(renderer), SDL_SOFTWARE_RENDERER)) return false;
-    SDL_Surface* sky_picture = open_picture("modern-ui/death-sky.png", SCENE_W, SKY_H);
-    SDL_Surface* leaf_picture = open_picture("modern-ui/death-leaves.png", (MESH_COLS - 1) * MESH_STEP, (MESH_ROWS - 1) * MESH_STEP);
-    SDL_Surface* scene_picture = open_picture("modern-ui/death-scene.png", SCENE_W, SCENE_H);
-    SDL_Surface* front_picture = open_picture("modern-ui/death-front.png", FRONT_W, FRONT_H);
-    bool ready = sky_picture && leaf_picture && scene_picture && front_picture;
+    int prepared = 0;
+    if (!preparing) modern_death_scene_prepare();
+    SDL_WaitThread(preparing, &prepared);
+    preparing = NULL;
+    bool ready = prepared == 1; /* -1 without a thread */
     if (ready) {
-        for (int i = 0; i < GUSTS; i++) gusts[i] = chance(i);
-        for (int i = 0; i < LATTICE * LATTICE; i++) lattice[i] = chance(i + .5);
-        for (int i = 0; i < CLOUD_W * CLOUD_H; i++) {
-            SDL_memcpy(&cloud_shade[i * 3], map_point(front_picture, FRONT_MAPS_X + i % CLOUD_W, FRONT_SHADE_Y + i / CLOUD_W), 3);
-        }
-        make_branches();
-        hang_leaves(leaf_picture, front_picture);
-        grow_grass(front_picture);
         sky = smooth_texture(SDL_CreateTextureFromSurface(renderer, sky_picture), SDL_BLENDMODE_NONE);
         leaves = picture_texture(renderer, leaf_picture);
         scene = picture_texture(renderer, scene_picture);
@@ -853,10 +884,7 @@ bool modern_death_scene_load(SDL_Renderer* renderer)
         started = 60 + ticks % 60000 / 1000.0 - ticks / 1000.0;
         moved = -1e9;
     }
-    SDL_DestroySurface(sky_picture);
-    SDL_DestroySurface(leaf_picture);
-    SDL_DestroySurface(scene_picture);
-    SDL_DestroySurface(front_picture);
+    close_pictures();
     if (!ready) modern_death_scene_release();
     return ready;
 }

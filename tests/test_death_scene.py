@@ -14,8 +14,11 @@ slide = (root / 'source/src/ui/slide_ui.c').read_text(encoding='utf-8')
 # One line decides that the grave lives; the still picture stays behind it for a missing file.
 assert slide.count('modern_death_scene_load(') == 1
 assert slide.index('slide_ui_native_moves = grave && modern_death_scene_load(renderer);') < slide.index('SDL_LoadPNG("modern-ui/death-background.png")')
-assert '(Uint64)elapsed) || slide_ui_native_moves) {' in slide and slide.count('modern_death_scene_release();') == 1
+assert '(Uint64)elapsed) || slide_ui_native_moves) {' in slide and slide.count('modern_death_scene_release();') == 2
 package = (root / 'tools/package-windows.py').read_text(encoding='utf-8')
+# The pictures are read while the screen gets dark, for the default grave only; what nobody used is let go.
+start = slide[slide.index('void slide_ui_start(int type)\n{'):slide.index('void slide_ui_prepare(int type)\n{')]
+assert start.index('type == SLIDE_UI_TYPE_DEATH && slide_ui_queue_size > 0 && slide_ui_queue[0] == 0') < start.index('modern_death_scene_prepare();') < start.index('slide_ui_fade_out();') < start.index('modern_death_scene_release();')
 # The two functions that choose and draw the slide are compiled below.
 native = slide[slide.index('static void slide_ui_draw_native('):slide.index('/**\n * Called when a module is being loaded.')]
 for name in ('sky', 'leaves', 'scene', 'front'):
@@ -55,6 +58,10 @@ typedef enum { SDL_TEXTUREACCESS_STATIC, SDL_TEXTUREACCESS_STREAMING } SDL_Textu
 typedef struct { int w, h, pitch; void* pixels; } SDL_Surface;
 typedef struct { int w, h; SDL_BlendMode blend; SDL_ScaleMode scale; float light; } SDL_Texture;
 typedef struct { int unused; } SDL_Renderer;
+typedef struct SDL_Thread SDL_Thread;
+typedef int (SDLCALL *SDL_ThreadFunction)(void* data);
+SDL_Thread* SDL_CreateThread(SDL_ThreadFunction run, const char* name, void* data);
+void SDL_WaitThread(SDL_Thread* thread, int* status);
 typedef enum { SDL_LOGICAL_PRESENTATION_DISABLED, SDL_LOGICAL_PRESENTATION_LETTERBOX } SDL_RendererLogicalPresentation;
 const char* SDL_GetError(void);
 const char* SDL_GetRendererName(SDL_Renderer* renderer);
@@ -93,7 +100,7 @@ code = r"""
 #include "ui/modern_death_scene.c"
 
 static SDL_Renderer screen;
-static int surfaces, textures, created, fail_at, calls;
+static int threads, no_thread, surfaces, textures, created, fail_at, calls;
 static const char *missing, *wrong, *driver = "opengl";
 static int logical_w = 800, logical_h = 600, said, asked;
 static SDL_RendererLogicalPresentation logical_mode = SDL_LOGICAL_PRESENTATION_LETTERBOX;
@@ -161,6 +168,22 @@ bool SDL_SetTextureColorModFloat(SDL_Texture* t, float r, float g, float b) { as
 bool SDL_GetRenderDrawBlendMode(SDL_Renderer* r, SDL_BlendMode* m) { (void)r; *m = draw_blend; return true; }
 bool SDL_SetRenderDrawBlendMode(SDL_Renderer* r, SDL_BlendMode m) { (void)r; draw_blend = m; return true; }
 Uint64 SDL_GetTicks(void) { return ticks; }
+/* The work is done as late as a real thread may do it, so using it before the wait would show. */
+struct SDL_Thread { SDL_ThreadFunction run; void* data; };
+SDL_Thread* SDL_CreateThread(SDL_ThreadFunction run, const char* name, void* data)
+{
+    assert(name);
+    if (no_thread) return NULL;
+    SDL_Thread* thread = malloc(sizeof(*thread));
+    thread->run = run; thread->data = data; threads++;
+    return thread;
+}
+void SDL_WaitThread(SDL_Thread* thread, int* status)
+{
+    int result = -1;
+    if (thread) { result = thread->run(thread->data); free(thread); threads--; }
+    if (status) *status = result;
+}
 const char* SDL_GetError(void) { return "no memory"; }
 const char* SDL_GetRendererName(SDL_Renderer* r) { assert(r == &screen); return driver; }
 bool SDL_GetRenderOutputSize(SDL_Renderer* r, int* w, int* h) { (void)r; *w = 2560; *h = 1080; return true; }
@@ -221,7 +244,7 @@ static bool covers(SDL_FRect r, float width, float height)
 static void check_absent(void)
 {
     created = 0;
-    assert(!modern_death_scene_load(&screen) && !surfaces && !textures);
+    assert(!modern_death_scene_load(&screen) && !surfaces && !textures && !threads);
     calls = 0; modern_death_scene_draw(&screen, 1280, 800); assert(!calls);
     modern_death_scene_release();
 }
@@ -238,6 +261,12 @@ int main(void)
     for (fail_at = 1; fail_at <= 8; fail_at++) check_absent();
     fail_at = 0;
     driver = SDL_SOFTWARE_RENDERER; check_absent(); driver = "opengl";
+    no_thread = 1; check_absent(); no_thread = 0;
+    /* Prepared, but not shown: the software renderer, or a slide that was skipped. */
+    modern_death_scene_prepare();
+    assert(threads == 1 && !surfaces);
+    modern_death_scene_release();
+    assert(!threads && !surfaces && !textures);
 
     /* The slide: without one of the pictures the still one, whole and in the middle, as before. */
     slide_ui_type = SLIDE_UI_TYPE_DEATH;
@@ -260,7 +289,9 @@ int main(void)
     /* The game may have run for weeks. */
     ticks = 40 * 86400000ULL + 12345;
     created = 0;
-    assert(modern_death_scene_load(&screen) && textures == 8 && !surfaces);
+    modern_death_scene_prepare();
+    assert(threads == 1);
+    assert(modern_death_scene_load(&screen) && textures == 8 && !surfaces && !threads);
     assert(branch_count == 89 && branch_count <= MAX_BRANCHES && stalk_count == MAX_STALKS);
     assert(blade_count > 2000 && blade_count < MAX_BLADES && leaf_index_count > 10000);
     for (int i = 0; i < branch_count; i++) assert(branches[i].parent < i && isfinite(branches[i].x[JOINTS - 1]));

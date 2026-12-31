@@ -183,8 +183,15 @@ Separate the artwork from the information that changes during play. Paint socket
 | menu-board-shade.png | 1673 × 181 | How much light the board takes off the table, multiplied over rows 579 to 941 of menu-scene.png at half size. |
 | menu-clockwork.png | 1000 × 932 | The wheels of the menu's clockwork, evenly lit, the light on them, the case, the clean dial, the gleam on its glass and a speck of dust. |
 | menu-lamp.png, menu-orb.png | 1673 × 471 | What the lamp and the orb add to the table when they glow. |
+| death-background.png | 1672 × 941 | The grave as a still picture, for when a picture of the moving one is missing. |
+| death-sky.png | 2196 × 340 | The sky of the death screen without a leaf, as bright as between the clouds. |
+| death-leaves.png | 2210 × 300 | Leaves and twigs, cut out. The branches bend them. |
+| death-scene.png | 2196 × 941 | Everything that stands, cut out against the sky. |
+| death-front.png | 2196 × 793 | What the mist passes behind, the seed stalks, dry leaves, and small maps that tell the engine where grass grows, how freely leaves move and what light a cloud leaves. |
 
 The menu pictures are calculated by tools/menu-scene from menu-background.png, main-menu.png and single-player.png. A replacement may have any resolution with the same proportions.
+
+The pictures of the moving death screen are calculated by tools/death-scene from death-background.png. A replacement must keep their sizes; the engine shows death-background.png if one of them does not fit.
 
 ### Slicing and rotation
 

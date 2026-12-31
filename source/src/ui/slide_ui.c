@@ -1,4 +1,5 @@
 #include "ui/slide_ui.h"
+#include "ui/modern_death_scene.h"
 #include "ui/modern_hd_slide.h"
 #include "ui/modern_ui.h"
 
@@ -55,13 +56,14 @@ static bool slide_ui_active;
 static int slide_ui_type;
 static SDL_Texture* slide_ui_native_texture;
 static int slide_ui_native_width, slide_ui_native_height;
+static bool slide_ui_native_moves;
 
 static ModernSubtitles* slide_ui_subtitles;
 
 static void slide_ui_draw_native(SDL_Renderer* renderer)
 {
     int width, height, old_width, old_height;
-    if (slide_ui_native_texture == NULL) {
+    if (slide_ui_native_texture == NULL && !slide_ui_native_moves) {
         modern_subtitles_draw(slide_ui_subtitles, renderer);
         return;
     }
@@ -71,12 +73,16 @@ static void slide_ui_draw_native(SDL_Renderer* renderer)
     SDL_SetRenderLogicalPresentation(renderer, width, height, SDL_LOGICAL_PRESENTATION_DISABLED);
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderFillRect(renderer, NULL);
-    float scale = (float)width / slide_ui_native_width;
-    if (scale * slide_ui_native_height > height) scale = (float)height / slide_ui_native_height;
-    SDL_FRect rect = { (width - slide_ui_native_width * scale) / 2,
-        (height - slide_ui_native_height * scale) / 2,
-        slide_ui_native_width * scale, slide_ui_native_height * scale };
-    SDL_RenderTexture(renderer, slide_ui_native_texture, NULL, &rect);
+    if (slide_ui_native_moves) {
+        modern_death_scene_draw(renderer, width, height);
+    } else {
+        float scale = (float)width / slide_ui_native_width;
+        if (scale * slide_ui_native_height > height) scale = (float)height / slide_ui_native_height;
+        SDL_FRect rect = { (width - slide_ui_native_width * scale) / 2,
+            (height - slide_ui_native_height * scale) / 2,
+            slide_ui_native_width * scale, slide_ui_native_height * scale };
+        SDL_RenderTexture(renderer, slide_ui_native_texture, NULL, &rect);
+    }
     SDL_SetRenderLogicalPresentation(renderer, old_width, old_height, old_mode);
     modern_subtitles_draw(slide_ui_subtitles, renderer);
 }
@@ -88,6 +94,11 @@ static bool slide_ui_load_native(int slide, const char* bmp_path, int original_w
     bool grave = slide_ui_type == SLIDE_UI_TYPE_DEATH && slide == 0;
     SDL_Renderer* renderer;
     if (tig_video_renderer_get(&renderer) != TIG_OK) return false;
+    slide_ui_native_moves = grave && modern_death_scene_load(renderer);
+    if (slide_ui_native_moves) {
+        tig_video_set_slide_overlay(slide_ui_draw_native);
+        return true;
+    }
     SDL_Surface* image = grave ? SDL_LoadPNG("modern-ui/death-background.png") : NULL;
     if (!image) image = modern_hd_slide_load(gamelib_loaded_module_name_get(), bmp_path, original_width, original_height);
     if (!image) return false;
@@ -335,7 +346,7 @@ bool slide_ui_do_slide(tig_window_handle_t window_handle, int slide)
                 // Pump events.
                 tig_ping();
 
-                if (modern_subtitles_update(slide_ui_subtitles, (Uint64)elapsed)) {
+                if (modern_subtitles_update(slide_ui_subtitles, (Uint64)elapsed) || slide_ui_native_moves) {
                     tig_window_display();
                 }
 
@@ -386,6 +397,8 @@ bool slide_ui_do_slide(tig_window_handle_t window_handle, int slide)
         if (native) {
             SDL_DestroyTexture(slide_ui_native_texture);
             slide_ui_native_texture = NULL;
+            modern_death_scene_release();
+            slide_ui_native_moves = false;
         }
     }
 

@@ -522,8 +522,7 @@ SDL_Texture* modern_ui_loading_label(SDL_Renderer* target,const char* source,flo
 #include "modern_pad_icons.inc"
 
 /* A packed atlas slot can contain a substitute glyph or no ink at all.
- * Build actual source-font coverage once, without changing ordinary text rendering.
- * An unavailable font-info lookup leaves credits on their original image path. */
+ * Build actual source-font coverage once, without changing ordinary text rendering. */
 static bool credit_spacing_codepoint(int c)
 {
     return c==0x20 || c==0xa0;
@@ -589,7 +588,8 @@ static bool make_font(NativeFont* font, unsigned char* data, float size)
                     .xoff2 = .05f*h + w, .yoff2 = .21f*h, .xadvance = w + .1f*h };
             }
             stbtt_fontinfo face;
-            if (stbtt_InitFont(&face, data, 0)) {
+            /* Japanese glyphs always come from Book.ttf, even in semibold headings. */
+            if (stbtt_InitFont(&face, book_font_data, 0)) {
                 int advance, bearing;
                 stbtt_GetCodepointHMetrics(&face, 0x65e5, &advance, &bearing);
                 float em = advance * stbtt_ScaleForPixelHeight(&face, size*next.density);
@@ -4447,7 +4447,7 @@ static bool modern_ui_start(void)
         menu_background=SDL_CreateTextureFromSurface(renderer,background);
         SDL_DestroySurface(background);
     }
-    SDL_Surface* main_menu=credit_load_main_menu("modern-ui/main-menu.png");
+    SDL_Surface* main_menu=SDL_LoadPNG("modern-ui/main-menu.png");
     if(main_menu) {
         main_menu_width=(float)main_menu->w;main_menu_height=(float)main_menu->h;
         main_menu_texture=SDL_CreateTextureFromSurface(renderer,main_menu);

@@ -489,7 +489,7 @@ to run it.
 
 ## Credits and licenses
 
-Arcanum was created by **Troika Games**. Renaissance is unofficial and includes
+Arcanum was created by **Troika Games** and published by **Sierra**. Renaissance is unofficial and includes
 no original game data in its standard packages.
 
 - **Arcanum Community Edition**, by **Alex Batalov and contributors**.
@@ -497,13 +497,14 @@ no original game data in its standard packages.
   [revision `a7ff41b300ef712f0e7d088183a3d08957110cdd`](https://github.com/alexbatalov/arcanum-ce/commit/a7ff41b300ef712f0e7d088183a3d08957110cdd).
   See the included [Sustainable Use License](source/LICENSE.md) and
   [engine provenance](source/README.md).
+- **Unofficial Arcanum Patch** by Drog Black Tooth, with hotfixes by Dergash.
 - **Arcanum Improved Descriptions (AID)**, by **SCARaw and contributors**, with
   French and Spanish translations for Renaissance.
   [original mod](https://www.nexusmods.com/arcanumofsteamworksandmagickobscura/mods/13),
   [source](https://github.com/SCARaw/Arcanum-Item-Description-Project),
   [MIT license](resources/aid/LICENSE.txt).
 - **Spanish translation** by Clan DLAN, with the V3 adaptation by L@Zar0.
-  Renaissance contributors adapted the translation for UAP and Dergash Hotfixes
+  Adraenor and contributors adapted the translation for UAP and Dergash Hotfixes
   and translated the new interface and campaign content. The [Spanish pack
   repository](https://github.com/adraenor/arcanum-renaissance-spanish-pack)
   includes the original notices and source checksums.
@@ -518,12 +519,15 @@ no original game data in its standard packages.
   edition by Play-It and [Spolszczenie Arcanum 1.7](https://www.moddb.com/mods/spolszczenie-arcanum) by Eselter.
 - [Japanese pack](https://github.com/adraenor/arcanum-renaissance-japanese-pack) based on
   [higesho's Japanese translation](https://higesho.github.io/arcanum-ja/)
-  ([original repository](https://github.com/higesho/arcanum-ja)). We adapted some wording
+  ([original repository](https://github.com/higesho/arcanum-ja)). Adraenor and contributors adapted some wording
   with permission and distribute the pack free of charge. Report issues to
   [Arcanum Renaissance](https://github.com/adraenor/arcanum-modern/issues).
-- **French localization**: official localization team; participant Philippe Tessier; Renaissance adaptation Adraenor.
-- **German localization**: official localization and voice teams; donor pack Drog Black Tooth; Renaissance adaptation Adraenor.
-- **Czech localization**: original Birdman and team; UAP adaptation DDTerr; Renaissance adaptation Ilya Nechay (ginkokun).
+- **French localization** by the official team, with Philippe Tessier.
+  Adraenor adapted it for Renaissance.
+- **German localization** by the official translation and voice teams.
+  Adraenor adapted the pack from Drog Black Tooth for Renaissance.
+- **Czech localization** by Birdman and team, adapted for UAP by DDTerr
+  and for Renaissance by Ilya Nechay (ginkokun).
 - **Noto fonts and Japanese glyphs**: [SIL Open Font License](game/modern-ui/FONT-LICENSE.txt).
 - **FFmpeg**: LGPL 2.1 or later. Runtime packages include license notices;
   matching dependency sources and build scripts are distributed as separate
@@ -534,21 +538,13 @@ other bundled dependencies.
 
 ## Special thanks
 
-Project maintainer: Adraenor. Contributor: Ilya Nechay (ginkokun).
-Community foundations: Unofficial Arcanum Patch — Drog Black Tooth;
-UAP Hotfixes — Dergash. Original Arcanum: Troika Games · Sierra.
-Project contributors & testing: javicacheiro, xojltoh, hwang207, 7guest,
-Arrjik, petrepatrasc, OliverCooperMirror, Seldon24, LazarusHimself.
-And other project contributors.
+- **Project maintainer** — Adraenor
+- **Core contributor** — Ilya Nechay ([ginkokun](https://github.com/ginkokun))
 
-Localization adaptations for Renaissance: Spanish — Adraenor;
-Russian, Ukrainian and Polish — Ilya Nechay (ginkokun);
-Japanese — Adraenor and contributors.
-
-Thanks to [OliverCooperMirror](https://github.com/OliverCooperMirror),
+Thanks to javicacheiro, xojltoh, hwang207, 7guest, Arrjik, petrepatrasc,
+[OliverCooperMirror](https://github.com/OliverCooperMirror),
 [Seldon24](https://www.reddit.com/user/Seldon24),
-[LazarusHimself](https://www.reddit.com/user/LazarusHimself) and [SCARaw](https://www.reddit.com/user/SCARaw/) for helping find bugs
-and suggesting new features.
+[LazarusHimself](https://www.reddit.com/user/LazarusHimself) and [SCARaw](https://www.reddit.com/user/SCARaw/) for contributing code, testing the game and suggesting improvements.
 
 ## Contribute a translation
 

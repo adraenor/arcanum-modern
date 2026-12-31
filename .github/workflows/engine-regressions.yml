@@ -303,7 +303,7 @@ jobs:
         run: |
           python3 tests/test_local_map_tile_budget.py
           python3 tests/test_map_fog.py
-      - name: Check credits page background and typography
+      - name: Check credits navigation, localization and typography
         if: ${{ !cancelled() }}
         run: |
           python3 tests/test_credits_panel.py

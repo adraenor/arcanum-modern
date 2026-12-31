@@ -46,6 +46,7 @@ typedef struct {float x,y,w,h;} SDL_FRect;
 typedef struct {int unused;} SDL_Texture;
 ''' + modern[modern.index('typedef struct NativeFont'):modern.index('typedef struct ArtTexture')] + r'''
 static NativeFont fonts[1];
+static unsigned char* book_font_data;
 typedef struct {int r,g,b,a;} SDL_Color;
 #define MUTED ((SDL_Color){0})
 static SDL_FRect frame;
@@ -133,6 +134,7 @@ int main(int argc,char** argv)
     FILE* file=fopen(argv[1],"rb");assert(file);
     assert(!fseek(file,0,SEEK_END));long bytes=ftell(file);assert(bytes>0);rewind(file);
     unsigned char* font=malloc((size_t)bytes);assert(font);
+    book_font_data=font;
     assert(fread(font,1,(size_t)bytes,file)==(size_t)bytes);fclose(file);
     expect(NULL,"Level","Log Book","Log");
     expect("off","Level","Log Book","Log");

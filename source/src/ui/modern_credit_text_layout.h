@@ -1,7 +1,3 @@
-/* Private MRV-996 proof: source-only, no original credits data or assets.
- * Candidate helper proposed for modern_credits.inc, not a production patch.
- * Measured glyph dimensions must come from the current native font renderer.
- */
 #ifndef CREDIT_TEXT_LAYOUT_H
 #define CREDIT_TEXT_LAYOUT_H
 #include <stdbool.h>
@@ -15,8 +11,6 @@ typedef struct {float x,y,w,h;} CreditRect;
 typedef struct {float left,top,right,bottom,advance;} CreditGlyphBounds;
 typedef struct {const char* text; int font;} CreditTextRow;
 typedef struct {
-  bool identity_verified;
-  bool artwork_only;
   size_t count;
   const CreditTextRow* rows;
   /* Original factual group starts; bit zero is intentionally ignored. */
@@ -39,7 +33,7 @@ static bool credit_text_layout(const CreditTextPage* p,CreditRect panel,
     float padding,float gap,float min_scale,CreditMeasure measure,void* ctx,CreditLayout* out) {
     if(!out) return false;
     *out=(CreditLayout){0};
-    if(!p||!p->identity_verified||p->artwork_only||!p->rows||!p->count
+    if(!p||!p->rows||!p->count
         ||p->count>CREDIT_MAX_ROWS||!measure||!isfinite(min_scale)
         ||min_scale<=0||min_scale>1||!isfinite(panel.x)||!isfinite(panel.y)
         ||!isfinite(panel.w)||!isfinite(panel.h)||!isfinite(padding)||padding<0

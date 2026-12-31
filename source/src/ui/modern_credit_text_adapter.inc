@@ -1,7 +1,3 @@
-/* Private MRV-996 adapter proposal; not integrated. No title-page data here.
- * Place after modern_button_text.inc, use only a verified exact page mapping.
- * Original logo/artwork/unmapped pages intentionally return false.
- */
 #include "modern_credit_text_layout.h"
 static bool credit_native_measure(int font,const char* text,CreditGlyphBounds* b,void* context)
 {
@@ -13,11 +9,11 @@ static bool credit_native_measure(int font,const char* text,CreditGlyphBounds* b
         const char* start=p;
         int c=codepoint(&p);
         size_t bytes=c<0x80?1:c<0x800?2:c<0x10000?3:4;
-        /* Preserve the native renderer's explicit UTF-8 punctuation normalization;
-         * only these exact sequences may have an ASCII-sized decoded glyph. */
+        /* codepoint normalizes UTF-8 dashes and typographic quotes. */
         if((size_t)(p-start)==3 && (unsigned char)start[0]==0xe2 && (unsigned char)start[1]==0x80
-            && (unsigned char)start[2]>=0x93 && (unsigned char)start[2]<=0x94 && c=='-') bytes=3;
+            && (c=='-' || c=='\'' || c=='"')) bytes=3;
         int index=glyph_index(c);
+        if(index==JP_GLYPH && japanese_character(c)) continue; /* Drawn from the Japanese glyph cache. */
         if(c<32 || (c>=127 && c<=159) || index<0 || index>=TEXT_GLYPHS
             || (size_t)(p-start)!=bytes || (c=='?' && *start!='?')
             || !face->credit_glyph_coverage[index]) return false;
@@ -51,7 +47,7 @@ static bool credit_prepare_native_text(const CreditTextPage* p,SDL_FRect panel,C
     CreditTextPage styled=*p;
     styled.rows=rows;
     return credit_text_layout(&styled,(CreditRect){panel.x,panel.y,panel.w,panel.h},
-            28,4,.8,credit_native_measure,NULL,l);
+            28,4,.35f,credit_native_measure,NULL,l);
 }
 static void credit_render_native_text(const CreditLayout* l,Uint8 light)
 {

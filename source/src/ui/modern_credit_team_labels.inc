@@ -3,11 +3,11 @@ static const char* credit_team_label(CreditLabel label,bool localized)
 {
     switch(label) {
     case CL_UNOFFICIAL: return localized?tr("Un projet communautaire non officiel","An unofficial community project"):"An unofficial community project";
-    case CL_FAITHFUL: return localized?tr("Arcanum fidèle, pour les systèmes modernes, avec améliorations facultatives","Faithful Arcanum for modern systems, with optional enhancements"):"Faithful Arcanum for modern systems, with optional enhancements";
+    case CL_FAITHFUL: return localized?tr("Arcanum fidèle à l'original, avec des améliorations facultatives pour les systèmes actuels","Faithful Arcanum for modern systems, with optional enhancements"):"Faithful Arcanum for modern systems, with optional enhancements";
     case CL_PROJECT: return localized?tr("Projet","Project"):"Project";
     case CL_MAINTAINER: return localized?tr("Responsable du projet","Project maintainer"):"Project maintainer";
-    case CL_CONTRIBUTOR: return localized?tr("Contributeur","Contributor"):"Contributor";
-    case CL_FOUNDATIONS: return localized?tr("Fondements communautaires","Community foundations"):"Community foundations";
+    case CL_CONTRIBUTOR: return localized?tr("Contributeur principal","Core contributor"):"Core contributor";
+    case CL_FOUNDATIONS: return localized?tr("Projets communautaires","Community foundations"):"Community foundations";
     case CL_AND_CONTRIBUTORS: return localized?tr("et contributeurs","and contributors"):"and contributors";
     case CL_CONTRIBUTORS: return localized?tr("Contributeurs et tests","Project contributors & testing"):"Project contributors & testing";
     case CL_LOCALIZATION: return localized?tr("Localisation","Localization"):"Localization";
@@ -31,7 +31,6 @@ static const char* credit_team_label(CreditLabel label,bool localized)
     case CL_ORIGINAL_ARCANUM: return localized?tr("Arcanum original","Original Arcanum"):"Original Arcanum";
     case CL_OTHER: return localized?tr("Et les autres contributeurs au projet","And other project contributors"):"And other project contributors";
     case CL_JA: return localized?tr("Japonais","Japanese"):"Japanese";
-    case CL_IN_PREPARATION: return localized?tr("(en préparation)","(in preparation)"):"(in preparation)";
     case CL_NONE: return "";
     }
     return "";

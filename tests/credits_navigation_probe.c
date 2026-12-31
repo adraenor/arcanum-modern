@@ -12,7 +12,14 @@ typedef struct { int type; struct { bool repeat; int scancode; } key;
     struct { bool down; int button; float x,y; } button; } SDL_Event;
 enum { SDL_EVENT_KEY_DOWN=1,SDL_EVENT_KEY_UP,SDL_EVENT_WINDOW_FOCUS_LOST,
     SDL_EVENT_MOUSE_BUTTON_DOWN,SDL_EVENT_MOUSE_BUTTON_UP,SDL_EVENT_MOUSE_MOTION,SDL_EVENT_MOUSE_WHEEL };
-enum { SDL_SCANCODE_KP_4=1,SDL_SCANCODE_LEFT,SDL_SCANCODE_KP_6,SDL_SCANCODE_RIGHT,SDL_SCANCODE_SPACE,SDL_SCANCODE_ESCAPE };
+enum { SDL_SCANCODE_KP_4=1,SDL_SCANCODE_LEFT,SDL_SCANCODE_KP_6,SDL_SCANCODE_RIGHT,SDL_SCANCODE_SPACE,SDL_SCANCODE_ESCAPE,SDL_SCANCODE_RETURN };
+typedef uint32_t Uint32;
+typedef struct { Uint32 pressed; bool swap_confirm; } ModernPadState;
+enum { SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
+    SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
+    SDL_GAMEPAD_BUTTON_NORTH, SDL_GAMEPAD_BUTTON_SOUTH, SDL_GAMEPAD_BUTTON_EAST };
+#define PAD_BUTTON(button) (1u << (button))
+typedef int SDL_GamepadButton;
 #define SDL_BUTTON_LEFT 1
 static float canvas_w=1440,canvas_h=900;
 static void* window;
@@ -33,6 +40,19 @@ int main(void){
     click(credit_button(CREDIT_NEXT));assert(album.action==CREDIT_NEXT);
     album.index=11;album.action=CREDIT_NONE;album.team_link=(SDL_FRect){600,740,240,20};
     assert(credit_is_team()&&credit_is_extra()&&credit_available(CREDIT_NEXT)&&credit_available(CREDIT_PREVIOUS));
+    ModernPadState pad={0};
+    assert(credit_pad_action(&pad)==CREDIT_NONE);
+    pad.pressed=PAD_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_LEFT);assert(credit_pad_action(&pad)==CREDIT_PREVIOUS);
+    pad.pressed=PAD_BUTTON(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);assert(credit_pad_action(&pad)==CREDIT_PREVIOUS);
+    pad.pressed=PAD_BUTTON(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);assert(credit_pad_action(&pad)==CREDIT_NEXT);
+    pad.pressed=PAD_BUTTON(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);assert(credit_pad_action(&pad)==CREDIT_NEXT);
+    for(int i=0;i<2;i++){
+        pad.swap_confirm=i!=0;
+        pad.pressed=PAD_BUTTON(modern_pad_confirm(&pad));assert(credit_pad_action(&pad)==CREDIT_PAUSE);
+        pad.pressed=PAD_BUTTON(modern_pad_back(&pad));assert(credit_pad_action(&pad)==CREDIT_RETURN);
+    }
+    pad.pressed=PAD_BUTTON(SDL_GAMEPAD_BUTTON_NORTH);assert(credit_pad_action(&pad)==CREDIT_LINK);
+    key(SDL_SCANCODE_RETURN,false);assert(album.action==CREDIT_LINK);album.action=CREDIT_NONE;
     click(album.team_link);assert(album.action==CREDIT_LINK);
     album.action=CREDIT_NONE;key(SDL_SCANCODE_LEFT,false);assert(album.action==CREDIT_PREVIOUS);
     album.action=CREDIT_NONE;key(SDL_SCANCODE_LEFT,true);assert(album.action==CREDIT_NONE);
@@ -51,5 +71,7 @@ int main(void){
     assert(credit_event(&release));assert(album.action==CREDIT_PAUSE);
     album.action=CREDIT_NONE;
     SDL_Event event={.type=SDL_EVENT_WINDOW_FOCUS_LOST};album.pressed=CREDIT_LINK;credit_event(&event);assert(album.pressed==CREDIT_NONE);
-    puts("PASS original 11-page endpoints and optional 12th/13th pages; unmatched release preserves pause; actual key/mouse path, explicit link click only, focus loss and unavailable link");
+    assert(credit_pad_action(&pad)==CREDIT_NONE);
+    key(SDL_SCANCODE_RETURN,false);assert(album.action==CREDIT_NONE);
+    puts("PASS credits navigation, swapped gamepad buttons and page-specific link");
 }

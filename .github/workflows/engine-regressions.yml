@@ -251,6 +251,9 @@ jobs:
       - name: Check that the controller focus lights the brass without drawing over it
         if: ${{ !cancelled() }}
         run: python3 tests/test_focus_glow.py
+      - name: Check the manual HD files cursor and its restoration
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_hd_files_cursor.py
       - name: Check that the menu's table fills every screen
         if: ${{ !cancelled() }}
         run: python3 tests/test_menu_scene.py

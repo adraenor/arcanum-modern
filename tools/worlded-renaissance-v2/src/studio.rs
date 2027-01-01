@@ -1,5 +1,4 @@
-//! Modern desktop workspace. The classic forms remain available for the
-//! original property sheets and module tools.
+//! Cross-platform editor workspace.
 use super::*;
 #[path = "atlas.rs"]
 mod atlas;
@@ -306,6 +305,27 @@ impl Workspace {
     }
 }
 impl Editor {
+    pub(super) fn reload_map(&mut self, name: &str) -> Result<()> {
+        ensure!(
+            !self.d.history.in_transaction()
+                && !self.d.untitled
+                && self.d.map.as_ref().is_some_and(|m| m.info.name == name),
+            "Select a saved map first"
+        );
+        self.d.load(name)?;
+        self.studio.forget_draft(name);
+        self.studio.host = None;
+        self.studio.decor = Default::default();
+        self.studio.review = Default::default();
+        self.studio.room = Default::default();
+        self.studio.plot = Default::default();
+        self.studio.tile = None;
+        self.studio.selection.reset_tool();
+        self.studio.terrain.reset();
+        self.controls.reset_document();
+        self.refresh_cache(false);
+        Ok(())
+    }
     pub(super) fn switch_map(&mut self, name: &str) -> Result<()> {
         if self.d.map.as_ref().is_some_and(|m| m.info.name == name) {
             return Ok(());
@@ -368,14 +388,13 @@ impl Editor {
     fn tool(&mut self, t: usize) {
         self.studio.decor = Default::default();
         self.studio.room.reset(&mut self.d.view);
-        if let Some(tab) = TABS.iter().position(|(_, tools)| tools.contains(&t)) {
+        if TABS.iter().any(|(_, tools)| tools.contains(&t)) {
             self.studio.selection.reset_tool();
             if let Some(m) = &mut self.d.map {
                 m.selected = None;
                 m.selected_slot = None;
             }
             self.studio.terrain.reset();
-            self.palette.tab = tab;
             if self.studio.quick.preload.is_some()
                 && self.palette.protos.is_empty()
                 && palette::tool_kind(t).is_some()
@@ -605,7 +624,8 @@ impl Editor {
                 if self.studio.review.original() {
                     self.camera_keys(ctx);
                 } else {
-                    if mods.command {
+                    self.workspace_shortcuts(ctx);
+                    if mods.command && !mods.alt {
                         if key(Key::Z) || key(Key::Y) {
                             self.history_action(mods.shift || key(Key::Y));
                         }
@@ -633,7 +653,7 @@ impl Editor {
         }
         let t = self.palette.tool();
         let variant = self.palette.appearances[t];
-        self.classic(ctx);
+        self.workspace_content(ctx);
         if self.palette.appearances[t] != variant {
             self.studio.selection.reset_tool();
             self.clear_drag();
@@ -721,12 +741,9 @@ impl Editor {
             if t == 0 && self.d.renderer.hit(&self.d.view, p.0, p.1).is_none() {
                 if let Some(m) = &mut self.d.map {
                     m.selected = None;
-                    if m.has_script(&mut self.d.assets, pos.0, pos.1) {
-                        let data = document::ScriptData::read(m, &mut self.d.assets, pos.0, pos.1);
-                        self.pending = Some(Action::Marker(pos, Marker::tile(data)));
-                        return;
-                    }
-                    if m.jump(pos.0, pos.1).is_none()
+                    if !m.has_script(&mut self.d.assets, pos.0, pos.1)
+                        && self.d.renderer.light_at(&self.d.view, p.0, p.1).is_none()
+                        && m.jump(pos.0, pos.1).is_none()
                         && m.light(&mut self.d.assets, pos.0, pos.1).is_none()
                     {
                         return;
@@ -1075,16 +1092,51 @@ impl Editor {
             .enumerate()
             {
                 ui.menu_button(*name, |ui| {
+                    if i == 0
+                        && self.d.archive_target().ok().flatten().is_some()
+                        && ui
+                            .add_enabled(
+                                !self.has_edits(),
+                                egui::Button::new("Pack saved module..."),
+                            )
+                            .clicked()
+                    {
+                        chosen = Some((40180, String::new()));
+                        ui.close_menu();
+                    }
                     match i {
                         0 if self.controls.entries.is_empty() => {
+                            if ui.button("Load WorldEd resources...").clicked() {
+                                ui.close_menu();
+                                if let Some(path) = rfd::FileDialog::new()
+                                    .set_title("Select WorldEd.exe 1.0.7.4")
+                                    .pick_file()
+                                {
+                                    self.controls.load(Some(&path));
+                                    self.status = if self.controls.data.is_empty() {
+                                        "Expected WorldEd.exe 1.0.7.4".into()
+                                    } else {
+                                        "WorldEd resources loaded".into()
+                                    };
+                                }
+                            }
                             for (id, label) in [
                                 (40179, "Choose module…"),
                                 (40003, "New map…"),
                                 (40004, "Open map…"),
                                 (40005, "Save"),
+                                (40007, "Revert..."),
                                 (40006, "Save as…"),
+                                (40002, "Exit"),
                             ] {
-                                if ui.button(label).clicked() {
+                                let enabled = match id {
+                                    40003 | 40006 => !self.d.campaign(),
+                                    40007 => {
+                                        !self.d.untitled && self.d.map.is_some() && !self.house
+                                    }
+                                    _ => true,
+                                };
+                                if ui.add_enabled(enabled, egui::Button::new(label)).clicked() {
                                     chosen = Some((id, label.to_owned()));
                                     ui.close_menu();
                                 }
@@ -1119,6 +1171,19 @@ impl Editor {
                                 self.studio.cam.jump = Some(self.location);
                                 ui.close_menu();
                             }
+                            if self.controls.entries.is_empty() {
+                                let v = &mut self.d.view;
+                                for (label, value) in [
+                                    ("Crosshair", &mut v.crosshair),
+                                    ("Sectors", &mut v.sectors),
+                                    ("Tile blockers", &mut v.blockers),
+                                    ("Waypoints", &mut v.waypoints),
+                                    ("Game window", &mut v.game_window),
+                                    ("Ambient lighting", &mut v.ambient),
+                                ] {
+                                    self.dirty |= ui.checkbox(value, label).changed();
+                                }
+                            }
                             if self.d.campaign() && ui.button("World map…    Ctrl+M").clicked() {
                                 self.open_atlas();
                                 ui.close_menu();
@@ -1137,6 +1202,15 @@ impl Editor {
                                 }
                             }
                             ui.separator();
+                            for (label, flush) in [
+                                ("Refresh view    U", false),
+                                ("Reload clean sectors    Shift+U", true),
+                            ] {
+                                if ui.button(label).clicked() {
+                                    self.refresh_cache(flush);
+                                    ui.close_menu();
+                                }
+                            }
                             ui.menu_button("Workspace", |ui| {
                                 let wide = ui.ctx().screen_rect().width() > 910.;
                                 let (mut lib, mut inspect) =
@@ -1170,6 +1244,30 @@ impl Editor {
                             ui.separator();
                         }
                         3 => {
+                            if ui
+                                .add_enabled(
+                                    self.d.map.is_some()
+                                        && !self.d.campaign()
+                                        && !self.navigation_busy(),
+                                    egui::Button::new("Sector terrain..."),
+                                )
+                                .on_hover_text(
+                                    "Paint base terrain in module sectors without authored data",
+                                )
+                                .clicked()
+                            {
+                                match widgets::Terrain::open(&mut self.d) {
+                                    Ok(t) => self.terrain = Some(t),
+                                    Err(e) => self.status = format!("{e:#}"),
+                                }
+                                ui.close_menu();
+                            }
+                            if self.controls.entries.is_empty()
+                                && ui.button("Export terrain bitmap...").clicked()
+                            {
+                                chosen = Some((40175, String::new()));
+                                ui.close_menu();
+                            }
                             for (group, items) in TABS {
                                 ui.menu_button(group, |ui| {
                                     for &t in items {
@@ -1230,6 +1328,10 @@ impl Editor {
                         }
                         6 => {
                             ui.label(TITLE);
+                            ui.label(format!(
+                                "worlded-renaissance-v2 {}",
+                                env!("CARGO_PKG_VERSION")
+                            ));
                             ui.label("Pan with the middle button, Space + drag or the keypad.");
                             ui.label("Tab hides panels. Alt + Left / Right revisits views.");
                             ui.label("Use Ctrl + a digit to store a view.");
@@ -1387,6 +1489,37 @@ impl Editor {
                     let p = &mut self.palette;
                     let t = p.tool();
                     ui.heading(NAMES[t]);
+                    if !p.rows.is_empty() {
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button("Browse...").clicked() {
+                                p.selected = p.variant();
+                                let size = if matches!(t, 1 | 6) { 18 } else { 10 };
+                                p.page = Some(p.selected / size * size);
+                            }
+                            if matches!(t, 4 | 12) {
+                                for (label, forward) in [("Previous", false), ("Next", true)] {
+                                    if ui
+                                        .button(label)
+                                        .on_hover_text("Hold Ctrl to step by ten")
+                                        .clicked()
+                                    {
+                                        if let Some(i) = palette::step_art(
+                                            t,
+                                            &p.rows,
+                                            p.variant(),
+                                            forward,
+                                            ui.input(|i| i.modifiers.command),
+                                        ) {
+                                            p.variants[t] = i;
+                                        }
+                                    }
+                                }
+                            }
+                        });
+                        if t == 12 {
+                            ui.weak(format!("Facade {}", crate::assets::facade_index(p.art())));
+                        }
+                    }
                     if let Some((_, name)) = p.rows.get(p.variant()) {
                         ui.label(name);
                     }
@@ -1421,10 +1554,32 @@ impl Editor {
                         }
                     }
                     if t == 6 {
-                        ui.color_edit_button_srgb(&mut self.light);
+                        let [r, g, b] = self.light;
+                        if ui
+                            .button(
+                                egui::RichText::new("Light color...")
+                                    .color(
+                                        if u16::from(r) + u16::from(g) * 2 + u16::from(b) > 510 {
+                                            Color32::BLACK
+                                        } else {
+                                            Color32::WHITE
+                                        },
+                                    )
+                                    .background_color(Color32::from_rgb(r, g, b)),
+                            )
+                            .clicked()
+                        {
+                            self.controls.color = Color32::from_rgb(r, g, b);
+                            self.edit = Some(6);
+                        }
                     }
-                    if t == 19 {
-                        ui.add(egui::DragValue::new(&mut self.gold).range(1..=i32::MAX));
+                    if t == 19
+                        && ui
+                            .button(format!("Gold amount: {}...", self.gold))
+                            .clicked()
+                    {
+                        self.controls.pending_gold = self.gold;
+                        self.edit = Some(19);
                     }
                     if t == 4 {
                         self.room_controls(ui);

@@ -1,6 +1,6 @@
 //! Right-click routing and native object sheets. The DIALOGEX templates
-//! supply static text and anchors. All dynamic fields use the Win32 schema.
-use super::classic::{button, rect, text};
+//! supply static text and anchors. Dynamic fields use the object schema.
+use super::widgets::{button, rect, text};
 use super::*;
 use crate::{
     map::{
@@ -45,13 +45,7 @@ impl ContextState {
     pub(super) fn busy(&self) -> bool {
         self.sheet.is_some() || self.lamp.is_some()
     }
-    pub(super) fn pointer(
-        &mut self,
-        r: &Response,
-        p: Option<Tile>,
-        d: &mut Document,
-        read_only: bool,
-    ) {
+    pub(super) fn pointer(&mut self, r: &Response, p: Option<Tile>, d: &mut Document) {
         if !r.secondary_clicked() {
             return;
         }
@@ -60,7 +54,6 @@ impl ContextState {
             return;
         }
         let Some((px, py)) = p else { return };
-        let campaign = d.campaign();
         let Some(m) = &mut d.map else { return };
         let v = &d.view;
         let a = &mut d.assets;
@@ -93,7 +86,7 @@ impl ContextState {
         };
         let pos = obj.map_or((x, y), |o| (o.x, o.y));
         m.selected = obj;
-        let object = obj.and_then(|_| m.menu_instance(a, pos.0, pos.1, campaign || read_only).ok());
+        let object = obj.and_then(|_| m.menu_instance(a, pos.0, pos.1, true).ok());
         self.patrol_shown = object.as_ref().is_some_and(|o| m.patrols.shown(o));
         self.has_patrol = object
             .as_ref()
@@ -105,7 +98,7 @@ impl ContextState {
 }
 impl Editor {
     pub(super) fn context_menu(&mut self, r: &Response) {
-        let Some((kind, _, obj, _)) = self.context.target else {
+        let Some((kind, (x, y), obj, _)) = self.context.target else {
             return;
         };
         let mut choice = None;
@@ -141,11 +134,35 @@ impl Editor {
                     }
                 }
             }
+            if self.context.has_patrol && ui.button("Clear waypoints").clicked() {
+                if let Err(e) = self.d.edit_map("Clear waypoints", |m, a, _| {
+                    let npc = m.instance(a, x, y)?;
+                    m.begin_patrol(a, npc)?;
+                    m.finish_patrol(a)?;
+                    Ok(())
+                }) {
+                    self.status = format!("{e:#}");
+                }
+                self.dirty = true;
+                ui.close_menu();
+            }
             if let Some(id) = &self.context.object_id {
                 if ui.button(id.as_str()).clicked() {
                     ui.ctx().copy_text(id.clone());
                     ui.close_menu();
                 }
+            } else if obj.is_some()
+                && !self.d.campaign()
+                && ui.button("Assign and copy ID").clicked()
+            {
+                match self
+                    .d
+                    .edit_map("Assign object ID", |m, a, _| m.assign_object_id(a, x, y))
+                {
+                    Ok(id) => ui.ctx().copy_text(id),
+                    Err(e) => self.status = format!("{e:#}"),
+                }
+                ui.close_menu();
             }
         });
         if let Some((id, _)) = choice {
@@ -173,9 +190,6 @@ impl Editor {
             40176 => "World map blocking",
             _ => return self.apply_context_inner(id),
         };
-        if !self.modern {
-            return self.apply_context_inner(id);
-        }
         self.d.begin_transaction(label)?;
         if let Err(e) = self.apply_context_inner(id) {
             self.d.rollback()?;
@@ -264,7 +278,6 @@ impl Editor {
                 }
                 40147 => {
                     c.fill = Some(pos);
-                    self.palette.tab = 2;
                     self.palette.activate(d, 1);
                     self.palette.page = Some(0);
                 }
@@ -276,7 +289,7 @@ impl Editor {
                     d.remembered = Some(m.jump(x, y).context("No jump point")?);
                     self.pending = Some(Action::Marker(
                         pos,
-                        Marker::Jump(document::JumpDialog::new(a, d.remembered, false)?),
+                        Marker::Jump(document::JumpDialog::new(a, d.remembered)?),
                     ))
                 }
                 40099 => self.pending = Some(Action::Marker(pos, Marker::tile(d.last_script))),
@@ -328,7 +341,6 @@ impl Editor {
                 let choice = sheet.draw(ctx, self);
                 if choice == Some(true)
                     && sheet.prototype
-                    && self.modern
                     && !self.d.campaign()
                     && sheet
                         .edit
@@ -409,7 +421,7 @@ fn flag_column(
         let label = Rect::from_min_max(r.min, egui::pos2(check.left() - 2., r.bottom()));
         text(ui, label, name, Align2::LEFT_CENTER, Color32::BLACK);
         ui.painter().rect_filled(check, 0., Color32::WHITE);
-        classic::bevel(ui, check, true);
+        widgets::bevel(ui, check, true);
         if value {
             ui.painter().add(egui::Shape::line(
                 vec![
@@ -667,7 +679,6 @@ impl Sheet {
     }
     fn commit(&mut self, editor: &mut Editor) -> Result<()> {
         let d = &mut editor.d;
-        let m = d.map.as_mut().context("No map")?;
         let edit = self.edit.clone();
         if self.prototype {
             if edit.bytes()? == self.original {
@@ -689,7 +700,7 @@ impl Sheet {
             p.appearances[p.tool()] = None;
             p.thumbs.clear();
             p.populate(d);
-        } else if editor.modern {
+        } else {
             d.edit_map("Object properties", |m, a, _| {
                 if let Some(preview) = self.preview.clone() {
                     preview.commit(m, a, edit, self.modified.then_some(self.items.as_slice()))
@@ -699,17 +710,6 @@ impl Sheet {
                     m.update_instance(a, edit)
                 }
             })?;
-        } else if let Some(preview) = self.preview.clone() {
-            preview.commit(
-                m,
-                &mut d.assets,
-                edit,
-                self.modified.then_some(self.items.as_slice()),
-            )?;
-        } else if self.modified {
-            m.edit_with_inventory(&mut d.assets, edit, &self.items)?;
-        } else {
-            m.update_instance(&mut d.assets, edit)?;
         }
         Ok(())
     }
@@ -805,7 +805,7 @@ impl Sheet {
                 }
             } else {
                 if c.h > 12 {
-                    classic::wrapped_text(ui, r, &c.name);
+                    widgets::wrapped_text(ui, r, &c.name);
                 } else {
                     text(ui, r, &c.name, Align2::LEFT_CENTER, Color32::BLACK);
                 }
@@ -883,7 +883,7 @@ impl Sheet {
                 if c.id == 1031 {
                     if let Some((_, f)) = schema::lock_stat(k) {
                         let bounds = rect(r.right_top(), 0, -2, 31, 16);
-                        classic::bevel(ui, bounds, true);
+                        widgets::bevel(ui, bounds, true);
                         text(
                             ui,
                             bounds.shrink2(vec2(2., 0.)),
@@ -975,12 +975,12 @@ impl Sheet {
         egui::Window::new(&self.layout.title)
             .default_size(sheet_size + vec2(0., 30.))
             .title_bar(false)
-            .frame(classic::dialog_frame(ctx))
+            .frame(widgets::dialog_frame(ctx))
             .default_pos(ctx.screen_rect().center() - sheet_size * 0.5 - vec2(0., 15.))
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {
-                let caption = if editor.modern && self.prototype {
+                let caption = if self.prototype {
                     format!(
                         "Prototype #{} · {}",
                         self.edit.obj.proto,
@@ -993,7 +993,7 @@ impl Sheet {
                 } else {
                     self.layout.title.clone()
                 };
-                classic::caption_bar(ui, &caption, sheet_size.x, &mut open);
+                widgets::caption_bar(ui, &caption, sheet_size.x, &mut open);
                 ui.set_min_size(sheet_size);
                 ui.spacing_mut().interact_size = vec2(16., 15.);
                 ui.spacing_mut().icon_width = 12.;
@@ -1030,7 +1030,7 @@ impl Sheet {
                 }
             }
             if let Some(mut page) = self.popup.take() {
-                let answer = if self.subpage == 1079 && editor.modern {
+                let answer = if self.subpage == 1079 {
                     page.script_draw(ctx, editor)
                 } else {
                     page.draw(ctx, &mut editor.d, &self.flags)

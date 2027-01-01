@@ -1,5 +1,5 @@
 //! Dialog 157 for both placed lights and lights attached to objects.
-use super::classic::{bevel, button, caption_bar, rect, text};
+use super::widgets::{bevel, button, caption_bar, rect, text};
 use super::*;
 use egui::{Align2, Key};
 
@@ -12,7 +12,6 @@ pub(super) struct LightSheet {
 impl LightSheet {
     pub fn new(light: Light, a: &mut crate::assets::Assets) -> Self {
         let mut picker = Palette {
-            tab: 2,
             rows: palette::art_choices(a, 6),
             ..Default::default()
         };
@@ -35,7 +34,7 @@ impl LightSheet {
             .resizable(false)
             .default_size(vec2(324., 280.))
             .default_pos(ctx.screen_rect().center() - vec2(162., 140.))
-            .frame(classic::dialog_frame(ctx))
+            .frame(widgets::dialog_frame(ctx))
             .show(ctx, |ui| {
                 caption_bar(ui, "Edit Light", 324., &mut open);
                 let o = ui.cursor().min;

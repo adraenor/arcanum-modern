@@ -1,5 +1,4 @@
-//! The native hosts use the command IDs and nested TIGMENU from the same
-//! checked PE as the Windows dialog controller.
+//! Workspace commands and optional menu resources from the verified editor image.
 use super::*;
 use crate::map::batch;
 use sha2::{Digest, Sha256};
@@ -48,7 +47,6 @@ pub(super) struct Controls {
     pub(super) data: Vec<u8>,
     pub(super) menus: BTreeMap<u32, Vec<Entry>>,
     files: BTreeMap<u32, String>,
-    pub(super) speed: i32,
     search: Option<(u64, bool, Vec<Tile>, usize)>,
     pub(super) init_name: bool,
     picker: Picker,
@@ -68,7 +66,6 @@ impl Controls {
     }
     pub(super) fn load(&mut self, reference: Option<&Path>) {
         self.init_name = true;
-        self.speed = 3;
         self.hour = 12;
         self.size = (64, 64);
         let Some(bytes) = reference.and_then(|path| std::fs::read(path).ok()) else {
@@ -113,9 +110,10 @@ impl Controls {
         self.data = bytes;
     }
 }
-fn checked(v: &render::View, id: u32, speed: i32) -> Option<bool> {
+const PAN_SPEEDS: [f32; 4] = [200., 400., 650., 1300.];
+fn checked(v: &render::View, id: u32, speed: f32) -> Option<bool> {
     Some(match id {
-        40046..=40049 => id == 40046 + speed as u32,
+        40046..=40049 => speed == PAN_SPEEDS[(id - 40046) as usize],
         40034 => v.tiles,
         40035 => v.roofs,
         40036 => v.scenery,
@@ -170,7 +168,7 @@ pub(super) fn tree(
                 | 40183 => false,
                 40003 | 40006 | 40184 => !d.campaign(),
                 40133 | 40167 | 40172 | 40181 => d.map.is_some() && !d.campaign(),
-                40007 => !d.untitled,
+                40007 => !d.untitled && d.map.is_some() && !editor.house,
                 40029 | 40030 | 40044 => v.top_down,
                 40150 => !v.top_down,
                 _ => true,
@@ -189,10 +187,25 @@ pub(super) fn tree(
             } else {
                 name
             };
-            let key = if editor.modern && !matches!(id, 40003..=40005) {
-                ""
-            } else {
-                key
+            let key = match id {
+                40003..=40005
+                | 40029
+                | 40030
+                | 40034
+                | 40037
+                | 40041
+                | 40162..=40164
+                | 40173
+                | 40197
+                | 40198
+                | 40200
+                | 40201 => key,
+                40179 if !d.campaign() => key,
+                40035 => "Ctrl+Alt+R",
+                40036 => "Ctrl+Alt+S",
+                40038 => "Ctrl+Alt+W",
+                40039 => "Ctrl+Alt+I",
+                _ => "",
             };
             let response = ui
                 .add_enabled_ui(enabled, |ui| {
@@ -201,10 +214,10 @@ pub(super) fn tree(
                     } else if id == 40176 {
                         editor.context.world_block(d)
                     } else {
-                        checked(v, id, editor.controls.speed)
+                        checked(v, id, editor.studio.prefs.speed)
                     };
                     if let Some(mut value) = state {
-                        ui.checkbox(&mut value, name)
+                        ui.checkbox(&mut value, name).on_hover_text(key)
                     } else {
                         ui.add(egui::Button::new(name).shortcut_text(key))
                     }
@@ -218,44 +231,32 @@ pub(super) fn tree(
     }
 }
 impl Editor {
-    pub(super) fn native_menu(&mut self, ui: &mut Ui) -> bool {
-        if self.controls.entries.is_empty() {
-            return false;
-        }
-        let mut chosen = None;
-        egui::menu::bar(ui, |ui| tree(ui, &self.controls.entries, self, &mut chosen));
-        if let Some((id, name)) = chosen {
-            self.execute(ui.ctx(), id, name);
-        }
-        true
-    }
-    pub(super) fn shortcuts(&mut self, ctx: &Ctx) {
+    pub(super) fn workspace_shortcuts(&mut self, ctx: &Ctx) {
         use egui::Key::*;
-        if ctx.input(|i| i.key_pressed(F) || i.key_pressed(U)) {
-            if ctx.input(|i| i.key_pressed(F)) {
-                if let Some(map) = &mut self.d.map {
-                    map.flush_clean();
+        let id = ctx.input(|i| {
+            let keys: &[(egui::Key, u32)] = if i.modifiers.command && i.modifiers.alt {
+                &[(R, 40035), (S, 40036), (W, 40038), (I, 40039)]
+            } else if i.modifiers.command {
+                if self.d.campaign() {
+                    return None;
                 }
-            }
-            self.d.renderer = Default::default();
-            self.dirty = true;
-        }
-        let command = ctx.input(|i| {
-            let keys: &[(egui::Key, u32)] = if i.modifiers.command {
-                &[(N, 40003), (O, 40004), (S, 40005), (M, 40179), (Z, 40007)]
+                &[(M, 40179)]
             } else if i.modifiers.shift {
-                &[(N, 40197), (P, 40198), (C, 40200), (X, 40201)]
+                &[
+                    (N, 40197),
+                    (P, 40198),
+                    (C, 40200),
+                    (X, 40201),
+                    (Plus, 40029),
+                ]
             } else {
                 &[
                     (T, 40034),
-                    (R, 40035),
-                    (S, 40036),
                     (P, 40037),
-                    (W, 40038),
-                    (I, 40039),
                     (C, 40041),
                     (J, 40162),
                     (E, 40163),
+                    (Y, 40164),
                     (B, 40173),
                     (Plus, 40029),
                     (Minus, 40030),
@@ -263,16 +264,23 @@ impl Editor {
             };
             keys.iter()
                 .find(|(k, _)| i.key_pressed(*k))
-                .map(|&(_, id)| id)
+                .map(|(_, id)| *id)
         });
-        if ctx.input(|i| i.key_pressed(Home)) {
-            self.d.center(64, 64);
-            self.location = (self.d.view.x, self.d.view.y);
-            self.dirty = true;
-        }
-        if let Some(id) = command {
+        if let Some(id) = id {
             self.execute(ctx, id, String::new());
         }
+        if ctx.input(|i| !i.modifiers.command && i.key_pressed(U)) {
+            self.refresh_cache(ctx.input(|i| i.modifiers.shift));
+        }
+    }
+    pub(super) fn refresh_cache(&mut self, flush: bool) {
+        if flush {
+            if let Some(m) = &mut self.d.map {
+                m.flush_clean();
+            }
+        }
+        self.d.renderer = Default::default();
+        self.dirty = true;
     }
     pub(super) fn execute(&mut self, ctx: &Ctx, id: u32, title: String) {
         if let Err(e) = self.command(ctx, id, title) {
@@ -317,14 +325,14 @@ impl Editor {
             }
             40005 => self.save(),
             40006 => self.request(ctx, Action::SaveAs),
-            40007 if !d.untitled => {
+            40007 if !d.untitled && !self.house => {
                 let name = d.map.as_ref().context("No map")?.info.name.clone();
-                self.request(ctx, Action::Load(name));
+                self.pending = Some(Action::Reload(name));
             }
             40029 | 40030 if v.top_down => {
                 v.zoom = (v.zoom + if id == 40029 { 2 } else { -2 }).clamp(12, 64)
             }
-            40046..=40049 => self.controls.speed = id as i32 - 40046,
+            40046..=40049 => self.studio.prefs.speed = PAN_SPEEDS[(id - 40046) as usize],
             40034 => v.tiles = !v.tiles,
             40035 => v.roofs = !v.roofs,
             40036 => v.scenery = !v.scenery,
@@ -340,6 +348,13 @@ impl Editor {
             40199 => v.crosshair = !v.crosshair,
             40044 => v.sectors = !v.sectors,
             40080 => v.ambient = !v.ambient,
+            40180 => {
+                ensure!(
+                    !self.has_edits(),
+                    "Save the open maps before packing the module"
+                );
+                self.finish_module()?;
+            }
             40175 => {
                 if let Some(path) = rfd::FileDialog::new()
                     .set_file_name("terrain.bmp")
@@ -424,8 +439,8 @@ impl Editor {
         Ok(())
     }
     pub(super) fn townmap_prompt(&mut self, ctx: &Ctx, action: Action) -> Result<()> {
-        use classic::{button, caption_bar, rect, wrapped_text};
         use map::townmaps::Prompt;
+        use widgets::{button, caption_bar, rect, wrapped_text};
         ensure!(!self.d.campaign(), "Campaign resources are read-only");
         let text = |offset: usize| -> Result<String> {
             let bytes = self
@@ -451,7 +466,7 @@ impl Editor {
         let (w, h) = (379, if saving { 130 } else { 113 });
         egui::Window::new(caption.as_str())
             .id(egui::Id::new(("townmap_prompt", &caption)))
-            .frame(classic::dialog_frame(ctx))
+            .frame(widgets::dialog_frame(ctx))
             .default_pos(ctx.screen_rect().center() - vec2(w as f32, (h + 27) as f32) * 0.5)
             .title_bar(false)
             .resizable(false)
@@ -556,61 +571,42 @@ impl Editor {
             self.size_form(ctx);
             return;
         }
-        use classic::{button, caption_bar, rect};
-        let mut open = true;
-        let mut ok = false;
-        let mut cancel = false;
         let c = &mut self.controls;
-        let (title, w, h) = match t {
-            19 => ("Enter Gold Amount:", 165, 73),
-            40081 => ("Indoor", 306, 0),
-            40082 => ("Outdoor", 306, 0),
-            _ => ("Light color", 306, 0),
-        };
-        egui::Window::new(title)
-            .frame(classic::dialog_frame(ctx))
-            .default_size(vec2(w as f32, if h == 0 { 416. } else { 103. }))
-            .default_pos(
-                ctx.screen_rect().center() - vec2(w as f32 * 0.5, if h == 0 { 208. } else { 51. }),
-            )
-            .title_bar(false)
-            .resizable(false)
-            .show(ctx, |ui| {
-                caption_bar(ui, title, w as f32, &mut open);
-                let o = ui.cursor().min;
-                let (x, y) = if t == 19 {
-                    ui.set_min_size(vec2(w as f32, h as f32));
+        let mut cancel = false;
+        let mut ok = false;
+        egui::Modal::new("brush-value".into()).show(ctx, |ui| {
+            if t == 19 {
+                ui.heading("Gold amount");
+                ui.horizontal(|ui| {
                     let n = &mut c.pending_gold;
-                    ui.put(
-                        rect(o, 6, 7, 129, 26),
-                        egui::DragValue::new(n).range(1..=i32::MAX),
-                    );
-                    if button(ui, rect(o, 141, 3, 18, 16), "+", true, false).clicked() {
-                        *n = n.saturating_add(10);
-                    }
-                    if button(ui, rect(o, 141, 19, 18, 16), "-", true, false).clicked() {
+                    if ui.button("-10").clicked() {
                         *n = n.saturating_sub(10).max(1);
                     }
-                    (6, 42)
-                } else {
-                    ui.scope_builder(
-                        egui::UiBuilder::new().max_rect(rect(o, 10, 6, w - 20, 400)),
-                        |ui| {
-                            ui.spacing_mut().slider_width = (w - 20) as f32;
-                            egui::color_picker::color_picker_color32(
-                                ui,
-                                &mut c.color,
-                                egui::color_picker::Alpha::Opaque,
-                            );
-                        },
-                    );
-                    (w - 162, (ui.cursor().min.y - o.y) as i32 + 8)
-                };
-                ok = button(ui, rect(o, x, y, 75, 23), "OK", true, false).clicked();
-                cancel = button(ui, rect(o, x + 78, y, 75, 23), "Cancel", true, false).clicked();
-                ui.advance_cursor_after_rect(rect(o, 0, 0, w, y + 31));
+                    ui.add(egui::DragValue::new(n).range(1..=i32::MAX));
+                    if ui.button("+10").clicked() {
+                        *n = n.saturating_add(10);
+                    }
+                });
+            } else {
+                ui.heading(match t {
+                    40081 => "Indoor lighting",
+                    40082 => "Outdoor lighting",
+                    _ => "Light color",
+                });
+                ui.spacing_mut().slider_width = 280.;
+                egui::color_picker::color_picker_color32(
+                    ui,
+                    &mut c.color,
+                    egui::color_picker::Alpha::Opaque,
+                );
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                ok = ui.button("Apply").clicked();
+                cancel = ui.button("Cancel").clicked();
             });
-        if !open || cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        });
+        if cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.edit = None;
         } else if ok || ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
             let [r, g, b, _] = c.color.to_array();
@@ -627,137 +623,11 @@ impl Editor {
     }
 }
 
-fn name_list(
-    ui: &mut egui::Ui,
-    r: egui::Rect,
-    list: &[(String, String)],
-    selected: &mut String,
-    initial: bool,
-) -> (egui::Response, bool) {
-    use classic::{bevel, text};
-    const ROWS: usize = 8;
-    let mut accept = false;
-    ui.painter().rect_filled(r, 0., Color32::WHITE);
-    bevel(ui, r, true);
-    // The list box is a single Tab stop, including when it has
-    // hundreds of maps. Keep the edit control's own navigation.
-    let focus = ui.interact(
-        r,
-        ui.id().with("names"),
-        egui::Sense::focusable_noninteractive(),
-    );
-    // A scroll bar click belongs to the same list box as a row click.
-    if !list.is_empty()
-        && (initial || ui.rect_contains_pointer(r) && ui.input(|i| i.pointer.primary_released()))
-    {
-        focus.request_focus();
-    }
-    let mut reveal = initial;
-    if focus.has_focus() && !list.is_empty() {
-        ui.memory_mut(|m| {
-            m.set_focus_lock_filter(
-                focus.id,
-                egui::EventFilter {
-                    vertical_arrows: true,
-                    ..Default::default()
-                },
-            )
-        });
-        let mut index = list.iter().position(|(_, n)| n == selected).unwrap_or(0);
-        let last = list.len() - 1;
-        // Eight complete rows, one shared between pages.
-        ui.input(|input| {
-            for event in &input.events {
-                let egui::Event::Key {
-                    key, pressed: true, ..
-                } = event
-                else {
-                    continue;
-                };
-                use egui::Key::*;
-                index = match key {
-                    ArrowDown => (index + 1).min(last),
-                    ArrowUp => index.saturating_sub(1),
-                    PageDown => (index + ROWS - 1).min(last),
-                    PageUp => index.saturating_sub(ROWS - 1),
-                    Home => 0,
-                    End => last,
-                    _ => continue,
-                };
-                reveal = true;
-            }
-        });
-        if reveal {
-            selected.clone_from(&list[index].1);
-        }
-    }
-    ui.scope_builder(egui::UiBuilder::new().max_rect(r.shrink(2.)), |ui| {
-        let height = r.height() - 4.;
-        let visuals = ui.visuals_mut();
-        visuals.clip_rect_margin = 0.;
-        visuals.extreme_bg_color = Color32::from_gray(238);
-        visuals.widgets.inactive.bg_fill = Color32::from_gray(180);
-        visuals.widgets.hovered.bg_fill = Color32::from_gray(155);
-        visuals.widgets.active.bg_fill = Color32::from_gray(128);
-        ui.spacing_mut().scroll = egui::style::ScrollStyle {
-            foreground_color: false,
-            bar_width: 13.,
-            bar_inner_margin: 0.,
-            bar_outer_margin: 0.,
-            ..egui::style::ScrollStyle::solid()
-        };
-        ui.spacing_mut().item_spacing = vec2(0., 0.);
-        egui::ScrollArea::vertical()
-            .max_height(height)
-            .show(ui, |ui| {
-                for (title, name) in list {
-                    let (r, response) = ui.allocate_exact_size(
-                        vec2(ui.available_width(), height / ROWS as f32),
-                        egui::Sense::click() - egui::Sense::focusable_noninteractive(),
-                    );
-                    let chosen = selected == name;
-                    if chosen {
-                        if reveal {
-                            response.scroll_to_me(None);
-                        }
-                        ui.painter()
-                            .rect_filled(r, 0., Color32::from_rgb(0, 100, 180));
-                    }
-                    text(
-                        ui,
-                        r.shrink(1.),
-                        title,
-                        egui::Align2::LEFT_CENTER,
-                        if chosen {
-                            Color32::WHITE
-                        } else {
-                            Color32::BLACK
-                        },
-                    );
-                    if response.clicked() {
-                        focus.request_focus();
-                        selected.clone_from(name);
-                    }
-                    accept |= response.double_clicked();
-                }
-            });
-    });
-    (focus, accept)
-}
-
 impl Editor {
     // Resource 176 uses a sorted list followed by a single editable name.
     pub(super) fn file_dialog(&mut self, ctx: &Ctx, id: usize) {
-        use classic::{bevel, button, rect, text};
         let module = id == 40179;
         let load = id == 40004;
-        let title = if module {
-            "Open Module"
-        } else if load {
-            "Open Map"
-        } else {
-            "Save Map As"
-        };
         let start = if load {
             map::registry::start_map(&mut self.d.assets).ok().flatten()
         } else {
@@ -794,165 +664,30 @@ impl Editor {
             control.name = list.first().map_or_else(String::new, |v| v.1.clone());
             control.init_name = false;
         }
-        let mut ok = false;
-        let mut cancel = false;
-        let mut open = true;
-        let mut delete = false;
         let editable = !self.d.campaign();
-        let mut mode = None;
-        if self.modern {
-            if initial {
-                control.picker = Picker {
-                    focus: true,
-                    ..Default::default()
-                };
-            }
-            let response = control.pick_document(
-                ctx,
-                id,
-                &list,
-                editable,
-                start.as_deref(),
-                self.studio.is_dark(),
-            );
-            ok = response.accept;
-            cancel = response.cancel;
-            mode = response.mode;
-            delete = response.delete;
-            if response.toggle_theme {
-                self.studio.toggle_theme(ctx);
-            }
-        } else {
-            egui::Window::new(title)
-                .title_bar(false)
-                .collapsible(false)
-                .resizable(false)
-                .default_size(vec2(296., if module { 390. } else { 350. }))
-                .default_pos(
-                    ctx.screen_rect().center() - vec2(148., if module { 195. } else { 175. }),
-                )
-                .frame(classic::dialog_frame(ctx))
-                .show(ctx, |ui| {
-                    classic::caption_bar(ui, title, 296., &mut open);
-                    let mut o = ui.cursor().min;
-                    if module {
-                        for (i, (cmd, name)) in document::START_CHOICES.into_iter().enumerate() {
-                            if button(
-                                ui,
-                                rect(o, 8 + 142 * i as i32, 8, 136, 25),
-                                name,
-                                true,
-                                false,
-                            )
-                            .clicked()
-                            {
-                                mode = Some(cmd);
-                            }
-                        }
-                        o.y += 40.;
-                    }
-                    let caption = |r, s| text(ui, r, s, egui::Align2::LEFT_CENTER, Color32::BLACK);
-                    caption(
-                        rect(o, 8, 8, 200, 16),
-                        if module {
-                            "Select module:"
-                        } else {
-                            "Select map:"
-                        },
-                    );
-                    caption(
-                        rect(o, 8, 187, 190, 16),
-                        if module {
-                            "Enter module name:"
-                        } else {
-                            "Enter map name:"
-                        },
-                    );
-                    for y in [171, 268] {
-                        bevel(ui, rect(o, 15, y, 263, 2), true);
-                    }
-                    let (focus, accept) = name_list(
-                        ui,
-                        rect(o, 8, 33, 278, 122),
-                        &list,
-                        &mut control.name,
-                        initial,
-                    );
-                    ok |= accept;
-                    if load {
-                        delete = button(
-                            ui,
-                            rect(o, 218, 179, 68, 24),
-                            "Delete Map",
-                            editable && !list.is_empty(),
-                            false,
-                        )
-                        .clicked();
-                    }
-                    let r = rect(o, 8, 219, 278, 24);
-                    bevel(ui, r, true);
-                    if load {
-                        text(
-                            ui,
-                            r.shrink(3.),
-                            &control.name,
-                            egui::Align2::LEFT_CENTER,
-                            Color32::BLACK,
-                        );
-                    } else {
-                        let edit = ui.put(
-                            r.shrink(2.),
-                            egui::TextEdit::singleline(&mut control.name).desired_width(274.),
-                        );
-                        // ScrollArea registers its scroll bar as a separate focus
-                        // target. Native list boxes tab directly to the name field.
-                        if initial && list.is_empty()
-                            || focus.lost_focus()
-                                && ui.input(|i| i.key_pressed(egui::Key::Tab) && !i.modifiers.shift)
-                        {
-                            edit.request_focus();
-                        } else if edit.lost_focus()
-                            && !list.is_empty()
-                            && ui.input(|i| i.key_pressed(egui::Key::Tab) && i.modifiers.shift)
-                        {
-                            focus.request_focus();
-                        }
-                    }
-                    if module || load {
-                        let mut active = if load {
-                            start
-                                .as_ref()
-                                .is_some_and(|s| s.eq_ignore_ascii_case(&control.name))
-                        } else {
-                            control.multi
-                        };
-                        ui.scope_builder(
-                            egui::UiBuilder::new()
-                                .max_rect(rect(o, 8, 244, 225, 17))
-                                .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                            |ui| {
-                                let label = if module {
-                                    "Allow Multiplayer"
-                                } else {
-                                    "Start Map"
-                                };
-                                if ui
-                                    .add_enabled(module, egui::Checkbox::new(&mut active, label))
-                                    .changed()
-                                {
-                                    control.multi = active;
-                                }
-                            },
-                        );
-                    }
-                    let valid = map::valid_name(&control.name);
-                    cancel = button(ui, rect(o, 135, 284, 75, 23), "Cancel", true, false).clicked();
-                    ok |= button(ui, rect(o, 210, 284, 75, 23), "OK", valid, false).clicked()
-                        || valid && ctx.input(|i| i.key_pressed(egui::Key::Enter));
-                    ui.advance_cursor_after_rect(rect(o, 0, 0, 296, 319));
-                });
+        if initial {
+            control.picker = Picker {
+                focus: true,
+                ..Default::default()
+            };
         }
-        if !open || cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        let response = control.pick_document(
+            ctx,
+            id,
+            &list,
+            editable,
+            start.as_deref(),
+            self.studio.is_dark(),
+        );
+        let ok = response.accept;
+        let cancel = response.cancel;
+        let mode = response.mode;
+        let delete = response.delete;
+
+        if response.toggle_theme {
+            self.studio.toggle_theme(ctx);
+        }
+        if cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.edit = None;
             if module && self.d.module.is_empty() {
                 self.request(ctx, Action::Quit);
@@ -963,20 +698,18 @@ impl Editor {
             return;
         }
         if delete {
-            if self.modern {
-                if self.studio.open(&control.name) {
-                    self.status = "Close the map tab before deleting it".into();
-                    return;
-                }
-                if rfd::MessageDialog::new()
-                    .set_title("Delete map")
-                    .set_description(format!("Delete {} and its map files?", control.name))
-                    .set_buttons(rfd::MessageButtons::YesNo)
-                    .show()
-                    != rfd::MessageDialogResult::Yes
-                {
-                    return;
-                }
+            if self.studio.open(&control.name) {
+                self.status = "Close the map tab before deleting it".into();
+                return;
+            }
+            if rfd::MessageDialog::new()
+                .set_title("Delete map")
+                .set_description(format!("Delete {} and its map files?", control.name))
+                .set_buttons(rfd::MessageButtons::YesNo)
+                .show()
+                != rfd::MessageDialogResult::Yes
+            {
+                return;
             }
             match self.d.delete_map(&control.name) {
                 Ok(()) => control.init_name = true,
@@ -1246,5 +979,30 @@ impl Controls {
         // Clicking outside the project chooser must never quit WorldEd.
         result.cancel |= !module && modal.should_close();
         result
+    }
+}
+
+#[cfg(test)]
+impl Controls {
+    pub(super) fn check_reference_commands(&self) {
+        fn collect(entries: &[Entry], ids: &mut Vec<u32>) {
+            for entry in entries {
+                if entry.id != 0 && !matches!(entry.id, 41001 | 41002) {
+                    ids.push(entry.id);
+                }
+                collect(&entry.children, ids);
+            }
+        }
+        let mut ids = Vec::new();
+        collect(&self.entries, &mut ids);
+        assert_eq!(ids.len(), 105);
+        assert_eq!(self.files.len(), 46);
+        for (id, path) in &self.files {
+            assert!(ids.contains(id) && path.ends_with(".mes") && !path.contains(".."));
+        }
+        let mut unsupported=ids.into_iter().filter(|id|!self.files.contains_key(id) && !matches!(*id,
+40001..=40007|40265|40179|40029|40030|40034..=40039|40041|40044|40046..=40049|40080..=40082|40158|40150|40162..=40164|40173|40175|40181|40199|40133|40167|40172|40156|40168|40182|40191|40192|40194..=40198|40200..=40206)).collect::<Vec<_>>();
+        unsupported.sort_unstable();
+        assert_eq!(unsupported, [40040, 40042, 40043, 40190]);
     }
 }

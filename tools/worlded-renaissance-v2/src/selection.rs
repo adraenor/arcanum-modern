@@ -214,7 +214,7 @@ impl Editor {
             return self.paste_group(&clip, self.location);
         }
         let t = self.palette.tool();
-        if palette::tool_kind(t).is_some() && hit(Key::R) {
+        if !mods.alt && palette::tool_kind(t).is_some() && hit(Key::R) {
             let sel = &mut self.studio.selection;
             sel.rotation = (sel.rotation + if mods.shift { 7 } else { 1 }) % 8;
             self.dirty = true;
@@ -239,7 +239,7 @@ impl Editor {
         if hit(Key::Delete) {
             return self.edit_group(Edit::Remove);
         }
-        if hit(Key::R) {
+        if !mods.alt && hit(Key::R) {
             return self.edit_group(Edit::Spin(if mods.shift { 7 } else { 1 }));
         }
         for (k, x, y) in [
@@ -415,6 +415,7 @@ impl Editor {
                     m.selected = None;
                 }
                 if m.has_script(&mut self.d.assets, pos.0, pos.1)
+                    || self.d.renderer.light_at(&self.d.view, p.0, p.1).is_some()
                     || m.has_jump(pos.0, pos.1)
                     || m.light(&mut self.d.assets, pos.0, pos.1).is_some()
                 {
@@ -663,7 +664,7 @@ impl Editor {
                             if let Some(j) = m.jump(x, y) {
                                 if ui.button("Jump point…").clicked() {
                                     if let Ok(jump) =
-                                        document::JumpDialog::new(&mut d.assets, Some(j), false)
+                                        document::JumpDialog::new(&mut d.assets, Some(j))
                                     {
                                         self.pending =
                                             Some(Action::Marker(pos, Marker::Jump(jump)));
@@ -896,7 +897,7 @@ mod tests {
                 .place(&mut d.assets, x, y, p.id, p.art)?;
         }
         let mut e = Editor::new(d, vec![]);
-        e.modern = true;
+
         e.d.view.logical = true;
         e.d.view.roofs = false;
         e.d.view.width = 640;

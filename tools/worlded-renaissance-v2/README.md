@@ -22,14 +22,13 @@ cargo build --locked --release -p worlded-renaissance-v2 -p screditor-renaissanc
 
 The editor runs natively on Windows, Linux and macOS. It looks for the
 game and the original `WorldEd.exe` in parent directories. The reference
-file supplies menus, dialogs, icons and command tables. WorldEd verifies
+file supplies menus, property sheets and command tables. WorldEd verifies
 the 1.0.7.4 file fingerprint before reading these resources. It never runs
-the reference executable. The fallback interface offers fewer menus and
-property sheets. To supply the reference later, use **File → Load original
-interface** or pass `--reference PATH_TO_WORLDED_EXE`.
+the reference executable. Without this file, some menus and property
+sheets are unavailable. Use **File → Load WorldEd resources** or pass `--reference PATH_TO_WORLDED_EXE`.
 
 Keep ScrEditor beside WorldEd. **Open project** offers all three project
-modes in one window. Use **File → Choose module…** to switch projects.
+modes in one window. Use **File → Open Module** or **Choose module** to switch projects.
 You can also open a specific scene directly.
 
 ```sh
@@ -40,10 +39,7 @@ You can also open a specific scene directly.
 
 Use the module name from your installation. All prototype categories,
 including unassigned groups, are available when launching the executable
-directly. The default workspace is shared across platforms. `--classic`
-opens the [classic interface](#classic-interface). On Windows with a
-recognized reference file, this uses Win32 controls unless you also pass
-`--portable`.
+directly. Windows, Linux and macOS share the same workspace.
 
 ## Maps and modules
 
@@ -81,7 +77,7 @@ The toolbar acts on the current map. Each tab keeps its own camera, pending
 edits and history. Toggle **Library** and **Inspector** in the footer.
 In a narrow window they share one panel. **Tab** hides the panels.
 Choose **View → Light theme** to keep a light workspace even on a dark
-desktop. The setting persists across launches. Classic forms keep a light
+desktop. The setting persists across launches. Property sheets keep a light
 background for their fixed black text.
 
 ### Navigation
@@ -230,81 +226,83 @@ prepare a mod ZIP and a matching pull request directory.
    Follow the [housing guide](../../docs/housing.md) before submitting a
    pull request. Export does not install or upload the property.
 
-## Classic interface
-
-These instructions cover `--classic`. Some commands take effect at different
-times in the [default workspace](#workspace), particularly placement, script
-editing and cancellation.
+## Tool reference
 
 ### Camera and palette
 
 With Num Lock on, **8**, **6**, **2** and **4** move up, right, down and
-left. **7**, **9**, **3** and **1** move diagonally. Hold a key to repeat.
-**5** leaves the view in place. Adjust speed under **View → Scrolling**.
-**Home** centers on (64, 64) within map bounds.
+left. **7**, **9**, **3** and **1** move diagonally. Hold a key to keep
+moving. Set the speed under **View → Scrolling** or adjust **Pan speed**
+under **View → Workspace**. **Home** centers on (64, 64) within map bounds.
 
-Module maps open at the center. **Location** shows the tile under the
-pointer. Type coordinates and press **Enter** or choose **Set** to jump.
-The keypad enters digits in these fields. For example, in Vormantown open
-**Multiplayer-Map** and enter (1916, 134) for the starting district.
-Click the minimap to center on a sector. The rows below show the selected
-sector and the sector under the pointer.
+Use **Ctrl+G** to enter a tile position. For example, open **Multiplayer-Map**
+in Vormantown and enter (1916, 134) for the starting district. Hover over the
+overview to see tile and sector coordinates. Click to center the view.
 
-- Under **Environment**, choose the green diamond and **Select**. In
-  **Select-O-Art**, use the lower-right arrows to page through ground
-  thumbnails. The first page includes grass (`grs`), dirt (`drt`) and deep
-  water (`dwr`). Click a thumbnail, then click or drag on the map. Automatic
-  variants and transitions can extend a shoreline over several tiles.
+- Choose a tool from **Tools** or the library. Select a category and click
+  a thumbnail. In the inspector, **Browse** opens the current list in pages
+  of ten prototypes or eighteen ground materials, light shapes or alternate
+  appearances. Use **Back** and **Next** to change pages. Double-click a
+  thumbnail or select one and choose **Apply**. **Cancel** keeps your brush.
+- Try **Environment → Ground** with grass (`grs`), dirt (`drt`) or deep
+  water (`dwr`). Drag along the shoreline to preview the transition.
   Hold **Ctrl** to leave neighboring tiles unchanged.
-- Under **Environment**, **Items** or **Critters**, choose a category and
-  **Select**. Use **Back** and **Next** to browse ten prototypes per page.
-  Double-click a thumbnail or confirm with **OK**. **Empty Chest** contains
-  the wooden chest. Other containers have their own categories or appear
-  under **unassigned containers**.
-- In isometric view, hold the left button to position an object or light.
-  Release to place it. Characters and traps stay centered on their tiles.
-  With the light tool, **Select** chooses the shape and **Edit** the color.
+- Under **Environment → Container**, look for the wooden chest in **Empty
+  Chest**. Other containers have their own categories or appear under
+  **unassigned containers**.
+- **Variants** changes the appearance for subsequent placements. For items
+  it selects the inventory icon. Under **Items → Gold**, choose **Gold amount**
+  to enter a quantity or adjust it by ten.
+- Under **Environment → Light**, choose a shape and set **Light color**.
+  Hold the left button to position the light and release to place it.
   Hold **Shift** when starting placement to darken an area.
-- Under **Environment**, **F** displays the facade number above its name.
-  Use **Previous** and **Next**, holding **Ctrl** to step by ten. The editor
-  skips missing facades. In **Build**, the same modifier steps through
-  building styles by tens.
-- **Edit** under the preview selects an appearance for subsequent placements.
-  For inventory items this selects the icon. For gold it sets the quantity.
+- For **Environment → Facade** and **Build → Structure**, use **Previous**
+  and **Next** in the inspector. Hold **Ctrl** to step by ten. The inspector
+  shows the facade number and skips missing facades.
+
+### Sector terrain and map files
+
+In a module, choose **Tools → Sector terrain** to set the base landscape.
+Choose a terrain type and an odd brush width from 1 to 25 sectors. Drag to
+paint. Lighter sectors already contain authored data and stay protected.
+Use the sliders to pan, the wheel or **+** and **−** to zoom, and right-click
+to center the main map. **Esc** during a stroke cancels it. Click **Done**
+and use **Ctrl+Z** to undo a complete stroke.
+
+Use **Tools → Export terrain bitmap** for an image of the terrain.
+**File → Revert** asks before reloading the saved map in the active tab.
+Other tabs keep their edits and undo history. **View → Refresh view** (**U**)
+redraws the map. **Shift+U** also releases cached sectors without edits.
+After saving all tabs in a custom module with a start map, use **File → Pack
+saved module** to create its archive when an update is pending.
 
 ### Selection, travel and scripts
 
-- Drag an object, light, jump point or tile script with the selection arrow.
-  Hold **Ctrl** at the start to copy an object. The middle button pans.
-  Drop an item onto a container or NPC to transfer it to their inventory.
-  Hold **Shift** when dropping onto an NPC to equip it. An occupied slot
-  sends the old equipment to the backpack. An invalid exchange leaves the
-  previous equipment in place.
-- Right-click an NPC and choose **Waypoints**. Its current position starts
-  the route. Click the next tiles, then right-click to finish. An immediate
-  right-click clears the route. Each step, including the return, must fit
-  within 31 tiles on each axis. **Waypoints Invalid** indicates that the
-  classic editor cleared the invalid route. **Show Waypoints** toggles the
-  numbered markers in isometric view. An asterisk marks a defined route.
-- Under **Edit**, place a jump point and choose a destination in **Edit Jump
-  Point**. The first defaults to (0, 0) on the current map. Subsequent points
-  reuse the last destination. Right-click a destination and use **Remember
-  for jump point** before changing maps. Right-click an existing point and
-  choose **Edit** to change it. With the classic placement tool, **Cancel**
-  can remove a point already on the tile.
-- The selection arrow remembers the clicked tile script with its flags and
-  counters. Classic placement applies it on mouse release, even on an
-  occupied tile. **Cancel** closes the form and leaves the placed script.
-  To edit in place, use its right-click menu.
-- For a tile or sector, enter **Script ID**. **Remove** sets it to zero.
-  Confirm to detach. For a nonzero ID, use **Script Data** to edit flags and
-  four counters. Click the number to change it or reload defaults from the
-  SCR. The classic form preserves bits 1–31 and clears bit 0 on confirmation.
-- In an object's **Scripts…** form, choose an event, enter the number and
-  leave the field. A different number loads 32 flags and four counters from
-  the SCR or zeros them if the file is missing. Reentering the same number
-  preserves the values. Zero removes the script. Keep counters in 0–255 to
-  avoid affecting adjacent counters.
+- Drag an object, light, jump point or tile script with **Select**.
+  Hold **Ctrl** at the start to copy an object. Drop an item onto a
+  container or NPC to transfer it to their inventory. Hold **Shift** when
+  dropping onto an NPC to equip it. An occupied slot sends the old equipment
+  to the backpack. An invalid exchange leaves the previous equipment in place.
+- Right-click an NPC and choose **Waypoints**. Its position starts the route.
+  Click the next tiles, then right-click to finish. Each step, including the
+  return, must fit within 31 tiles on each axis. An invalid route or **Esc**
+  restores the previous route. Use **Clear waypoints** to remove it.
+  **Show Waypoints** toggles numbered markers in isometric view.
+- Choose **Tools → Edit → Jump** and click a tile. The first point defaults
+  to (0, 0) on the current map. Subsequent points reuse the last destination.
+  Right-click a destination and use **Remember for jump point** before
+  changing maps. Right-click a point and choose **Edit** to change it.
+  **Cancel** leaves the point intact.
+- With **Select**, click a tile script to inspect it and remember its flags
+  and counters. Drag to move it. **Scripts → Tile script** starts with the
+  remembered values on an empty tile. On an occupied tile, hold **Shift**
+  to use the remembered values. Review the attachment and click **Apply**.
+  **Cancel** leaves the tile unchanged.
+- For tile, sector and object scripts, select a script by name or number.
+  **Open in ScrEditor** opens its source. **Reset locals** loads the initial
+  flags and four counters from the SCR header. **Detach** removes the
+  attachment. In the object event list, a number in brackets identifies the
+  attached script. Confirm the parent sheet after editing an object's events.
 - Right-click a free tile to set sector lighting, music, ambience and magical
   or technological aptitude. In **Town Map**, select a plan in isometric view
   to enable **Generate data**. In a module, **Sector → Delete** removes the
@@ -314,15 +312,15 @@ sector and the sector under the pointer.
 
 ### Objects, inventories and characters
 
-Right-click an object and choose **Edit** to change its instance. Click the
-name beneath the palette preview to edit its prototype. Confirming the
-classic prototype sheet writes to the module.
+Right-click an object and choose **Edit** to change its instance. In the
+inspector, **Edit prototype** changes the defaults shared by instances.
+Confirming a prototype writes it to the module. Campaign prototypes are
+read-only.
 
-- Click the ID in the object's context menu to copy it. A mobile ID is the
-  filename without `.mob`. In classic module editing, opening this menu can
-  assign a GUID to an unidentified static object. Save to retain it even
-  without an asterisk in the title. Campaign and housing modes preserve
-  original identifiers.
+- Click an object's ID in its context menu to copy it. A mobile ID is the
+  filename without `.mob`. For an unidentified static object in a module,
+  choose **Assign and copy ID** and save the map to retain the new GUID.
+  Opening the menu alone leaves identifiers unchanged.
 - On a container, **Poop** empties the contents onto the ground. **Delete**
   drops the contents and removes the container. **Damage** destroys it and
   fills existing piles with space first. With two or more items left, the
@@ -370,15 +368,20 @@ break a window or kill an NPC. Target the object in isometric view.
 Right-click scenery and choose **Damage** to show its damaged variant
 when available. A second hit removes ordinary scenery.
 
-**Tools** can find blocked containers, verify inventories and generate
+**Shift+N** and **Shift+P** find the next and previous usable scenery
+object. **Shift+C** and **Shift+X** do the same for blocked containers.
+Use **T**, **P**, **C**, **J**, **E**, **Y** and **B** for tiles, portals,
+critters, jumps, scripts, waypoints and blockers. Hold **Ctrl+Alt** with
+**R**, **S**, **W** or **I** to toggle roofs, scenery, walls or items.
+In top-down view, **+** and **−** adjust tile size.
+
+**Tools** can verify inventories and generate
 town maps. Some commands write to multiple maps. Keep a working copy
 before running them.
 
-## Limitations and diagnostics
+## Limitations
 
-Window decorations follow the host system. Secondary sheets, inventories
-and dialogs can differ from Win32. The shared UI treats the main number
-row as navigation keys outside text fields.
+The main number row also controls navigation outside text fields.
 
 Terrain, wall, lighting and minimap rendering may differ from the original.
 Complex building junctions, conditional stat effects, automatic equipment
@@ -391,15 +394,6 @@ map may have fewer thumbnails than the game.
 The command to revert monsters to prototypes is disabled. Its original
 1.0.7.4 handler performs no action. Saving replaces files individually.
 An interruption can leave a multi-file operation incomplete.
-
-Classic Win32 mode writes three logs under `%TEMP%`. Each is limited to
-64 KiB and excludes typed text, coordinates and module names.
-
-| File | Contents |
-| --- | --- |
-| `worlded-renaissance-v2-navigation.log` | View, speed, steps, duration and outcome per movement sequence |
-| `worlded-renaissance-v2-ground.log` | Material count, palette page, selection, stroke starts and placement errors |
-| `worlded-renaissance-v2-prototypes.log` | Category, prototype count and appearance selection |
 
 ## Verification
 

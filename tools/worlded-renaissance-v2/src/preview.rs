@@ -217,5 +217,18 @@ fn palette_reduction_and_etched_preview() {
     assert_eq!(&panel[10..15], &[0xa0a0a0, 0xffffff, 1, 0xa0a0a0, 0xffffff]);
 }
 pub(crate) fn slot_index(page: usize, slot: usize, count: usize) -> Option<usize> {
-    (page * 18 + slot).checked_sub(1).filter(|&i| i < count)
+    page.checked_add(slot).filter(|&i| i < count)
+}
+
+#[test]
+fn every_browser_page_has_contiguous_indices() {
+    for size in [10, 18] {
+        for count in [0, 1, size, size + 1, 52] {
+            let all = (0..count)
+                .step_by(size)
+                .flat_map(|page| (0..size).filter_map(move |i| slot_index(page, i, count)))
+                .collect::<Vec<_>>();
+            assert_eq!(all, (0..count).collect::<Vec<_>>());
+        }
+    }
 }

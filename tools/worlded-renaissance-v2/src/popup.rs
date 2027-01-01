@@ -76,7 +76,10 @@ impl Popup {
             .default_width(510.)
             .show(ctx, |ui| {
                 let mut selected = self.attachment.event;
-                script_field::events(ui, &mut selected);
+                match self.edit.array(32) {
+                    Ok(rows) => script_field::events(ui, &mut selected, &rows),
+                    Err(e) => self.error = format!("{e:#}"),
+                }
                 if selected != self.attachment.event {
                     match schema::Attachment::load(&self.edit, selected) {
                         Ok(row) => self.attachment = row,
@@ -124,11 +127,11 @@ impl Popup {
             .default_size(size + vec2(0., 30.))
             .collapsible(false)
             .title_bar(false)
-            .frame(classic::dialog_frame(ctx))
+            .frame(widgets::dialog_frame(ctx))
             .resizable(false)
             .default_pos(ctx.screen_rect().center() - size * 0.5 - vec2(0., 15.))
             .show(ctx, |ui| {
-                classic::dialog_caption(
+                widgets::dialog_caption(
                     ui,
                     &self.layout.title,
                     (self.layout.w as f32).min(ctx.screen_rect().width() - 36.),
@@ -185,10 +188,6 @@ impl Popup {
             |ui: &Ui, r: Rect, s: &str| text(ui, r, s, Align2::LEFT_CENTER, Color32::BLACK);
         let mut done = None;
         let e = &mut self.edit;
-        let script = self.id == 1079;
-        let entries = if script { e.array(32)? } else { Vec::new() };
-        let mut selected = self.attachment.event;
-        let mut row = self.attachment;
         let hp = if self.id == 1185 {
             levels::effective_hp(e, &mut d.assets)
         } else {
@@ -250,7 +249,7 @@ impl Popup {
                     continue;
                 }
                 if c.h > 12 {
-                    classic::wrapped_text(ui, r, &c.name);
+                    widgets::wrapped_text(ui, r, &c.name);
                 } else {
                     caption(ui, r, &c.name);
                 }
@@ -278,33 +277,6 @@ impl Popup {
                         &mut self.level,
                         0..=51,
                     ),
-                    (1079, 1096 | 1172..=1175) => {
-                        let index = (id - 1172).max(0) as usize;
-                        let mut n = if id == 1096 {
-                            row.data.id
-                        } else {
-                            row.inputs[index]
-                        };
-                        map_forms::script_spinner(
-                            ui,
-                            o,
-                            unit_x(c.x) + unit_x(c.w),
-                            unit_y(c.y) - 2,
-                            &mut n,
-                            -32768..=32767,
-                        );
-                        if id == 1096 {
-                            if let Some(msg) = row.assign(&mut d.assets, n) {
-                                rfd::MessageDialog::new()
-                                    .set_title("Warning")
-                                    .set_level(rfd::MessageLevel::Warning)
-                                    .set_description(msg)
-                                    .show();
-                            }
-                        } else {
-                            row.set_counter(index, n);
-                        }
-                    }
                     _ => {}
                 }
             } else if c.style & 15 == 7 {
@@ -313,41 +285,6 @@ impl Popup {
                 caption(ui, area(c.x + 3, c.y - 4, c.w - 6, 9), &c.name);
             } else {
                 match (self.id, id) {
-                    (1079, 1300..=1347) => {
-                        if ui
-                            .add_enabled_ui(c.style & 0x08000000 == 0, |ui| {
-                                ui.put(
-                                    r,
-                                    egui::RadioButton::new(
-                                        selected == (id - 1300) as usize,
-                                        &c.name,
-                                    ),
-                                )
-                            })
-                            .inner
-                            .clicked()
-                        {
-                            selected = (id - 1300) as usize;
-                        }
-                    }
-                    (1079, 1400..=1447) => {
-                        let mut value = entries
-                            .iter()
-                            .any(|(i, b)| *i == (id - 1400) as usize && b[8..] != [0; 4]);
-                        ui.add_enabled_ui(false, |ui| {
-                            ui.put(r, egui::Checkbox::without_text(&mut value));
-                        });
-                    }
-                    (1079, 1104..=1135) => {
-                        let mask = 1u32 << (id - 1104);
-                        let mut value = row.data.flags & mask != 0;
-                        if ui
-                            .put(r, egui::Checkbox::without_text(&mut value))
-                            .clicked()
-                        {
-                            row.data.flags ^= mask;
-                        }
-                    }
                     (1266, 1261..=1340) => {
                         let rank = &mut self.spells[(id - 1261) as usize / 5];
                         let n = (id - 1261) % 5;
@@ -396,13 +333,6 @@ impl Popup {
             } else if self.id == 1266 {
                 levels::set_spells(e, &mut d.assets, self.spells)?;
             }
-        }
-        if row != self.attachment {
-            row.save(e)?;
-            self.attachment = row;
-        }
-        if selected != self.attachment.event {
-            self.attachment = schema::Attachment::load(e, selected)?;
         }
         match self.id {
             1082 => {
@@ -474,7 +404,7 @@ impl Popup {
                         if !numeric {
                             ui.painter().rect_filled(field, 0., Color32::WHITE);
                         }
-                        classic::bevel(ui, field, true);
+                        widgets::bevel(ui, field, true);
                         text(
                             ui,
                             field.shrink2(vec2(2., 0.)),
@@ -493,7 +423,7 @@ impl Popup {
                             if numeric { 18 } else { 16 },
                             height,
                         );
-                        let step = classic::spin_buttons(ui, arrows).or_else(|| {
+                        let step = widgets::spin_buttons(ui, arrows).or_else(|| {
                             if !response.has_focus() {
                                 return None;
                             }
@@ -590,7 +520,7 @@ fn generator_control(ui: &mut Ui, c: &Control, r: Rect, g: &mut schema::Generato
 }
 
 fn stat_label(ui: &Ui, r: Rect, n: i32, changed: bool) {
-    classic::bevel(ui, r, true);
+    widgets::bevel(ui, r, true);
     text(
         ui,
         r.shrink2(vec2(2., 0.)),

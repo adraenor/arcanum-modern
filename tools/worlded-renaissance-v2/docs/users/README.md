@@ -14,7 +14,7 @@ Start with a standalone module if you want to learn the tools on an empty map.
 | Follow a script or write dialogue | [ScrEditor user guide](../../../screditor-renaissance/docs/users/README.md) |
 | Check an edit and recover a draft | [Review and recovery](workspace.md#check-and-recover-work) |
 | Share a module, mod or contribution | [Distribution](distribution.md) |
-| Use the original controls | [Classic interface](../../README.md#classic-interface) |
+| Browse art, paint sectors and edit properties | [Tool reference](../../README.md#tool-reference) |
 
 Practice in a test installation. For an existing campaign, review and export
 the selected changes before testing them with a disposable save.

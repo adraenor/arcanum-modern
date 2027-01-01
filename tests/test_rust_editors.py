@@ -14,8 +14,8 @@ def main(binaries):
         (game / "modules" / "Fixture").mkdir(parents=True)
         (game / "arcanum1.dat").write_bytes(struct.pack("<II4sII", 4, 0, b" TAD", 0, 16))
         for program, key, scenario, options in [
-            ("worlded-renaissance-v2", "WORLDED", "start", ["--portable"]),
-            ("worlded-renaissance-v2", "WORLDED", "module", ["--portable", "--module", "Fixture"]),
+            ("worlded-renaissance-v2", "WORLDED", "start", []),
+            ("worlded-renaissance-v2", "WORLDED", "module", ["--module", "Fixture"]),
             ("screditor-renaissance", "SCREDITOR", "scripts", []),
         ]:
             exe = binaries / (program + (".exe" if os.name == "nt" else ""))

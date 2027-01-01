@@ -120,13 +120,13 @@ impl Editor {
         egui::Window::new("Townmaps")
             .title_bar(false)
             .resizable(false)
-            .frame(classic::dialog_frame(ctx))
+            .frame(widgets::dialog_frame(ctx))
             .anchor(egui::Align2::CENTER_CENTER, vec2(0., 0.))
             .show(ctx, |ui| {
-                classic::dialog_caption(ui, &name, 300., None);
+                widgets::dialog_caption(ui, &name, 300., None);
                 let o = ui.cursor().min;
                 ui.set_min_size(vec2(300., 85.));
-                classic::wrapped_text(ui, classic::rect(o, 14, 10, 272, 66), &format);
+                widgets::wrapped_text(ui, widgets::rect(o, 14, 10, 272, 66), &format);
             });
         ctx.request_repaint_after(Duration::from_millis(32));
         true

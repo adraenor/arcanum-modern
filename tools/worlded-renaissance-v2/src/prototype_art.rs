@@ -1,4 +1,4 @@
-//! Select-O-Art for the currently selected prototype (00404F70).
+//! Alternate appearances for the currently selected prototype (00404F70).
 //! The prototype ID, inventory picture and world sprite are independent.
 use super::{Assets, Proto};
 use std::collections::HashMap;

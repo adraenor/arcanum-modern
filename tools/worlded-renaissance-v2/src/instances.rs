@@ -841,6 +841,15 @@ impl Map {
 
     // 004102F0 calls obj_get_id (00466E10) before showing menu 137.
     // In editor mode this allocates a GUID even when the menu is dismissed.
+    pub(crate) fn assign_object_id(&mut self, a: &mut Assets, x: i32, y: i32) -> Result<String> {
+        let id = self
+            .menu_instance(a, x, y, false)?
+            .id_label()
+            .context("No object ID")?;
+        self.sector(a, x >> 6, y >> 6)?.dirty = true;
+        Ok(id)
+    }
+
     pub(crate) fn menu_instance(
         &mut self,
         assets: &mut Assets,

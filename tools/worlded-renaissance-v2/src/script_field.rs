@@ -301,7 +301,7 @@ impl Editor {
     pub(super) fn script_dialog(
         &mut self,
         ctx: &Ctx,
-        s: &mut document::ScriptDialog,
+        data: &mut ScriptData,
         sector: bool,
     ) -> Option<bool> {
         let mut answer = None;
@@ -315,7 +315,7 @@ impl Editor {
         .collapsible(false)
         .default_width(510.)
         .show(ctx, |ui| {
-            self.links.field.draw(ui, &mut self.d, &mut s.data);
+            self.links.field.draw(ui, &mut self.d, data);
             ui.separator();
             ui.horizontal(|ui| {
                 if ui.button("Apply").clicked() {
@@ -333,12 +333,18 @@ impl Editor {
     }
 }
 
-pub(super) fn events(ui: &mut Ui, selected: &mut usize) {
+pub(super) fn events(ui: &mut Ui, selected: &mut usize, rows: &[(usize, Vec<u8>)]) {
     egui::ComboBox::from_label("Event")
         .selected_text(ATTACHMENTS.get(*selected).copied().unwrap_or("Unknown"))
         .show_ui(ui, |ui| {
             for (i, name) in ATTACHMENTS.iter().enumerate() {
-                ui.selectable_value(selected, i, format!("{i}  {name}"));
+                let id = ScriptData::attachment(rows, i).id;
+                let label = if id == 0 {
+                    format!("{i}  {name}")
+                } else {
+                    format!("{i}  {name}   [#{id}]")
+                };
+                ui.selectable_value(selected, i, label);
             }
         });
 }

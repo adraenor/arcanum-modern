@@ -266,11 +266,10 @@ pub(crate) struct JumpDialog {
     pub dest: Jump,
     pub x: String,
     pub y: String,
-    pub placing: bool,
 }
 
 impl JumpDialog {
-    pub fn new(assets: &mut Assets, dest: Option<Jump>, placing: bool) -> Result<Self> {
+    pub fn new(assets: &mut Assets, dest: Option<Jump>) -> Result<Self> {
         let choices = map::registry::destinations(assets)?;
         // 005774E8 is initially <this map>, 0, 0.
         let mut dest = dest.unwrap_or(Jump {
@@ -287,7 +286,6 @@ impl JumpDialog {
             dest,
             x: dest.x.to_string(),
             y: dest.y.to_string(),
-            placing,
         })
     }
     pub fn destination(&self) -> Result<Jump> {
@@ -302,27 +300,6 @@ impl JumpDialog {
             y: number(&self.y)?,
             ..self.dest
         })
-    }
-}
-impl Document {
-    pub(crate) fn finish_jump(
-        &mut self,
-        pos: (i32, i32),
-        placing: bool,
-        dest: Option<Jump>,
-    ) -> Result<()> {
-        // 0040FE50 removes a cancelled placement. Cancelling an edit
-        // through the context menu leaves the entry unchanged.
-        if placing || dest.is_some() {
-            self.map
-                .as_mut()
-                .context("No map")?
-                .set_jump(pos.0, pos.1, dest)?;
-        }
-        if dest.is_some() {
-            self.remembered = dest;
-        }
-        Ok(())
     }
 }
 pub fn keypad(key: u16, speed: i32) -> Option<(i32, i32)> {
@@ -527,67 +504,6 @@ impl ScriptData {
     }
 }
 
-// 00557100 asks for a script number before opening its flags and counters.
-// The number button in the data dialog reopens the ID dialog. Cancelling
-// that nested dialog keeps all edits in progress.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ScriptDialog {
-    pub data: ScriptData,
-    pub number: Option<i32>,
-    pub returning: bool,
-}
-
-impl ScriptDialog {
-    pub fn new(data: ScriptData) -> Self {
-        Self {
-            data,
-            number: Some(data.id),
-            returning: false,
-        }
-    }
-    pub fn change_number(&mut self) {
-        self.number = Some(self.data.id);
-        self.returning = true;
-    }
-    pub fn cancel(&mut self) -> Option<bool> {
-        if self.number.is_some() && self.returning {
-            self.number = None;
-            None
-        } else {
-            Some(false)
-        }
-    }
-
-    // 005574E0 and 005575A0 start the tile/sector mask at 2. The
-    // object attachment dialog has a separate mask starting at 1.
-    pub fn mask(control: u32) -> u32 {
-        2u32.checked_shl(control).unwrap_or_default()
-    }
-
-    pub fn accept(&mut self, assets: &mut Assets) -> Option<bool> {
-        let Some(id) = self.number.take() else {
-            self.data.flags &= !1;
-            return Some(true);
-        };
-        if id == 0 {
-            self.data = ScriptData::default();
-            if !self.returning {
-                return Some(true);
-            }
-        } else if id != self.data.id || self.returning {
-            self.data.id = id;
-            if let Some(header) = assets.script_defaults(id) {
-                self.data.flags = u32::from_le_bytes(header[..4].try_into().unwrap());
-                self.data.counters.copy_from_slice(&header[4..]);
-            }
-        }
-        None
-    }
-}
-
-pub(crate) fn export_update(d: &mut Document) -> Result<Option<PathBuf>> {
-    export_selection(d, None)
-}
 pub(crate) fn export_selection(
     d: &mut Document,
     selection: Option<&std::collections::BTreeSet<String>>,
@@ -850,40 +766,81 @@ mod dialog_tests {
         for id in [0, 12, 124, 125] {
             assert_eq!(a.script_defaults(id), None);
         }
-        let mut s = ScriptDialog::new(ScriptData::initial());
-        s.number = Some(123);
-        assert_eq!(s.accept(&mut a), None);
-        assert_eq!(s.data.flags, 0x80050403);
-        assert_eq!(s.data.counters, [255, 1, 2, 3]);
-        s.data.counters[3] = 43;
-        s.change_number();
-        s.number = Some(0);
-        assert_eq!(s.cancel(), None);
-        assert_eq!(s.data.id, 123);
-        assert_eq!(s.data.counters[3], 43);
-        assert_eq!(s.accept(&mut a), Some(true));
-        assert_eq!(s.data.flags, 0x80050402);
-        assert_eq!(ScriptDialog::mask(0), 2);
-        assert_eq!(ScriptDialog::mask(30), 1 << 31);
-        assert_eq!(ScriptDialog::mask(31), 0);
-        let mut same = ScriptDialog::new(s.data);
-        assert_eq!(same.accept(&mut a), None);
-        assert_eq!(same.data, s.data);
-        same.change_number();
-        assert_eq!(same.accept(&mut a), None);
-        assert_eq!(same.data.counters[3], 3);
-        same.change_number();
-        same.number = Some(125);
-        assert_eq!(same.accept(&mut a), None);
-        assert_eq!(same.data.counters[3], 3);
-        same.change_number();
-        same.number = Some(0);
-        assert_eq!(same.accept(&mut a), None);
-        assert_eq!(same.data, ScriptData::default());
-        let mut remove = ScriptDialog::new(s.data);
-        remove.number = Some(0);
-        assert_eq!(remove.accept(&mut a), Some(true));
-        assert_eq!(remove.data.remember(), ScriptData::initial());
+        let mut s = ScriptData::initial();
+        assert_eq!(s.assign(&mut a, 123), None);
+        assert_eq!(s.flags, 0x80050403);
+        assert_eq!(s.counters, [255, 1, 2, 3]);
+        s.counters[3] = 43;
+        s.assign(&mut a, 123);
+        assert_eq!(s.counters[3], 3);
+        assert!(s.assign(&mut a, 125).is_some());
+        assert_eq!((s.flags, s.counters), (0, [0; 4]));
+        s.assign(&mut a, 0);
+        assert_eq!(s.remember(), ScriptData::initial());
         Ok(())
+    }
+    #[test]
+    fn original_eight_directions_and_repeat() {
+        let keys = [0x68, 0x69, 0x66, 0x63, 0x62, 0x61, 0x64, 0x67];
+        let shifts = [
+            (0, 28),
+            (-60, 30),
+            (-56, 0),
+            (-60, -30),
+            (0, -28),
+            (60, -30),
+            (56, 0),
+            (60, 30),
+        ];
+        for top_down in [true, false] {
+            for (i, key) in keys.iter().enumerate() {
+                assert_eq!(keypad(*key, 3), Some(shifts[i]));
+                for speed in 0..4 {
+                    let mut view = View {
+                        x: 512,
+                        y: 512,
+                        width: 800,
+                        height: 600,
+                        top_down,
+                        ..Default::default()
+                    };
+                    let start = view.origin(512, 512);
+                    let step = keypad(*key, speed).unwrap();
+                    for t in 1..=31 {
+                        pan(&mut view, 1024, 1024, step);
+                        assert_eq!(
+                            view.origin(512, 512),
+                            (start.0 + t * step.0, start.1 + t * step.1)
+                        );
+                    }
+                    for _ in 1..=31 {
+                        pan(
+                            &mut view,
+                            1024,
+                            1024,
+                            keypad(keys[(i + 4) % 8], speed).unwrap(),
+                        );
+                    }
+                    assert_eq!((view.x, view.y, view.shift), (512, 512, (0, 0)));
+                }
+            }
+        }
+        for key in [0x65, 0x24, 0x23, 0x21, 0x22, 0x38] {
+            assert!(keypad(key, 3).is_none());
+        }
+    }
+    #[test]
+    fn slow_step_keeps_fraction_and_clamps_at_edges() {
+        let mut v = View {
+            x: 1,
+            y: 1,
+            ..Default::default()
+        };
+        for _ in 0..12 {
+            pan(&mut v, 64, 64, keypad(0x68, 0).unwrap());
+        }
+        assert_eq!((v.x, v.y, v.shift), (0, 0, (0, 0)));
+        pan(&mut v, 64, 64, keypad(0x62, 0).unwrap());
+        assert_eq!(v.shift, (0, -4));
     }
 }

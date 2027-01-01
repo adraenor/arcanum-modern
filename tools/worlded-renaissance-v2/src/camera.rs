@@ -225,6 +225,13 @@ impl Editor {
             self.dirty = true;
             return;
         }
+        if press(Home) {
+            cam.remember(&self.d);
+            self.d.center(64, 64);
+            self.location = (self.d.view.x, self.d.view.y);
+            self.dirty = true;
+            return;
+        }
         if press(F) {
             if let Some(m) = &self.d.map {
                 let target = m.selected.map(|o| (o.x, o.y)).unwrap_or(self.location);

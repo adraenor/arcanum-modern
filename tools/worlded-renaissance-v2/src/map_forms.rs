@@ -1,13 +1,13 @@
-//! Client coordinates of resources 149, 169–171, 174 and DLG_SCRIPT_DATA.
-use super::classic::{bevel, button, caption_bar, rect, text};
+//! Map and sector property sheets.
+use super::widgets::{bevel, button, caption_bar, rect, text};
 use super::*;
 use crate::{assets::Assets, map::SectorProperties};
 use egui::{Align2, Key, Pos2, Rect};
 
-use document::{ScriptData, ScriptDialog};
+use document::ScriptData;
 impl Marker {
     pub(super) fn tile(data: ScriptData) -> Self {
-        Self::Script(ScriptDialog::new(data), None)
+        Self::Script(data, None)
     }
     pub(super) fn sector(a: &mut Assets, id: u32, p: SectorProperties) -> Result<Self> {
         if id == 40155 {
@@ -16,7 +16,7 @@ impl Marker {
                 flags: p.flags,
                 counters: p.counters,
             };
-            return Ok(Self::Script(ScriptDialog::new(data), Some(p)));
+            return Ok(Self::Script(data, Some(p)));
         }
         Ok(Self::Sector(
             id,
@@ -65,19 +65,6 @@ fn pick(ui: &mut Ui, r: Rect, n: &mut i32, rows: &[(u32, String)]) {
             });
     });
 }
-fn script_number(ui: &mut Ui, o: Pos2, x: i32, y: i32, value: &mut i32, max: i32) {
-    script_spinner(ui, o, x, y, value, 0..=max);
-}
-pub(super) fn script_spinner(
-    ui: &mut Ui,
-    o: Pos2,
-    x: i32,
-    y: i32,
-    value: &mut i32,
-    range: std::ops::RangeInclusive<i32>,
-) {
-    numeric_spinner(ui, rect(o, x, y, 63, 21), value, range)
-}
 pub(super) fn numeric_spinner(
     ui: &mut Ui,
     mut bounds: Rect,
@@ -102,66 +89,20 @@ pub(super) fn numeric_spinner(
             ui.add(field)
         },
     );
-    if let Some(up) = classic::spin_buttons(ui, rect(bounds.right_top(), 0, 0, 18, 21)) {
+    if let Some(up) = widgets::spin_buttons(ui, rect(bounds.right_top(), 0, 0, 18, 21)) {
         *value = value
             .saturating_add(if up { 1 } else { -1 })
             .clamp(*range.start(), *range.end());
     }
 }
-fn script(ui: &mut Ui, o: Pos2, s: &mut ScriptDialog) {
-    if let Some(id) = &mut s.number {
-        label(ui, rect(o, 11, 16, 18, 14), "ID");
-        script_number(ui, o, 29, 14, id, 32767);
-        if button(ui, rect(o, 11, 52, 75, 23), "Remove", true, false).clicked() {
-            *id = 0;
-        }
-        return;
-    }
-    label(ui, rect(o, 11, 16, 36, 14), "Script");
-    if button(
-        ui,
-        rect(o, 50, 11, 48, 23),
-        &s.data.id.to_string(),
-        true,
-        false,
-    )
-    .clicked()
-    {
-        s.change_number();
-    }
-    group(ui, rect(o, 11, 44, 510, 52), "Flags");
-    label(ui, rect(o, 17, 58, 32, 14), "high");
-    label(ui, rect(o, 497, 58, 21, 14), "low");
-    for i in 0..32 {
-        let x = 504 - 15 * i - ((i / 8) * 15 + 1) / 2;
-        let mask = ScriptDialog::mask(i as u32);
-        let mut b = s.data.flags & mask != 0;
-        if ui
-            .put(rect(o, x, 74, 13, 14), egui::Checkbox::without_text(&mut b))
-            .changed()
-        {
-            s.data.flags ^= mask;
-        }
-    }
-    for (i, n) in s.data.counters.iter_mut().enumerate() {
-        let x = 399 - (i as i32 * 255 + 1) / 2;
-        label(ui, rect(o, x, 108, 52, 16), &format!("Counter {i}"));
-        let mut value = i32::from(*n);
-        script_number(ui, o, [452, 325, 197, 70][i], 107, &mut value, 255);
-        *n = value as u8;
-    }
-}
 impl Editor {
     pub(super) fn map_form(&mut self, ctx: &Ctx, marker: &mut Marker) -> Option<bool> {
-        if self.modern {
-            if let Marker::Script(script, sector) = marker {
-                return self.script_dialog(ctx, script, sector.is_some());
-            }
+        if let Marker::Script(script, sector) = marker {
+            return self.script_dialog(ctx, script, sector.is_some());
         }
         let (title, w, h, x, y, cancel_x) = match marker {
             Marker::Jump(_) => ("Edit Jump Point", 294, 205, 126, 172, 207),
-            Marker::Script(s, _) if s.number.is_some() => ("Script ID", 192, 86, 107, 11, 107),
-            Marker::Script(..) => ("Script Data", 531, 141, 359, 11, 446),
+            Marker::Script(..) => unreachable!(),
             Marker::Sector(id @ (40158 | 40160), ..) => {
                 (document::lighting_title(*id), 221, 164, 135, 130, 60)
             }
@@ -174,7 +115,7 @@ impl Editor {
         let mut ok = false;
         let mut cancel = false;
         egui::Window::new(title)
-            .frame(classic::dialog_frame(ctx))
+            .frame(widgets::dialog_frame(ctx))
             .default_size(vec2(w as f32, h as f32 + 30.))
             .default_pos(ctx.screen_rect().center() - vec2(w as f32, h as f32 + 30.) * 0.5)
             .title_bar(false)
@@ -203,7 +144,7 @@ impl Editor {
                             (1., Color32::GRAY),
                         );
                     }
-                    Marker::Script(s, _) => script(ui, o, s),
+                    Marker::Script(..) => unreachable!(),
                     Marker::Sector(id, p, choices) => match *id {
                         40158 | 40160 => {
                             group(ui, rect(o, 15, 8, 195, 41), "Scheme");
@@ -313,10 +254,9 @@ impl Editor {
                     false,
                 )
                 .clicked();
-                let cancel_y = if title == "Script ID" { 39 } else { y };
                 cancel = button(
                     ui,
-                    rect(o, cancel_x, cancel_y, 75, 23),
+                    rect(o, cancel_x, y, 75, 23),
                     if deleting { "No" } else { "Cancel" },
                     true,
                     false,
@@ -324,17 +264,10 @@ impl Editor {
                 .clicked();
             });
         if !open || cancel || ctx.input(|i| i.key_pressed(Key::Escape)) {
-            if let Marker::Script(s, _) = marker {
-                return s.cancel();
-            }
             Some(false)
         } else if ok
-            || (matches!(marker, Marker::Script(..) | Marker::Jump(_))
-                && ctx.input(|i| i.key_pressed(Key::Enter)))
+            || (matches!(marker, Marker::Jump(_)) && ctx.input(|i| i.key_pressed(Key::Enter)))
         {
-            if let Marker::Script(s, _) = marker {
-                return s.accept(&mut self.d.assets);
-            }
             Some(true)
         } else {
             None
@@ -403,7 +336,7 @@ impl Editor {
             .resizable(false)
             .default_size(vec2(222., 236.))
             .default_pos(ctx.screen_rect().center() - vec2(111., 118.))
-            .frame(classic::dialog_frame(ctx))
+            .frame(widgets::dialog_frame(ctx))
             .show(ctx, |ui| {
                 caption_bar(ui, "New Map", 222., &mut open);
                 let o = ui.cursor().min;
@@ -427,7 +360,7 @@ impl Editor {
                         egui::DragValue::new(n).range(1..=4096),
                     );
                 }
-                classic::bevel(ui, rect(o, 12, 159, 198, 2), true);
+                widgets::bevel(ui, rect(o, 12, 159, 198, 2), true);
                 ok = button(ui, rect(o, 60, 172, 72, 23), "OK", !rows.is_empty(), false).clicked();
                 if button(ui, rect(o, 138, 172, 72, 23), "Cancel", true, false).clicked() {
                     open = false;

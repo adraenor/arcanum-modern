@@ -155,6 +155,7 @@ pub(crate) struct Attachment {
     pub event: usize,
     pub data: ScriptData,
     // Preserve the text of each counter until a different event is selected.
+    #[cfg(test)]
     pub inputs: [i32; 4],
 }
 impl Attachment {
@@ -162,11 +163,13 @@ impl Attachment {
         let data = ScriptData::attachment(&obj.array(32)?, event);
         Ok(Self {
             event,
+            #[cfg(test)]
             inputs: data.counters.map(i32::from),
             data,
         })
     }
 
+    #[cfg(test)]
     pub fn assign(&mut self, a: &mut Assets, id: i32) -> Option<&'static str> {
         if self.data.id == id {
             return None;
@@ -178,6 +181,7 @@ impl Attachment {
 
     // 005598D0 cases 15h..18h add a signed spinner value into
     // the packed word after clearing just the destination byte.
+    #[cfg(test)]
     pub fn set_counter(&mut self, index: usize, value: i32) {
         if self.inputs[index] == value {
             return;
@@ -189,6 +193,7 @@ impl Attachment {
         self.data.counters = packed.to_le_bytes();
     }
 
+    #[cfg(test)]
     pub fn save(&self, obj: &mut Instance) -> Result<()> {
         self.data.save_attachment(obj, self.event)
     }
@@ -724,8 +729,6 @@ pub(crate) fn selectors(kind: u32) -> Vec<(i32, i32, i32, Property, Source)> {
 pub(crate) const BASE: i32 = 7002;
 pub(crate) const DESTROYED: i32 = 7003;
 pub(crate) const ITEM: i32 = 7058;
-#[cfg(windows)]
-pub(crate) const USE: i32 = 7138;
 
 pub(crate) fn select_picture(edit: &mut Instance, id: i32, art: i32) -> Result<()> {
     match id {

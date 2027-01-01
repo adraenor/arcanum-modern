@@ -15,7 +15,7 @@ changed and what needs attention.
 - [Check and recover work](#check-and-recover-work)
 
 See [project setup](../../README.md), [complete scenarios](scenarios.md),
-and [the classic interface](../../README.md#classic-interface).
+and [the tool reference](../../README.md#tool-reference).
 
 ## Navigate and search
 
@@ -127,6 +127,11 @@ the ground. Inspect the tile before clearing it.
 
 ## Paint a shoreline
 
+Use **Environment → Ground** for individual tiles. Use **Tools → Sector
+terrain** for the base landscape of unbuilt module sectors. A sector is
+64 × 64 tiles. The sector brush leaves authored sectors intact. See
+[sector terrain and map files](../../README.md#sector-terrain-and-map-files).
+
 Start on an editable test map with a grassy sector. Choose **Ground** and
 select deep water. Drag a small brush through the grass. Check the preview
 on both banks and leave room for automatic transitions. Use **Ctrl+wheel**
@@ -191,7 +196,8 @@ Use **Cancel** when only inspecting it.
 | Scripts | Select an event for each behavior. A dialogue and a use interaction are distinct events. |
 
 For a patrol, place waypoints on walkable tiles and check each segment.
-Playtest both
+Right-click to finish. An invalid route restores the previous waypoints.
+Choose **Clear waypoints** on the NPC to remove the route. Playtest both
 schedules. To make this NPC a property guard, also select it in the
 [Edwin Harrow listing](scenarios.md#build-a-house-for-sale).
 
@@ -200,11 +206,17 @@ schedules. To make this NPC a property guard, also select it in the
 - **Tile.** Inspect the tile and choose **Attach script…** or its existing
   script number. Select by name or ID. Check the description and preview.
 - **Object.** Open the object sheet, choose **Scripts** and an event.
+  A number in brackets shows the script attached to that event.
   **Open in ScrEditor** opens that script. **Create in ScrEditor** starts
   a resource for an unused number. **Dialogue…** opens its matching dialogue.
 - **Sector.** Right-click a free tile to inspect the sector script, ambience,
   music, lighting, aptitude, town map and world travel settings. Confirm the
   parent sheet after editing nested controls.
+
+With **Select**, click a tile script to inspect it or drag it to move it.
+To reuse it, switch to **Scripts → Tile script** and click an empty tile.
+Hold **Shift** to replace an existing attachment. Review the flags and
+counters, then click **Apply**. **Cancel** preserves the original tile.
 
 **Reset locals** copies initial flags and counters from the SCR header.
 **Detach** removes the attachment. Check **Find uses** in ScrEditor before

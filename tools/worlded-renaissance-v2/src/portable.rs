@@ -54,8 +54,7 @@ type Rows = Vec<(u32, String)>;
 
 #[derive(Default)]
 struct Palette {
-    tab: usize,
-    slots: [usize; 5],
+    active: usize,
     protos: Vec<Proto>,
     categories: Rows,
     rows: Rows,
@@ -69,22 +68,11 @@ struct Palette {
     alternates: Option<Rows>,
 }
 impl Palette {
-    // The Edit tab has two independent Select buttons (1110 and 1116).
-    fn slot_tool(tab: usize, slot: usize) -> Option<usize> {
-        match (tab, slot) {
-            (0, 11) => Some(0),
-            _ => TABS[tab].1.get(slot).copied(),
-        }
-    }
     fn tool(&self) -> usize {
-        Self::slot_tool(self.tab, self.slots[self.tab]).expect("enabled palette slot")
+        self.active
     }
     fn select_tool(&mut self, tool: usize) {
-        self.slots[self.tab] = TABS[self.tab]
-            .1
-            .iter()
-            .position(|&id| id == tool)
-            .expect("tool present on tab");
+        self.active = tool;
     }
     fn variant(&self) -> usize {
         self.variants[self.tool()]
@@ -167,14 +155,14 @@ impl Palette {
         }
     }
 }
-#[path = "classic.rs"]
-mod classic;
 #[path = "commands.rs"]
 mod commands;
 #[path = "inspector.rs"]
 mod inspector;
 #[path = "townmap_dialog.rs"]
 mod townmap_dialog;
+#[path = "widgets.rs"]
+mod widgets;
 fn pixels(w: usize, h: usize, data: &[u32]) -> egui::ColorImage {
     egui::ColorImage {
         size: [w, h],
@@ -216,11 +204,12 @@ mod terrain_tool;
 use light_sheet::LightSheet;
 enum Marker {
     Jump(document::JumpDialog),
-    Script(document::ScriptDialog, Option<map::SectorProperties>),
+    Script(document::ScriptData, Option<map::SectorProperties>),
     Sector(u32, map::SectorProperties, Vec<(u32, String)>),
 }
 enum Action {
     Load(String),
+    Reload(String),
     Module(String),
     Campaign(bool),
     New,
@@ -238,27 +227,21 @@ enum Action {
 #[path = "estate.rs"]
 mod estate;
 struct Editor {
-    modern: bool,
     studio: studio::Workspace,
     links: script_field::Links,
     d: Document,
     house: bool,
     listing: Option<estate::Form>,
     modules: Vec<String>,
-    icons: Vec<TextureHandle>,
-    minimap_selected: Option<Tile>,
-    minimap_hover: Option<Tile>,
     edit: Option<usize>,
     previous_title: String,
-    terrain: Option<classic::Terrain>,
+    terrain: Option<widgets::Terrain>,
     controls: commands::Controls,
     context: inspector::ContextState,
     palette: Palette,
-    tab_rows: [usize; 3],
     stroke: Stroke,
     dirty: bool,
     canvas: Option<TextureHandle>,
-    mini: Option<TextureHandle>,
     pending: Option<Action>,
     exporting: Option<townmap_dialog::Export>,
     save_name: String,
@@ -327,7 +310,6 @@ pub(super) fn run(opts: Options) -> Result<()> {
         ..Default::default()
     };
     let mut editor = Editor::new(d, modules);
-    editor.modern = !opts.classic;
     editor.house = opts.house;
     if editor.house {
         editor.d.house_view();
@@ -340,9 +322,7 @@ pub(super) fn run(opts: Options) -> Result<()> {
         native,
         Box::new(move |cc| {
             editor.setup(&cc.egui_ctx, reference.as_deref());
-            if editor.modern {
-                editor.start_studio(&cc.egui_ctx);
-            }
+            editor.start_studio(&cc.egui_ctx);
             Ok(Box::new(editor))
         }),
     )
@@ -352,14 +332,10 @@ impl Editor {
     fn new(d: Document, modules: Vec<String>) -> Self {
         let location = (d.view.x, d.view.y);
         Self {
-            modern: false,
             studio: Default::default(),
             links: Default::default(),
             d,
             modules,
-            icons: Vec::new(),
-            minimap_selected: None,
-            minimap_hover: None,
             edit: None,
             previous_title: String::new(),
             house: false,
@@ -368,11 +344,9 @@ impl Editor {
             controls: Default::default(),
             context: Default::default(),
             palette: Palette::default(),
-            tab_rows: [0, 1, 2],
             stroke: Stroke::default(),
             dirty: true,
             canvas: None,
-            mini: None,
             pending: None,
             exporting: None,
             save_name: String::new(),
@@ -522,11 +496,15 @@ impl Editor {
                     }
                 }
                 m.drag_to(a, mv.sel, target, off, mv.copy)?;
+            } else if released {
+                if let Selection::Script(tile) = mv.sel {
+                    self.pending = Some(Action::Marker(tile, Marker::tile(d.last_script)));
+                }
             }
         } else if let Some(brush) = &mut v.placement {
             brush.position(
                 pos,
-                if self.modern && self.studio.prefs.snap {
+                if self.studio.prefs.snap {
                     (0, 0)
                 } else {
                     (px - u - 40, py - w - 20)
@@ -546,20 +524,14 @@ impl Editor {
                     if let Some(j) = m.jump(x, y) {
                         d.remembered = Some(j);
                     }
-                    Marker::Jump(document::JumpDialog::new(a, d.remembered, true)?)
+                    Marker::Jump(document::JumpDialog::new(a, d.remembered)?)
                 } else {
-                    // Placement and editing are separate operations in 0040E720.
-                    if self.modern {
-                        let current = document::ScriptData::read(m, a, x, y);
-                        Marker::tile(if current.id == 0 {
-                            d.last_script
-                        } else {
-                            current
-                        })
+                    let current = document::ScriptData::read(m, a, x, y);
+                    Marker::tile(if current.id == 0 || mods.shift {
+                        d.last_script
                     } else {
-                        d.last_script.apply(m, a, x, y)?;
-                        Marker::tile(d.last_script)
-                    }
+                        current
+                    })
                 };
                 self.pending = Some(Action::Marker(pos, marker));
             }
@@ -591,12 +563,9 @@ impl Editor {
             && self.edit.is_none()
             && self.pending.is_none()
             && self.palette.page.is_none()
+            && self.terrain.is_none()
             && self.studio.cam.jump.is_none();
-        let scale = if self.modern {
-            self.camera_input(ui, area, available && r.hovered())
-        } else {
-            1.
-        };
+        let scale = self.camera_input(ui, area, available && r.hovered());
         let size = (size / scale).ceil();
         let v = &mut self.d.view;
         if (v.width, v.height) != (size.x as usize, size.y as usize) {
@@ -608,30 +577,20 @@ impl Editor {
             .interact_pos()
             .map(|p| (p - area.min) / scale)
             .map(|p| (p.x.floor() as i32, p.y.floor() as i32));
-        let save_area = egui::Rect::from_min_size(area.min, vec2(56., 56.));
         if r.secondary_clicked() && self.d.map.as_ref().is_some_and(|m| m.patrols.placing()) {
             self.dirty = true;
             self.context.target = None;
             let d = &mut self.d;
-            if self.modern {
-                self.status = d
-                    .complete_route()
-                    .err()
-                    .map(|e| format!("{e:#}"))
-                    .unwrap_or_default();
-            } else {
-                match d.map.as_mut().unwrap().finish_patrol(&mut d.assets) {
-                    Ok(true) => {}
-                    Ok(false) => self.status = "Waypoints Invalid".into(),
-                    Err(e) => self.status = format!("{e:#}"),
-                }
-            }
+            self.status = d
+                .complete_route()
+                .err()
+                .map(|e| format!("{e:#}"))
+                .unwrap_or_default();
         } else if available && !self.studio.review.original() && self.studio.room.draft.is_none() {
-            self.context.pointer(&r, px, &mut self.d, self.modern);
+            self.context.pointer(&r, px, &mut self.d);
         }
         let v = &mut self.d.view;
-        let active = available
-            && (self.modern || !mouse.interact_pos().is_some_and(|p| save_area.contains(p)));
+        let active = available;
         let over = active
             && (r.hovered() || r.is_pointer_button_down_on())
             && mouse.interact_pos().is_some_and(|p| area.contains(p));
@@ -650,7 +609,7 @@ impl Editor {
             v.hover = hover;
             self.dirty = true;
         }
-        if self.modern && (!over || self.palette.tool() != 1) {
+        if !over || self.palette.tool() != 1 {
             if v.terrain_preview.take().is_some() {
                 self.dirty = true;
             }
@@ -658,22 +617,14 @@ impl Editor {
                 self.studio.terrain.cancel_drag();
             }
         }
-        if !self.modern && over && v.top_down {
-            let wheel = ui.input(|i| i.raw_scroll_delta.y);
-            if wheel != 0. {
-                v.zoom = (v.zoom + wheel.signum() as i32 * 2).clamp(12, 64);
-                self.dirty = true;
-            }
-        }
         if let Some(p) = px.filter(|_| over) {
             if mouse.middle_down()
                 || (mouse.primary_down()
                     && (self.stroke.pan.is_some()
-                        || self.modern
-                            && ui.input(|i| i.key_down(egui::Key::Space))
+                        || ui.input(|i| i.key_down(egui::Key::Space))
                             && self.stroke.start.is_none()))
             {
-                if self.modern && self.stroke.pan.is_none() {
+                if self.stroke.pan.is_none() {
                     self.studio.cam.remember(&self.d);
                 }
                 ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -682,7 +633,7 @@ impl Editor {
                 }
             } else if self.studio.review.original() {
                 // Comparison is read-only. Navigation is handled above.
-            } else if self.modern {
+            } else {
                 if self.d.map.as_ref().is_some_and(|m| m.patrols.placing()) {
                     if mouse.primary_released() {
                         let d = &mut self.d;
@@ -696,7 +647,8 @@ impl Editor {
                         }
                         self.dirty = true;
                     }
-                } else if ui.input(|i| i.key_down(egui::Key::I)) && !ui.ctx().wants_keyboard_input()
+                } else if ui.input(|i| !i.modifiers.alt && i.key_down(egui::Key::I))
+                    && !ui.ctx().wants_keyboard_input()
                 {
                     if mouse.primary_pressed() {
                         if let Err(e) = self.sample_at(p) {
@@ -720,18 +672,9 @@ impl Editor {
                 } else {
                     self.studio_stroke(p, &mouse, mods);
                 }
-            } else if mouse.primary_pressed() || self.stroke.start.is_some() {
-                self.dirty = true;
-                if let Err(e) =
-                    self.stroke(p, mouse.primary_pressed(), mouse.primary_released(), mods)
-                {
-                    self.status = format!("{e:#}");
-                    self.clear_drag();
-                }
             }
         }
-        if self.modern
-            && !over
+        if !over
             && self
                 .studio
                 .room
@@ -739,19 +682,19 @@ impl Editor {
         {
             self.dirty = true;
         }
-        if self.modern && !over && self.studio.decor.clear(&mut self.d.view) {
+        if !over && self.studio.decor.clear(&mut self.d.view) {
             self.dirty = true;
         }
-        if self.modern && !over && self.d.view.placement.take().is_some() {
+        if !over && self.d.view.placement.take().is_some() {
             self.dirty = true;
         }
         if !active || (!mouse.middle_down() && !mouse.primary_down()) {
             self.stroke.pan = None;
         }
-        if self.modern && (!mouse.primary_down() || !active) {
+        if !mouse.primary_down() || !active {
             self.cancel_selection_drag();
         }
-        if self.modern && self.studio.gesture && (!mouse.primary_down() || !active) {
+        if self.studio.gesture && (!mouse.primary_down() || !active) {
             self.end_stroke(!over);
         }
         if self.stroke.start.is_some() && (!mouse.primary_down() || !active) {
@@ -771,12 +714,7 @@ impl Editor {
                         .review
                         .draw(d, self.studio.host.as_mut().and_then(|h| h.offer.as_mut()))
                 };
-                let m = d.map.as_mut().unwrap();
                 update_texture(ui, &mut self.canvas, "map", image);
-                if !self.modern {
-                    let mini = d.renderer.minimap(m, &mut d.assets, &d.view, 156, 153);
-                    update_texture(ui, &mut self.mini, "overview", pixels(156, 153, &mini));
-                }
                 ui.ctx().request_repaint();
             }
             self.dirty = false;
@@ -784,7 +722,7 @@ impl Editor {
         if let Some(canvas) = &self.canvas {
             show_texture(ui, canvas, area);
         }
-        if self.modern && !self.studio.review.original() {
+        if !self.studio.review.original() {
             self.selection_overlay(ui, area, scale);
         }
         self.context_menu(&r);
@@ -804,7 +742,7 @@ impl Editor {
             }
             self.controls.init_name = true;
         }
-        if self.modern && matches!(action, Action::Load(_)) && !self.d.untitled {
+        if matches!(action, Action::Load(_)) && !self.d.untitled {
             if let Err(e) = self.perform(ctx, action) {
                 self.status = format!("{e:#}");
             }
@@ -865,12 +803,11 @@ impl Editor {
             &action,
             Action::New
                 | Action::Load(_)
+                | Action::Reload(_)
                 | Action::Module(_)
                 | Action::Campaign(_)
                 | Action::Sized(..)
         ) {
-            self.minimap_selected = None;
-            self.minimap_hover = None;
             self.context = Default::default();
             self.terrain = None;
         }
@@ -888,11 +825,9 @@ impl Editor {
                 self.house = house;
                 self.links = Default::default();
                 self.studio.clear_module();
-                if self.modern {
-                    self.d.view.logical = true;
-                    self.d.view.blockers = false;
-                    self.d.view.sectors = false;
-                }
+                self.d.view.logical = true;
+                self.d.view.blockers = false;
+                self.d.view.sectors = false;
                 self.controls.reset_document();
                 self.light = [255; 3];
                 self.gold = 50;
@@ -900,10 +835,9 @@ impl Editor {
                 self.palette = Palette::default();
                 self.dirty = true;
                 self.canvas = None;
-                self.mini = None;
             }
-            Action::Load(name) if self.modern => self.switch_map(&name)?,
-            Action::Load(name) => self.d.load(&name)?,
+            Action::Reload(name) => self.reload_map(&name)?,
+            Action::Load(name) => self.switch_map(&name)?,
             Action::New => self.edit = Some(40003),
             Action::Sized(w, h, terrain) => {
                 self.studio.room.reset(&mut self.d.view);
@@ -946,46 +880,31 @@ impl Editor {
                 self.studio.forget_draft(&previous);
                 self.save_name.clear();
             }
-            Action::Marker((x, y), marker) => {
-                let m = self.d.map.as_mut().context("No map")?;
-                match marker {
-                    Marker::Jump(jump) if self.modern => {
-                        let dest = jump.destination()?;
-                        self.d
-                            .edit_map("Jump point", |m, _, _| m.set_jump(x, y, Some(dest)))?;
-                        self.d.remembered = Some(dest);
-                        self.dirty = true;
-                    }
-                    Marker::Jump(jump) => {
-                        self.d
-                            .finish_jump((x, y), jump.placing, Some(jump.destination()?))?
-                    }
-                    Marker::Script(s, None) => {
-                        if self.modern {
-                            self.d
-                                .edit_map("Tile script", |m, a, _| s.data.apply(m, a, x, y))?;
-                            self.dirty = true;
-                        } else {
-                            s.data.apply(m, &mut self.d.assets, x, y)?;
-                        }
-                        self.d.last_script = s.data.remember();
-                    }
-                    Marker::Script(s, Some(mut props)) => {
-                        props.script = s.data.id;
-                        props.flags = s.data.flags;
-                        props.counters = s.data.counters;
-                        if self.modern {
-                            self.d.edit_map("Sector script", |m, a, _| {
-                                m.set_sector_properties(a, x, y, props)
-                            })?;
-                            self.dirty = true;
-                        } else {
-                            self.apply_sector(40155, props, (x, y))?;
-                        }
-                    }
-                    Marker::Sector(id, p, _) => self.apply_sector(id, p, (x, y))?,
+            Action::Marker((x, y), marker) => match marker {
+                Marker::Jump(jump) => {
+                    let dest = jump.destination()?;
+                    self.d
+                        .edit_map("Jump point", |m, _, _| m.set_jump(x, y, Some(dest)))?;
+                    self.d.remembered = Some(dest);
+                    self.dirty = true;
                 }
-            }
+                Marker::Script(s, None) => {
+                    self.d
+                        .edit_map("Tile script", |m, a, _| s.apply(m, a, x, y))?;
+                    self.dirty = true;
+                    self.d.last_script = s.remember();
+                }
+                Marker::Script(s, Some(mut props)) => {
+                    props.script = s.id;
+                    props.flags = s.flags;
+                    props.counters = s.counters;
+                    self.d.edit_map("Sector script", |m, a, _| {
+                        m.set_sector_properties(a, x, y, props)
+                    })?;
+                    self.dirty = true;
+                }
+                Marker::Sector(id, p, _) => self.apply_sector(id, p, (x, y))?,
+            },
         }
         self.location = (self.d.view.x, self.d.view.y);
         self.status.clear();
@@ -1015,23 +934,23 @@ impl Editor {
             let height = 74. + (text.lines().count() as f32) * 15.;
             egui::Window::new(title.as_str())
                 .id(egui::Id::new(("tool_result", text.lines().count())))
-                .frame(classic::dialog_frame(ctx))
+                .frame(widgets::dialog_frame(ctx))
                 .default_pos(ctx.screen_rect().center() - vec2(width, height + 27.) * 0.5)
                 .default_size(vec2(width, height + 27.))
                 .title_bar(false)
                 .resizable(false)
                 .show(ctx, |ui| {
-                    classic::caption_bar(ui, title, width, &mut open);
+                    widgets::caption_bar(ui, title, width, &mut open);
                     let o = ui.cursor().min;
                     ui.set_min_size(vec2(width, height));
-                    classic::wrapped_text(
+                    widgets::wrapped_text(
                         ui,
-                        classic::rect(o, 11, 16, width as i32 - 22, height as i32 - 51),
+                        widgets::rect(o, 11, 16, width as i32 - 22, height as i32 - 51),
                         text,
                     );
-                    ok = classic::button(
+                    ok = widgets::button(
                         ui,
-                        classic::rect(o, (width as i32 - 75) / 2, height as i32 - 33, 75, 23),
+                        widgets::rect(o, (width as i32 - 75) / 2, height as i32 - 33, 75, 23),
                         "OK",
                         true,
                         false,
@@ -1054,17 +973,7 @@ impl Editor {
                         self.status = format!("{e:#}");
                     }
                 }
-                Some(false) => {
-                    if let Marker::Jump(j) = marker {
-                        if self.modern {
-                            return;
-                        }
-                        self.dirty = true;
-                        if let Err(e) = self.d.finish_jump(pos, j.placing, None) {
-                            self.status = format!("{e:#}");
-                        }
-                    }
-                }
+                Some(false) => {}
                 None => self.pending = Some(Action::Marker(pos, marker)),
             }
             return;
@@ -1073,6 +982,11 @@ impl Editor {
         let mut ok = false;
         egui::Modal::new("confirm".into()).show(ctx, |ui| {
             let accept = match &mut action {
+                Action::Reload(name) => {
+                    ui.heading(format!("Reload {name}?"));
+                    ui.label("Discard changes in this tab and reopen the saved map.");
+                    "Reload"
+                }
                 Action::CreateModule(name, _) => {
                     ui.heading(format!("Create module {name}?"));
                     "Create"
@@ -1116,19 +1030,8 @@ impl Editor {
             if let Err(e) = self.open_listing() {
                 self.status = format!("{e:#}");
             }
-        } else if self.d.campaign() && self.modern {
-            self.review_campaign();
         } else if self.d.campaign() {
-            match document::export_update(&mut self.d) {
-                Ok(Some(folder)) => {
-                    self.status = format!(
-                        "Exported {}. The map is still open with unsaved edits.",
-                        folder.display()
-                    )
-                }
-                Ok(None) => {}
-                Err(e) => self.status = format!("{e:#}"),
-            }
+            self.review_campaign();
         } else if self.d.untitled {
             self.controls.init_name = true;
             self.pending = Some(Action::SaveAs);
@@ -1137,167 +1040,6 @@ impl Editor {
         } else if let Some(m) = &self.d.map {
             self.studio.review = Default::default();
             self.studio.forget_draft(&m.info.name);
-        }
-    }
-    fn menu(&mut self, ui: &mut Ui) {
-        if self.native_menu(ui) {
-            return;
-        }
-        let mut action = None;
-        let mut save = false;
-        egui::menu::bar(ui, |ui| {
-            ui.menu_button("File", |ui| {
-                if ui.button("Load original interface...").clicked() {
-                    ui.close_menu();
-                    if let Some(path) = rfd::FileDialog::new()
-                        .set_title("Select WorldEd.exe 1.0.7.4")
-                        .pick_file()
-                    {
-                        self.setup(ui.ctx(), Some(&path));
-                        if self.controls.data.is_empty() {
-                            self.status = "Expected WorldEd.exe 1.0.7.4".into();
-                        }
-                    }
-                }
-                ui.menu_button("Module", |ui| {
-                    for name in &self.modules {
-                        if ui.selectable_label(&self.d.module == name, name).clicked() {
-                            action = Some(Action::Module(name.clone()));
-                            ui.close_menu();
-                        }
-                    }
-                });
-                if ui.button("New map").clicked() {
-                    action = Some(Action::New);
-                    ui.close_menu();
-                }
-                ui.menu_button("Open map", |ui| {
-                    egui::ScrollArea::vertical()
-                        .max_height(380.)
-                        .show(ui, |ui| {
-                            for m in &self.d.maps {
-                                if ui.button(&m.name).clicked() {
-                                    action = Some(Action::Load(m.name.clone()));
-                                    ui.close_menu();
-                                }
-                            }
-                        });
-                });
-                if ui.button("Save").clicked() {
-                    save = true;
-                    ui.close_menu();
-                }
-                if ui.button("Save as…").clicked() {
-                    action = Some(Action::SaveAs);
-                    ui.close_menu();
-                }
-                for (id, title) in document::MODES {
-                    if ui.button(title).clicked() {
-                        action = Some(Action::Campaign(id == 41002));
-                        ui.close_menu();
-                    }
-                }
-                if ui.button("Exit").clicked() {
-                    action = Some(Action::Quit);
-                    ui.close_menu();
-                }
-            });
-            ui.menu_button("Edit", |ui| {
-                for (i, (tab, tools)) in TABS.iter().enumerate() {
-                    ui.menu_button(*tab, |ui| {
-                        for &t in *tools {
-                            if ui.button(NAMES[t]).clicked() {
-                                self.palette.tab = i;
-                                self.palette.activate(&mut self.d, t);
-                                ui.close_menu();
-                            }
-                        }
-                    });
-                }
-            });
-            ui.menu_button("View", |ui| {
-                let v = &mut self.d.view;
-                for (name, flag) in [
-                    ("Grid", &mut v.grid),
-                    ("Crosshair", &mut v.crosshair),
-                    ("Sectors", &mut v.sectors),
-                    ("Tile blockers", &mut v.blockers),
-                    ("Tiles", &mut v.tiles),
-                    ("Roofs", &mut v.roofs),
-                    ("Lights", &mut v.lights),
-                    ("Ambient", &mut v.ambient),
-                    ("Objects", &mut v.objects),
-                    ("Walls", &mut v.walls),
-                    ("Portals", &mut v.portals),
-                    ("Scenery", &mut v.scenery),
-                    ("Items", &mut v.items),
-                    ("Critters", &mut v.critters),
-                    ("Scripts", &mut v.scripts),
-                    ("Jump points", &mut v.jumps),
-                    ("Game window", &mut v.game_window),
-                ] {
-                    self.dirty |= ui.checkbox(flag, name).changed();
-                }
-            });
-            ui.menu_button("Tools", |ui| {
-                if ui.button("ScrEditor…").clicked() {
-                    if let Err(e) = self.d.launch_scripts() {
-                        self.status = format!("{e:#}");
-                    }
-                    ui.close_menu();
-                }
-                if ui.button("Export terrain…").clicked() {
-                    if let (Some(m), Some(path)) = (
-                        &self.d.map,
-                        rfd::FileDialog::new()
-                            .set_file_name("terrain.bmp")
-                            .save_file(),
-                    ) {
-                        self.status = render::export_terrain(&path, m, &mut self.d.assets)
-                            .map_or_else(|e| format!("{e:#}"), |_| "Terrain exported".into());
-                    }
-                    ui.close_menu();
-                }
-            });
-            ui.menu_button("Help", |ui| {
-                ui.label(TITLE);
-                ui.label("Use the numeric keypad or drag with the middle button to pan.");
-                ui.label("Hold Ctrl for single tiles or to copy a selection.");
-            });
-        });
-        if save {
-            self.save();
-        }
-        if let Some(action) = action {
-            self.request(ui.ctx(), action);
-        }
-    }
-    fn keys(&mut self, ctx: &Ctx) {
-        if self.context.busy()
-            || self.listing.is_some()
-            || self.edit.is_some()
-            || ctx.wants_keyboard_input()
-            || self.pending.is_some()
-            || self.palette.page.is_some()
-        {
-            return;
-        }
-        use egui::Key::*;
-        self.shortcuts(ctx);
-        for (key, n) in [
-            (Num1, 1),
-            (Num2, 2),
-            (Num3, 3),
-            (Num4, 4),
-            (Num6, 6),
-            (Num7, 7),
-            (Num8, 8),
-            (Num9, 9),
-        ] {
-            // Count OS repeats, not rendered frames. A quick press and release can share one frame.
-            for _ in 0..ctx.input(|i| i.num_presses(key)) {
-                self.pan(document::keypad(96 + n, self.controls.speed).unwrap());
-            }
         }
     }
     fn draw(&mut self, ctx: &Ctx) {
@@ -1311,15 +1053,8 @@ impl Editor {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.request(ctx, Action::Quit);
         }
-        if self.modern {
-            self.poll_links(ctx);
-        }
-        if self.modern {
-            self.workspace(ctx);
-        } else {
-            self.keys(ctx);
-            self.classic(ctx);
-        }
+        self.poll_links(ctx);
+        self.workspace(ctx);
         self.dialog(ctx);
         self.draw_listing(ctx);
         if let Some(job) = &mut self.exporting {
@@ -1410,12 +1145,49 @@ mod tests {
         }
     }
     #[test]
+    fn revert_only_reloads_the_requested_tab_and_home_respects_modals() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut d = Document::open(temp.path(), "Fixture")?;
+        for name in ["Home", "Annex"] {
+            d.blank()?;
+            d.save(Some(name))?;
+        }
+        let mut e = Editor::new(d, vec!["Fixture".into()]);
+        let ctx = Ctx::default();
+        for name in ["Annex", "Home"] {
+            e.switch_map(name)?;
+            e.d.edit_map("Start", |m, _, _| m.set_start(10, 12))?;
+        }
+        e.execute(&ctx, 40007, String::new());
+        assert!(matches!(e.pending, Some(Action::Reload(_))));
+        let old = (e.d.view.x, e.d.view.y);
+        press(&mut e, &ctx, egui::Key::Home);
+        assert_eq!((e.d.view.x, e.d.view.y), old);
+        press(&mut e, &ctx, egui::Key::Escape);
+        assert!(e.d.map.as_ref().unwrap().has_edits());
+        e.execute(&ctx, 40007, String::new());
+        let reload = e.pending.take().unwrap();
+        e.perform(&ctx, reload)?;
+        assert!(!e.d.map.as_ref().unwrap().has_edits());
+        assert!(e.studio.has_edits());
+        press(&mut e, &ctx, egui::Key::Home);
+        assert_eq!((e.d.view.x, e.d.view.y), (64, 64));
+        e.switch_map("Annex")?;
+        assert!(e.d.map.as_ref().unwrap().has_edits());
+        e.d.undo()?;
+        assert!(!e.d.map.as_ref().unwrap().has_edits());
+        for (id, speed) in [(40046, 200.), (40047, 400.), (40048, 650.), (40049, 1300.)] {
+            e.execute(&ctx, id, String::new());
+            assert_eq!(e.studio.prefs.speed, speed);
+        }
+        Ok(())
+    }
+    #[test]
     fn studio_pans_during_key_holds_and_stops_on_release_or_dialog() -> Result<()> {
         let temp = tempfile::tempdir()?;
         let mut d = Document::open(temp.path(), "")?;
         d.blank()?;
         let mut e = Editor::new(d, vec![]);
-        e.modern = true;
         let ctx = Ctx::default();
         for _ in 0..3 {
             frame(&mut e, &ctx, vec![]);
@@ -1450,64 +1222,6 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn minimap_hover_selection_and_location_are_separate() -> Result<()> {
-        let temp = tempfile::tempdir()?;
-        let mut d = Document::open(temp.path(), "Fixture")?;
-        d.blank()?;
-        let mut e = Editor::new(d, vec!["Fixture".into()]);
-        let ctx = Ctx::default();
-        e.setup(&ctx, None);
-        for _ in 0..3 {
-            frame(&mut e, &ctx, vec![]);
-        }
-        let point = |x, y| vec![Event::PointerMoved(egui::pos2(x, y))];
-        frame(&mut e, &ctx, point(614., 416.));
-        assert_eq!(e.location, (2047, 2049));
-        frame(&mut e, &ctx, point(10., 560.));
-        assert_eq!(e.minimap_hover, Some((61, 0)));
-        assert_eq!(e.minimap_selected, None);
-        click(&mut e, &ctx, 84., 644.);
-        assert_eq!(e.minimap_selected, Some((31, 35)));
-        assert_eq!((e.d.view.x, e.d.view.y), (2016, 2272));
-        frame(&mut e, &ctx, point(138., 674.));
-        assert_eq!(e.minimap_selected, Some((31, 35)));
-        assert_eq!(e.minimap_hover, Some((9, 48)));
-        assert_eq!(e.location, (2047, 2049));
-        frame(&mut e, &ctx, point(534., 416.));
-        assert_eq!(e.location, (2016, 2272));
-        Ok(())
-    }
-
-    #[test]
-    fn edit_tab_remembers_which_select_button_was_pressed() -> Result<()> {
-        let temp = tempfile::tempdir()?;
-        let mut d = Document::open(temp.path(), "Fixture")?;
-        d.blank()?;
-        let mut e = Editor::new(d, vec!["Fixture".into()]);
-        let ctx = Ctx::default();
-        e.setup(&ctx, None);
-        for _ in 0..3 {
-            frame(&mut e, &ctx, vec![]);
-        }
-        for (x, y, tab, slot, tool) in [
-            (63., 101., 0, 1, 3),
-            (135., 179., 0, 11, 0),
-            (112., 68., 1, 0, 0),
-            (37., 68., 0, 11, 0),
-            (27., 101., 0, 0, 0),
-            (37., 31., 2, 0, 0),
-            (37., 48., 0, 0, 0),
-            (37., 31., 3, 0, 0),
-            (112., 68., 4, 0, 0),
-            (37., 48., 0, 0, 0),
-        ] {
-            click(&mut e, &ctx, x, y);
-            let p = &e.palette;
-            assert_eq!((p.tab, p.slots[p.tab], p.tool()), (tab, slot, tool));
-        }
-        Ok(())
-    }
-    #[test]
     fn script_flags_counters_and_mode_change_are_transactional() -> Result<()> {
         use document::ScriptData;
         let ctx = Ctx::default();
@@ -1527,18 +1241,7 @@ mod tests {
         for _ in 0..3 {
             frame(&mut e, &ctx, vec![]);
         }
-        click(&mut e, &ctx, 438., 391.);
-        let Some(Action::Marker(_, Marker::Script(ref s, _))) = e.pending else {
-            panic!("missing script number dialog")
-        };
-        assert_eq!(s.number, Some(71));
-        click(&mut e, &ctx, 495., 396.);
-        let Some(Action::Marker(_, Marker::Script(ref s, _))) = e.pending else {
-            panic!("missing script data dialog")
-        };
-        assert_eq!(s.number, None);
-        frame(&mut e, &ctx, vec![]);
-        click(&mut e, &ctx, 655., 370.);
+        press(&mut e, &ctx, egui::Key::Escape);
         assert!(e.pending.is_none());
         assert!(!e.d.map.as_mut().unwrap().has_script(&mut e.d.assets, 9, 10));
         e.perform(&ctx, Action::Marker((9, 10), Marker::tile(script)))?;
@@ -1567,7 +1270,6 @@ mod tests {
         let mut e = Editor::new(d, vec!["Fixture".into()]);
         let ctx = Ctx::default();
         e.setup(&ctx, None);
-        e.palette.tab = 0;
         e.palette.activate(&mut e.d, 16);
         let place = |e: &mut Editor, y: i32| -> Result<()> {
             let (x0, y0) = e.d.view.origin(e.d.view.x, y);
@@ -1622,7 +1324,6 @@ mod tests {
         assert!(e.pending.is_none());
         assert_eq!(e.d.remembered, Some(wanted));
         assert!(!e.d.map.as_ref().unwrap().has_jump(512, 513));
-        e.d.finish_jump((512, 512), false, None)?;
         assert_eq!(e.d.map.as_ref().unwrap().jump(512, 512), Some(wanted));
         e.palette.activate(&mut e.d, 0);
         let (u, v) = e.d.view.origin(512, 512);
@@ -1639,12 +1340,12 @@ mod tests {
         e.d.center(514, 514);
         place(&mut e, 514)?;
         click(&mut e, &ctx, 548., 493.);
-        assert!(!e.d.map.as_ref().unwrap().has_jump(514, 514));
+        assert_eq!(e.d.map.as_ref().unwrap().jump(514, 514), Some(wanted));
         Ok(())
     }
 
     #[test]
-    fn picking_a_script_sets_the_brush_and_cancel_keeps_the_placement() -> Result<()> {
+    fn picking_a_script_sets_the_brush_and_cancel_preserves_the_map() -> Result<()> {
         use document::ScriptData;
         let temp = tempfile::tempdir()?;
         std::fs::create_dir_all(temp.path().join("data/terrain"))?;
@@ -1662,63 +1363,65 @@ mod tests {
         let ctx = Ctx::default();
         e.setup(&ctx, None);
         e.d.center(9, 10);
-        e.palette.tab = 0;
         for (tool, y) in [(0, 10), (21, 11)] {
             e.palette.activate(&mut e.d, tool);
             let (x0, y0) = e.d.view.origin(9, y);
             let at = (x0 + 40, y0 + 20);
             e.stroke(at, true, false, Default::default())?;
-            e.stroke(at, false, true, Default::default())?;
-            e.stroke = Default::default();
+            assert!(e.pending.is_none());
+            e.stroke(at, false, true, egui::Modifiers::SHIFT)?;
+            if tool == 0 {
+                assert!(
+                    matches!(e.pending.take(),Some(Action::Marker((9,10),Marker::Script(data,None))) if data==copied)
+                );
+            }
+            e.clear_drag();
             assert_eq!(e.d.last_script, copied);
         }
         let Some(Action::Marker(_, Marker::Script(ref mut dialog, _))) = e.pending else {
             panic!("missing dialog")
         };
-        dialog.number = Some(0);
-        assert_eq!(dialog.cancel(), Some(false));
+        assert_eq!(*dialog, copied);
+        press(&mut e, &ctx, egui::Key::Escape);
+        assert!(e.pending.is_none());
         let m = e.d.map.as_mut().unwrap();
-        for y in [10, 11] {
-            assert_eq!(ScriptData::read(m, &mut e.d.assets, 9, y), copied);
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn native_keypad_counts_os_repeats_and_respects_dialogs() -> Result<()> {
-        let ctx = Ctx::default();
-        let mut d = Document::open(Path::new("nonexistent-worlded-fixture"), "Fixture")?;
-        d.blank()?;
-        let mut e = Editor::new(d, vec!["Fixture".into()]);
-        e.setup(&ctx, None);
-        frame(&mut e, &ctx, vec![]);
-        let key = |pressed: bool, repeat: bool| Event::Key {
-            key: egui::Key::Num8,
-            physical_key: Some(egui::Key::Num8),
-            pressed,
-            repeat,
-            modifiers: Default::default(),
+        assert_eq!(ScriptData::read(m, &mut e.d.assets, 9, 10), copied);
+        assert_eq!(
+            ScriptData::read(m, &mut e.d.assets, 9, 11),
+            ScriptData::initial()
+        );
+        e.palette.activate(&mut e.d, 0);
+        let (x, y) = e.d.view.origin(9, 10);
+        let start = (x + 40, y + 20);
+        let dest = (x + 40, y + 100);
+        let mut stroke = |pressed: bool, at: Tile| {
+            let _ = ctx.run(
+                RawInput {
+                    events: vec![Event::PointerButton {
+                        pos: egui::pos2(at.0 as f32, at.1 as f32),
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    }],
+                    ..Default::default()
+                },
+                |ctx| {
+                    let mouse = ctx.input(|i| i.pointer.clone());
+                    e.studio_stroke(at, &mouse, Default::default());
+                },
+            );
         };
-        let mut expected = render::View {
-            x: e.d.view.x,
-            y: e.d.view.y,
-            ..Default::default()
-        };
-        let position = |v: &render::View| (v.x, v.y, v.shift);
-        for events in [
-            vec![key(true, false)],
-            vec![key(true, true)],
-            vec![key(true, true), key(false, false)],
-        ] {
-            frame(&mut e, &ctx, events);
-            document::pan(&mut expected, 4096, 4096, document::keypad(104, 3).unwrap());
-            assert_eq!(position(&e.d.view), position(&expected));
-            frame(&mut e, &ctx, vec![]);
-            assert_eq!(position(&e.d.view), position(&expected));
-        }
-        e.edit = Some(40179);
-        frame(&mut e, &ctx, vec![key(true, false), key(false, false)]);
-        assert_eq!(position(&e.d.view), position(&expected));
+        stroke(true, start);
+        stroke(false, dest);
+        assert!(e.pending.is_none());
+        let m = e.d.map.as_mut().unwrap();
+        assert_eq!(ScriptData::read(m, &mut e.d.assets, 11, 12), copied);
+        assert!(!m.has_script(&mut e.d.assets, 9, 10));
+        e.d.undo()?;
+        assert_eq!(
+            ScriptData::read(e.d.map.as_mut().unwrap(), &mut e.d.assets, 9, 10),
+            copied
+        );
         Ok(())
     }
 
@@ -1780,7 +1483,6 @@ mod tests {
                 "West Two".into(),
             ],
         );
-        e.modern = true;
         let ctx = Ctx::default();
         e.setup(&ctx, None);
         e.edit = Some(40179);
@@ -1799,47 +1501,6 @@ mod tests {
     }
 
     #[test]
-    fn opening_list_handles_keys_until_name_field_takes_focus() -> Result<()> {
-        let ctx = Ctx::default();
-        let mut d = Document::open(Path::new("nonexistent-worlded-fixture"), "Fixture")?;
-        d.blank()?;
-        let mut e = Editor::new(d, (0..21).rev().map(|n| format!("Demo {n:02}")).collect());
-        e.shot = None;
-        e.setup(&ctx, None);
-        e.edit = Some(40179);
-        for _ in 0..3 {
-            frame(&mut e, &ctx, vec![]);
-        }
-        use egui::Key::*;
-        let initial = (e.d.view.x, e.d.view.y);
-        assert_eq!(e.controls.name, "Demo 00");
-        for (key, index) in [
-            (ArrowDown, 1),
-            (End, 20),
-            (ArrowDown, 20),
-            (ArrowUp, 19),
-            (PageUp, 12),
-            (Home, 0),
-            (PageDown, 7),
-        ] {
-            press(&mut e, &ctx, key);
-            assert_eq!(e.controls.name, format!("Demo {index:02}"));
-        }
-        press(&mut e, &ctx, Tab);
-        press(&mut e, &ctx, Home);
-        frame(&mut e, &ctx, vec![Event::Text("Pré".into())]);
-        assert_eq!(e.controls.name, "PréDemo 07");
-        // Clicking the scroll bar gives the list, not the text box, the next key.
-        click(&mut e, &ctx, 581., 315.);
-        press(&mut e, &ctx, End);
-        assert_eq!(e.controls.name, "Demo 20");
-        assert_eq!((e.d.view.x, e.d.view.y), initial);
-        press(&mut e, &ctx, Escape);
-        assert_eq!(e.edit, None);
-        Ok(())
-    }
-
-    #[test]
     fn cancel_gold_and_light_keeps_previous_values() -> Result<()> {
         let ctx = Ctx::default();
         let mut d = Document::open(Path::new("nonexistent-worlded-fixture"), "Fixture")?;
@@ -1851,9 +1512,8 @@ mod tests {
         for _ in 0..3 {
             frame(&mut e, &ctx, vec![]);
         }
-        click(&mut e, &ctx, 517., 391.);
-        assert_eq!(e.controls.pending_gold, 60);
-        click(&mut e, &ctx, 483., 433.);
+        e.controls.pending_gold = 60;
+        press(&mut e, &ctx, egui::Key::Escape);
         assert!(e.edit.is_none());
         assert_eq!(e.gold, 50);
 
@@ -1881,29 +1541,6 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn native_panel_routes_real_button_rectangles() -> Result<()> {
-        let ctx = Ctx::default();
-        let mut d = Document::open(Path::new("nonexistent-worlded-fixture"), "Fixture")?;
-        d.blank()?;
-        let mut e = Editor::new(d, vec!["Fixture".into()]);
-        e.shot = None;
-        e.setup(&ctx, None);
-        for _ in 0..3 {
-            frame(&mut e, &ctx, vec![]);
-        }
-        assert_eq!((e.d.view.width, e.d.view.height), (732, 780));
-        click(&mut e, &ctx, 77., 31.);
-        assert_eq!(e.palette.tab, 2);
-        click(&mut e, &ctx, 99., 101.);
-        assert_eq!(e.palette.tool(), 1);
-        click(&mut e, &ctx, 120., 455.);
-        assert!(e.d.view.top_down);
-        click(&mut e, &ctx, 192., 42.);
-        assert!(matches!(e.pending, Some(Action::SaveAs)));
-        assert!(!e.d.map.as_ref().unwrap().has_edits());
-        Ok(())
-    }
-    #[test]
     #[ignore = "requires local Arcanum game data"]
     fn installed_native_editor_controls() -> Result<()> {
         let ctx = Ctx::default();
@@ -1915,18 +1552,19 @@ mod tests {
         let mut e = Editor::new(d, vec![module]);
         e.shot = None;
         e.setup(&ctx, Some(&reference));
-        assert_eq!(e.icons.len(), 26);
+        e.controls.check_reference_commands();
         let exe = std::fs::read(&reference)?;
-        for tab in 0..5 {
-            for slot in 0..12 {
-                let offset = 0x1762d0 + 56 * tab + 4 * slot;
-                let id = i32::from_le_bytes(exe[offset..offset + 4].try_into()?);
-                assert_eq!(
-                    Palette::slot_tool(tab, slot),
-                    usize::try_from(id).ok(),
-                    "tab {tab} slot {slot}"
-                );
+        for (tab, (_, tools)) in TABS.iter().enumerate() {
+            let base = 0x1762d0 + 56 * tab;
+            let mut found = Vec::new();
+            for bytes in exe[base..base + 48].chunks_exact(4) {
+                if let Ok(id) = usize::try_from(i32::from_le_bytes(bytes.try_into()?)) {
+                    if !found.contains(&id) {
+                        found.push(id);
+                    }
+                }
             }
+            assert_eq!(found, *tools);
         }
         for (tool, label) in NAMES.iter().enumerate() {
             if let Some(kind) = palette::tool_kind(tool) {
@@ -1937,48 +1575,14 @@ mod tests {
                 assert_eq!(*label, expected, "prototype title for tool {tool}");
             }
         }
-        for (x, house) in [(380., false), (520., true)] {
-            e.edit = Some(40179);
-            for _ in 0..3 {
-                frame(&mut e, &ctx, vec![]);
-            }
-            click(&mut e, &ctx, x, 255.);
-            assert!(e.d.campaign(), "{} {}", e.d.module, e.status);
-            assert_eq!(e.house, house);
-            assert_eq!(e.d.view.top_down, house);
-            assert!(e.edit.is_none());
-        }
-        let name = e.modules[0].clone();
-        e.perform(&ctx, Action::Module(name))?;
-        assert!(!e.house);
-        for _ in 0..3 {
-            frame(&mut e, &ctx, vec![]);
-        }
-        click(&mut e, &ctx, 77., 31.);
-        click(&mut e, &ctx, 27., 161.);
-        assert_eq!(e.palette.tool(), 9);
+        e.palette.activate(&mut e.d, 9);
         assert_eq!(e.palette.ids.len(), 23);
-        click(&mut e, &ctx, 48., 414.);
-        assert_eq!(e.palette.page, Some(0));
-        for _ in 0..4 {
-            frame(&mut e, &ctx, vec![]);
-        }
-        click(&mut e, &ctx, 403., 545.);
-        assert_eq!(e.palette.page, Some(10));
-        click(&mut e, &ctx, 403., 545.);
-        assert_eq!(e.palette.page, Some(20));
-        click(&mut e, &ctx, 548., 545.);
-        assert_eq!(e.palette.page, None);
+        e.palette.selected = 20;
+        e.palette.page = Some(20);
+        frame(&mut e, &ctx, vec![]);
+        press(&mut e, &ctx, egui::Key::Enter);
         assert_eq!(e.palette.variant(), 20);
-        click(&mut e, &ctx, 48., 414.);
-        assert_eq!(e.palette.page, Some(0));
-        assert_eq!(e.palette.selected, 0);
-        for _ in 0..4 {
-            frame(&mut e, &ctx, vec![]);
-        }
-        click(&mut e, &ctx, 625., 545.);
         assert_eq!(e.palette.page, None);
-        assert_eq!(e.palette.variant(), 20);
         e.prototype()?;
         frame(&mut e, &ctx, vec![]);
         assert!(e.context.busy());

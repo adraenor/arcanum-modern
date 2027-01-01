@@ -472,7 +472,7 @@ pub fn run() -> bool {
             "--module" | "--map" | "--game" | "--reference" => {
                 it.next();
             }
-            "--classic" | "--portable" | "--campaign" | "--house" | "-unassigned" => (),
+            "--campaign" | "--house" | "-unassigned" => (),
             _ if s.starts_with("-mod:") => (),
             _ => {
                 headless = true;

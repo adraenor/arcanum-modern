@@ -6,8 +6,6 @@ pub mod operations {
     include!(concat!(env!("OUT_DIR"), "/operations.rs"));
 }
 pub mod commands_api;
-#[cfg(windows)]
-mod desktop;
 pub mod document;
 pub mod history;
 pub mod landmarks;
@@ -29,8 +27,6 @@ struct Options {
     reference: Option<PathBuf>,
     module: String,
     map: Option<String>,
-    portable: bool,
-    classic: bool,
     house: bool,
 }
 fn installed_file(dir: &std::path::Path, name: &str) -> Option<PathBuf> {
@@ -46,8 +42,6 @@ fn installed_file(dir: &std::path::Path, name: &str) -> Option<PathBuf> {
 }
 fn options() -> Result<Options> {
     let mut root = None;
-    let mut portable = false;
-    let mut classic = false;
     let mut house = false;
     let mut donor = None;
     let mut module = String::new();
@@ -55,8 +49,6 @@ fn options() -> Result<Options> {
     let mut args = env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
-            "--portable" => portable = true,
-            "--classic" => classic = true,
             "--campaign" | "--house" => {
                 house = arg == "--house";
                 map = Some(map::updates::housing::MAIN_MAP.to_string());
@@ -112,8 +104,6 @@ fn options() -> Result<Options> {
         reference: donor,
         module,
         map,
-        portable,
-        classic,
         house,
     })
 }
@@ -127,13 +117,6 @@ fn start() -> Result<()> {
             .eq_ignore_ascii_case("arcanum1.dat")),
         "Missing arcanum1.dat"
     );
-    #[cfg(not(windows))]
-    let _ = opts.portable;
-    #[cfg(windows)]
-    if opts.classic && !opts.portable && opts.reference.is_some() {
-        desktop::run(opts);
-        return Ok(());
-    }
     portable::run(opts)
 }
 pub fn run() {

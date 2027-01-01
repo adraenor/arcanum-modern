@@ -38,9 +38,9 @@ impl Inventory {
             .collapsible(false)
             .resizable(false)
             .title_bar(false)
-            .frame(classic::dialog_frame(ctx))
+            .frame(widgets::dialog_frame(ctx))
             .show(ctx, |ui| {
-                classic::caption_bar(ui, title, size.x, &mut open);
+                widgets::caption_bar(ui, title, size.x, &mut open);
                 ui.style_mut().override_font_id = Some(egui::FontId::proportional(11.));
                 let o = ui.cursor().min;
                 let area = |x, y, w, h| rect(o, unit_x(x), unit_y(y), unit_x(w), unit_y(h));
@@ -88,7 +88,7 @@ impl Inventory {
                         area(5 + 100 * column as i32, 15, 94, 152)
                     };
                     ui.painter().rect_filled(r, 0., Color32::WHITE);
-                    classic::bevel(ui, r, true);
+                    widgets::bevel(ui, r, true);
                     ui.scope_builder(egui::UiBuilder::new().max_rect(r.shrink(2.)), |ui| {
                         ui.spacing_mut().item_spacing = vec2(0., 0.);
                         ui.spacing_mut().button_padding = vec2(2., 0.);

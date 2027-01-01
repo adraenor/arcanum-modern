@@ -75,6 +75,13 @@ pub(super) fn wrapped_text(ui: &Ui, r: Rect, s: &str) {
 
 // Draw the client chrome ourselves so DLU coordinates and the footer stay
 // aligned regardless of the host window manager or system decorations.
+// The original dialog resources draw their own black labels, white
+// inputs and beveled buttons. Keep their background local to the form.
+pub(super) fn dialog_frame(ctx: &Ctx) -> egui::Frame {
+    egui::Frame::window(&ctx.style())
+        .fill(FACE)
+        .inner_margin(0.)
+}
 pub(super) fn caption_bar(ui: &mut Ui, title: &str, width: f32, open: &mut bool) {
     dialog_caption(ui, title, width, Some(open));
 }
@@ -111,6 +118,12 @@ pub(super) fn dialog_caption(ui: &mut Ui, title: &str, width: f32, open: Option<
             INK,
         );
     let visual = ui.visuals_mut();
+    if visual.dark_mode {
+        *visual = egui::Visuals::light();
+        visual.panel_fill = FACE;
+        visual.window_fill = FACE;
+        visual.override_text_color = Some(INK);
+    }
     for state in [
         &mut visual.widgets.inactive,
         &mut visual.widgets.hovered,
@@ -960,7 +973,7 @@ impl Palette {
             .default_pos(ctx.screen_rect().center() - vec2(235., if art { 212. } else { 175. }))
             .resizable(false)
             .collapsible(false)
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(0.))
+            .frame(dialog_frame(ctx))
             .show(ctx, |ui| {
                 let (w, h) = if art { (465, 406) } else { (462, 320) };
                 caption_bar(ui, &title, w as f32, &mut open);
@@ -1222,4 +1235,21 @@ impl Terrain {
                 }
             });
     }
+}
+
+#[test]
+fn legacy_controls_keep_a_readable_palette_inside_a_dark_workspace() {
+    let ctx = Ctx::default();
+    ctx.set_visuals(egui::Visuals::dark());
+    let _ = ctx.run(Default::default(), |ctx| {
+        let frame = dialog_frame(ctx);
+        assert_eq!(frame.fill, FACE);
+        egui::Window::new("Dialog").frame(frame).show(ctx, |ui| {
+            dialog_caption(ui, "Title", 240., None);
+            assert!(!ui.visuals().dark_mode);
+            assert_eq!(ui.visuals().text_color(), INK);
+            assert_eq!(ui.visuals().widgets.inactive.bg_fill, WHITE);
+        });
+        assert!(ctx.style().visuals.dark_mode);
+    });
 }

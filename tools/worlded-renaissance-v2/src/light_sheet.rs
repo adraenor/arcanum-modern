@@ -35,7 +35,7 @@ impl LightSheet {
             .resizable(false)
             .default_size(vec2(324., 280.))
             .default_pos(ctx.screen_rect().center() - vec2(162., 140.))
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(0.))
+            .frame(classic::dialog_frame(ctx))
             .show(ctx, |ui| {
                 caption_bar(ui, "Edit Light", 324., &mut open);
                 let o = ui.cursor().min;

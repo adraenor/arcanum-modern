@@ -65,7 +65,7 @@ impl Editor {
         let mut export = false;
         let title = "Edwin Harrow — New property";
         let size = vec2(606., 462.).min(ctx.screen_rect().size() - vec2(36., 88.));
-        egui::Window::new(title).frame(egui::Frame::window(&ctx.style()).inner_margin(0.))
+        egui::Window::new(title).frame(classic::dialog_frame(ctx))
             .default_size(size+vec2(0.,30.)).default_pos(ctx.screen_rect().center()-size*0.5-vec2(0.,15.))
             .title_bar(false).resizable(false).show(ctx,|ui|{
             classic::caption_bar(ui,title,size.x,&mut open);

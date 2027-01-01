@@ -1013,7 +1013,7 @@ impl Editor {
             let height = 74. + (text.lines().count() as f32) * 15.;
             egui::Window::new(title.as_str())
                 .id(egui::Id::new(("tool_result", text.lines().count())))
-                .frame(egui::Frame::window(&ctx.style()).inner_margin(0.))
+                .frame(classic::dialog_frame(ctx))
                 .default_pos(ctx.screen_rect().center() - vec2(width, height + 27.) * 0.5)
                 .default_size(vec2(width, height + 27.))
                 .title_bar(false)

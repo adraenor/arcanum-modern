@@ -38,7 +38,7 @@ impl Inventory {
             .collapsible(false)
             .resizable(false)
             .title_bar(false)
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(0.))
+            .frame(classic::dialog_frame(ctx))
             .show(ctx, |ui| {
                 classic::caption_bar(ui, title, size.x, &mut open);
                 ui.style_mut().override_font_id = Some(egui::FontId::proportional(11.));

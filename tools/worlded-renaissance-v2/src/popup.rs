@@ -124,7 +124,7 @@ impl Popup {
             .default_size(size + vec2(0., 30.))
             .collapsible(false)
             .title_bar(false)
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(0.))
+            .frame(classic::dialog_frame(ctx))
             .resizable(false)
             .default_pos(ctx.screen_rect().center() - size * 0.5 - vec2(0., 15.))
             .show(ctx, |ui| {

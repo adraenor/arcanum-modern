@@ -975,7 +975,7 @@ impl Sheet {
         egui::Window::new(&self.layout.title)
             .default_size(sheet_size + vec2(0., 30.))
             .title_bar(false)
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(0.))
+            .frame(classic::dialog_frame(ctx))
             .default_pos(ctx.screen_rect().center() - sheet_size * 0.5 - vec2(0., 15.))
             .collapsible(false)
             .resizable(false)

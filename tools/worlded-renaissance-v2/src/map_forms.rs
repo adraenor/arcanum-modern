@@ -174,7 +174,7 @@ impl Editor {
         let mut ok = false;
         let mut cancel = false;
         egui::Window::new(title)
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(0.))
+            .frame(classic::dialog_frame(ctx))
             .default_size(vec2(w as f32, h as f32 + 30.))
             .default_pos(ctx.screen_rect().center() - vec2(w as f32, h as f32 + 30.) * 0.5)
             .title_bar(false)
@@ -403,7 +403,7 @@ impl Editor {
             .resizable(false)
             .default_size(vec2(222., 236.))
             .default_pos(ctx.screen_rect().center() - vec2(111., 118.))
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(0.))
+            .frame(classic::dialog_frame(ctx))
             .show(ctx, |ui| {
                 caption_bar(ui, "New Map", 222., &mut open);
                 let o = ui.cursor().min;

@@ -120,7 +120,7 @@ impl Editor {
         egui::Window::new("Townmaps")
             .title_bar(false)
             .resizable(false)
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(0.))
+            .frame(classic::dialog_frame(ctx))
             .anchor(egui::Align2::CENTER_CENTER, vec2(0., 0.))
             .show(ctx, |ui| {
                 classic::dialog_caption(ui, &name, 300., None);

@@ -451,7 +451,7 @@ impl Editor {
         let (w, h) = (379, if saving { 130 } else { 113 });
         egui::Window::new(caption.as_str())
             .id(egui::Id::new(("townmap_prompt", &caption)))
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(0.))
+            .frame(classic::dialog_frame(ctx))
             .default_pos(ctx.screen_rect().center() - vec2(w as f32, (h + 27) as f32) * 0.5)
             .title_bar(false)
             .resizable(false)
@@ -568,7 +568,7 @@ impl Editor {
             _ => ("Light color", 306, 0),
         };
         egui::Window::new(title)
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(0.))
+            .frame(classic::dialog_frame(ctx))
             .default_size(vec2(w as f32, if h == 0 { 416. } else { 103. }))
             .default_pos(
                 ctx.screen_rect().center() - vec2(w as f32 * 0.5, if h == 0 { 208. } else { 51. }),
@@ -831,7 +831,7 @@ impl Editor {
                 .default_pos(
                     ctx.screen_rect().center() - vec2(148., if module { 195. } else { 175. }),
                 )
-                .frame(egui::Frame::window(&ctx.style()).inner_margin(0.))
+                .frame(classic::dialog_frame(ctx))
                 .show(ctx, |ui| {
                     classic::caption_bar(ui, title, 296., &mut open);
                     let mut o = ui.cursor().min;

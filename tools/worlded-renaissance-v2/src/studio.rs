@@ -375,6 +375,19 @@ impl Editor {
         }
     }
 
+    pub(super) fn test_purchase(&mut self, request: crate::playtest::Purchase) -> Result<()> {
+        let w = &mut self.studio;
+        ensure!(
+            w.room.draft.is_none() && !w.review.original(),
+            "Finish the preview first"
+        );
+        w.test
+            .purchase(&self.d, request, w.prefs.test_pc, w.prefs.test_hour)?;
+        w.testing = true;
+        w.paused = None;
+        self.status = "Preparing a private purchase with Edwin next to the test character".into();
+        Ok(())
+    }
     fn poll_test(&mut self, ctx: &Ctx) {
         if !self.studio.testing {
             return;
@@ -387,6 +400,10 @@ impl Editor {
         let s = self.studio.test.status();
         if let Some(error) = s.error {
             self.status = error;
+            return;
+        }
+        if let Some(result) = s.purchase {
+            self.status = format!("Purchase test · {result}");
             return;
         }
         self.status = "Test stopped.".into();
@@ -725,6 +742,10 @@ impl Editor {
                             let s = self.studio.test.status();
                             let label = if s.phase == "Copying" {
                                 format!("Copying {}  ·  Stop", s.files)
+                            } else if let Some(receipt) =
+                                s.purchase.as_deref().filter(|_| s.phase == "Playing")
+                            {
+                                format!("Purchase · {receipt}  ·  Stop")
                             } else {
                                 format!("{}  ·  Stop", s.phase)
                             };

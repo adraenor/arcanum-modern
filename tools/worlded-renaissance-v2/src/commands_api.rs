@@ -208,6 +208,12 @@ pub enum Command {
     },
     /// Limit changes to a 64 by 64 campaign sector. Pass null to release the plot.
     SetHousePlot { sector: Option<[u32; 2]> },
+    /// Launch an isolated purchase with Edwin next to the player. Set automatic to buy and check the receipt without user input. Requires --allow-playtest and --catalog.
+    TestPurchase {
+        listing: Box<Listing>,
+        automatic: Option<bool>,
+        language: Option<crate::playtest::Language>,
+    },
     /// Check a draft listing against the catalogue and current scene without exporting.
     ValidateHouse { listing: Box<Listing> },
     /// Prepare a listing and list available guards for the current house.
@@ -465,6 +471,7 @@ impl Session {
                         | ExportHouse { .. }
                         | ExportPatch { .. }
                         | StartPlaytest { .. }
+                        | TestPurchase { .. }
                         | SetHousePlot { .. }
                         | LockLayers { .. }
                         | CompileScript {
@@ -791,11 +798,31 @@ impl Session {
                     json!({"summary":update.summary(),"path":dest,"manifest":update.manifest()?,"revision":revision,"rows":update.rows()}),
                 );
             }
-            SuggestHouse {} | ValidateHouse { .. } | ExportHouse { .. } => {
+            SuggestHouse {} | ValidateHouse { .. } | TestPurchase { .. } | ExportHouse { .. } => {
                 ensure!(d.campaign(), "Open the Arcanum campaign");
                 let catalog: Value = serde_json::from_slice(&std::fs::read(
                     self.catalog.as_ref().context("Pass --catalog FILE")?,
                 )?)?;
+                if let TestPurchase {
+                    listing,
+                    automatic,
+                    language,
+                } = command
+                {
+                    ensure!(
+                        self.allow_playtest,
+                        "Start a session with --allow-playtest first"
+                    );
+                    let request = crate::playtest::Purchase::new(
+                        d,
+                        catalog,
+                        *listing,
+                        automatic.unwrap_or(false),
+                        language,
+                    )?;
+                    self.player.purchase(d, request, 1, 12)?;
+                    return Ok(json!(self.player.status()));
+                }
                 let update = d
                     .map
                     .as_mut()

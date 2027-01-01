@@ -644,7 +644,7 @@ use serde_json::Value;
 pub(crate) struct HouseForm {
     pub data: Listing,
     pub update: Update,
-    catalog: Value,
+    pub(crate) catalog: Value,
     path: PathBuf,
     pub error: String,
     pub sector: [u32; 2],

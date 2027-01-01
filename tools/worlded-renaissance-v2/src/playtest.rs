@@ -4,8 +4,10 @@ use crate::{
     document::Document,
     map::{self, Map},
 };
+mod purchase;
 mod trace;
 use anyhow::{bail, ensure, Context, Result};
+pub use purchase::{Language, Purchase};
 use std::{
     fs,
     path::Path,
@@ -25,12 +27,14 @@ pub struct Status {
     pub position: Option<[i32; 3]>,
     pub error: Option<String>,
     pub files: usize,
+    pub purchase: Option<String>,
 }
 #[derive(Default)]
 struct Shared {
     status: Mutex<Status>,
     bridge: Mutex<trace::Bridge>,
     stop: AtomicBool,
+    preview_house: bool,
 }
 impl Shared {
     fn check(&self) -> Result<()> {
@@ -72,6 +76,26 @@ impl Player {
         character: u8,
         hour: u8,
     ) -> Result<()> {
+        self.launch(d, point, character, hour, None)
+    }
+    pub fn purchase(
+        &mut self,
+        d: &Document,
+        request: Purchase,
+        character: u8,
+        hour: u8,
+    ) -> Result<()> {
+        let point = request.spawn_point((d.view.x, d.view.y))?;
+        self.launch(d, point, character, hour, Some(request))
+    }
+    fn launch(
+        &mut self,
+        d: &Document,
+        point: (i32, i32),
+        character: u8,
+        hour: u8,
+        request: Option<Purchase>,
+    ) -> Result<()> {
         ensure!(!self.running(), "A test is already running");
         ensure!(!d.history.in_transaction(), "Finish the edit first");
         let m = d.map.as_ref().context("Open a map")?;
@@ -95,11 +119,21 @@ impl Player {
         let mut map = m.checkpoint();
         let module = d.module.clone();
         let root = d.root.canonicalize()?;
-        self.state = Arc::default();
+        self.state = Arc::new(Shared {
+            preview_house: request.is_some(),
+            ..Default::default()
+        });
         self.state.phase("Preparing");
         let state = self.state.clone();
         self.worker = Some(thread::spawn(move || {
-            let result = run(&root, &module, &mut map, &config, &state);
+            let result = run(
+                &root,
+                &module,
+                &mut map,
+                &config,
+                &state,
+                request.map(|r| (r, point)),
+            );
             let mut s = state.status.lock().unwrap();
             s.phase = "Finished".into();
             if let Err(e) = result {
@@ -170,6 +204,12 @@ fn copy_tree(from: &Path, to: &Path, parent: &str, state: &Shared) -> Result<()>
         let name = e.file_name();
         let lower = name.to_string_lossy().to_lowercase();
         let kind = e.file_type()?;
+        if state.preview_house
+            && parent == "arcanummodern"
+            && matches!(lower.as_str(), "house" | "world-updates")
+        {
+            continue;
+        }
         if !included(parent, &lower, kind.is_dir()) {
             continue;
         }
@@ -215,7 +255,14 @@ fn position(dir: &Path) -> Option<[i32; 3]> {
     let [id, x, y] = fields.try_into().ok()?;
     (id > 0 && x >= 0 && y >= 0).then_some([id, x, y])
 }
-fn run(root: &Path, module: &str, map: &mut Map, config: &str, state: &Shared) -> Result<()> {
+fn run(
+    root: &Path,
+    module: &str,
+    map: &mut Map,
+    config: &str,
+    state: &Shared,
+    purchase: Option<(Purchase, (i32, i32))>,
+) -> Result<()> {
     let name = if cfg!(windows) {
         "arcanum-modern.exe"
     } else {
@@ -241,6 +288,18 @@ fn run(root: &Path, module: &str, map: &mut Map, config: &str, state: &Shared) -
                 .any(|s| s == b"--worlded-preview"),
         "Install a Renaissance engine with WorldEd preview support"
     );
+    let language = purchase.as_ref().and_then(|(r, _)| r.language);
+    if let Some((request, point)) = purchase {
+        ensure!(
+            bytes
+                .windows(b".worlded-purchase".len())
+                .any(|s| s == b".worlded-purchase"),
+            "Install a Renaissance engine with house purchase testing"
+        );
+        state.phase("Building listing");
+        request.build(dir, point)?;
+        state.status.lock().unwrap().purchase = Some("pending".into());
+    }
     drop(bytes);
     state.phase("Copying");
     copy_tree(root, dir, "", state)?;
@@ -257,7 +316,8 @@ fn run(root: &Path, module: &str, map: &mut Map, config: &str, state: &Shared) -
         prefs.join("graphics.ini"),
         b"Mode=0\nWidth=1280\nHeight=800\nLogos=0\nIntro=0\n",
     )?;
-    if map.dirty() {
+    // Purchase tests must load the scene through the real update package only.
+    if !state.preview_house && map.dirty() {
         map.save(&module_dir)?;
     }
     let maps = module_dir.join("maps").join(&map.info.name);
@@ -281,6 +341,9 @@ fn run(root: &Path, module: &str, map: &mut Map, config: &str, state: &Shared) -
     state.check()?;
     state.phase("Starting");
     let mut launch = Command::new(exe);
+    if let Some(lang) = language {
+        launch.env("ARCANUM_HOUSE_LANGUAGE", lang.code());
+    }
     #[cfg(target_os = "linux")]
     if std::env::var_os("DISPLAY").is_some() {
         launch.env("SDL_VIDEO_DRIVER", "x11");
@@ -297,6 +360,13 @@ fn run(root: &Path, module: &str, map: &mut Map, config: &str, state: &Shared) -
     let start = Instant::now();
     loop {
         state.bridge.lock().unwrap().exchange(dir);
+        if state.preview_house {
+            if let Ok(receipt) = fs::read_to_string(dir.join(".worlded-receipt")) {
+                if let Some(result) = receipt.strip_suffix('\n') {
+                    state.status.lock().unwrap().purchase = Some(result.into());
+                }
+            }
+        }
         if let Some(p) = position(dir) {
             let mut s = state.status.lock().unwrap();
             s.position = Some(p);
@@ -332,6 +402,41 @@ fn run(root: &Path, module: &str, map: &mut Map, config: &str, state: &Shared) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn purchase_copy_keeps_only_test_listing_and_its_own_registry() -> Result<()> {
+        let src = tempfile::tempdir()?;
+        let dst = tempfile::tempdir()?;
+        let state = Shared {
+            preview_house: true,
+            ..Default::default()
+        };
+        for file in [
+            "ArcanumModern/house/base/house/catalog.mes",
+            "ArcanumModern/world-updates/bundled.mes",
+            "ArcanumModern/lib/game.dll",
+        ] {
+            let at = src.path().join(file);
+            fs::create_dir_all(at.parent().unwrap())?;
+            fs::write(&at, b"original")?;
+            if !file.contains("/lib/") {
+                let draft = dst.path().join(file);
+                fs::create_dir_all(draft.parent().unwrap())?;
+                fs::write(draft, b"draft")?;
+            }
+        }
+        copy_tree(src.path(), dst.path(), "", &state)?;
+        for (path, expected) in [
+            ("house/base/house/catalog.mes", "draft"),
+            ("world-updates/bundled.mes", "draft"),
+            ("lib/game.dll", "original"),
+        ] {
+            assert_eq!(
+                fs::read_to_string(dst.path().join("ArcanumModern").join(path))?,
+                expected
+            );
+        }
+        Ok(())
+    }
     #[test]
     fn copies_are_independent_and_never_redirect_saves() -> Result<()> {
         let src = tempfile::tempdir()?;

@@ -1,9 +1,13 @@
+#include "game/modern_house.h"
+
 /* WorldEd creates a disposable game tree, with no saves or external save
  * preference. The per-copy marker is independent of the legacy Slot mode. */
 static struct {
     char module[100];
     int map, x, y, character, hour;
     bool active;
+    int listing;
+    bool automatic;
 } worlded_request;
 
 static bool worlded_read_preview(void)
@@ -68,6 +72,16 @@ static bool worlded_enter_preview(void)
     location_origin_set(pc.loc);
     intgame_refresh_cursor();
     tig_mouse_show();
+    worlded_request.listing = -1;
+    FILE* purchase = fopen(".worlded-purchase", "rb");
+    if (purchase) {
+        int slot, mode;
+        int fields = fscanf(purchase, "%2d %1d", &slot, &mode);
+        fclose(purchase);
+        if (fields != 2 || slot < 0 || slot >= 100 || mode < 0 || mode > 1) return false;
+        worlded_request.listing = slot;
+        worlded_request.automatic = mode != 0;
+    }
     worlded_request.active = true;
     return true;
 }
@@ -85,6 +99,18 @@ static bool worlded_preview_tick(void)
     script_preview_tick();
     int64_t pc = player_get_local_pc_obj();
     if (pc != OBJ_HANDLE_NULL) {
+        if (worlded_request.listing >= 0) {
+            static int waits;
+            const char* result = modern_house_preview_trade(worlded_request.listing, worlded_request.automatic);
+            if (!result && ++waits > 75) result = "seller did not appear";
+            if (result && strcmp(result, "pending")) {
+                FILE* receipt = fopen(".worlded-receipt", "wb");
+                if (receipt) {
+                    fprintf(receipt, "%s\n", result);
+                    if (!fclose(receipt)) worlded_request.listing = -1;
+                }
+            }
+        }
         int map = map_current_map();
         int64_t loc = obj_field_int64_get(pc, OBJ_F_LOCATION);
         if (map > 0 && (map != last_map || loc != last_loc)) {

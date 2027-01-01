@@ -23,7 +23,25 @@ impl Editor {
             return;
         };
         if self.modern {
-            let (mut close, export) = listing_modal(ctx, form);
+            let (mut close, export, test) = listing_modal(ctx, form);
+            if let Some(language) = test {
+                let listing = form.data.clone();
+                let request = crate::playtest::Purchase::new(
+                    &mut self.d,
+                    form.catalog.clone(),
+                    listing.clone(),
+                    false,
+                    Some(language),
+                );
+                match request.and_then(|request| self.test_purchase(request)) {
+                    Ok(()) => {
+                        self.studio.listing_draft = Some(listing);
+                        self.listing = None;
+                    }
+                    Err(e) => self.listing.as_mut().unwrap().error = format!("{e:#}"),
+                }
+                return;
+            }
             if export {
                 match form.export(&self.d) {
                     Ok(Some(folder)) => {
@@ -118,7 +136,9 @@ impl Editor {
     }
 }
 
-fn listing_modal(ctx: &Ctx, form: &mut Form) -> (bool, bool) {
+fn listing_modal(ctx: &Ctx, form: &mut Form) -> (bool, bool, Option<crate::playtest::Language>) {
+    use crate::playtest::Language;
+    let mut test = None;
     let mut close = false;
     let mut export = false;
     let screen = ctx.screen_rect();
@@ -131,65 +151,7 @@ fn listing_modal(ctx: &Ctx, form: &mut Form) -> (bool, bool) {
         });
         ui.separator();
         egui::ScrollArea::vertical().max_height((screen.height()-182.).clamp(105.,604.)).show(ui,|ui|{
-            ui.label(form.update.house_summary());
-            let l=&mut form.data;
-            ui.horizontal_wrapped(|ui|{
-                ui.label("Scene ID");
-                ui.add(egui::TextEdit::singleline(&mut l.id).desired_width(168.).char_limit(63).hint_text("e.g. willow_cottage"));
-                ui.label("Price");
-                ui.add(egui::DragValue::new(&mut l.price).range(1..=i32::MAX as u32).suffix(" gold"));
-                ui.label("Key ID");
-                ui.add(egui::DragValue::new(&mut l.key).range(1..=65535));
-            });
-            ui.collapsing("Persistent IDs",|ui|{
-                ui.horizontal_wrapped(|ui|{
-                    ui.label("Slot");
-                    ui.add(egui::DragValue::new(&mut l.slot).range(0..=99));
-                    ui.label("Ownership global");
-                    ui.add(egui::DragValue::new(&mut l.globals[0]).range(0..=1999));
-                    ui.label("Discovery global");
-                    ui.add(egui::DragValue::new(&mut l.globals[1]).range(0..=1999));
-                });
-                ui.weak("Check the suggested IDs against scripts and other contributions before submission.");
-            });
-            ui.separator();
-            ui.strong("Listing and key name");
-            ui.weak("Use one line per entry. Long text wraps automatically.");
-            let columns=if w>540. {2} else {1};
-            for row in (0..2).step_by(columns){
-                ui.columns(columns, |cols| {
-                    for (n,col) in cols.iter_mut().enumerate(){
-                        let i=row+n;
-                        col.strong(["English","Français"][i]);
-                        for (j,text) in l.text[i].iter_mut().enumerate(){
-                            let label=["Name","Standing","Description","Disclosure","Key"][j];
-                            let width=(col.available_width()-89.).max(60.);
-                            col.horizontal(|ui|{
-                                ui.add_sized([78.,22.],egui::Label::new(label));
-                                if matches!(j,2|3) {
-                                    ui.add(egui::TextEdit::multiline(text).desired_width(width).desired_rows(3));
-                                } else {
-                                    ui.add(egui::TextEdit::singleline(text).desired_width(width));
-                                }
-                            });
-                        }
-                    }
-                });
-            }
-            ui.separator();
-            ui.strong("Doors, chests and guards");
-            ui.label("Doors and chests use the property key. Select new NPCs to act as guards.");
-            let agents=form.update.agents();
-            if agents.is_empty(){ui.weak("No new NPCs on this plot.");}
-            for (guid,proto,x,y) in agents{
-                let mut guard=l.guards.contains(&guid);
-                if ui.checkbox(&mut guard,format!("Guard · {proto} ({x}, {y})")).changed(){
-                    if guard{l.guards.insert(guid);}else{l.guards.remove(&guid);}
-                }
-            }
-            if !form.error.is_empty(){
-                ui.colored_label(ui.visuals().error_fg_color,&form.error);
-            }
+            listing_fields(ui,form,w);
         });
         ui.separator();
         let valid=form.validate();
@@ -198,8 +160,102 @@ fn listing_modal(ctx: &Ctx, form: &mut Form) -> (bool, bool) {
         } else {ui.label("Ready to export");}
         ui.horizontal_wrapped(|ui|{
             close=ui.button("Back to map").clicked();
+            ui.label("Test purchase");
+            for (name,language) in [("English",Language::En),("Français",Language::Fr)] {
+                if ui.add_enabled(valid.is_ok(),egui::Button::new(name))
+                    .on_hover_text("Open Edwin’s offer on this plot in a private game with a funded character. Requires Python 3.")
+                    .clicked() {
+                    test=Some(language);
+                }
+            }
             export=ui.add_enabled(valid.is_ok(),egui::Button::new("Export for review…")).clicked();
         });
     });
-    (close || modal.should_close(), export)
+    (close || modal.should_close(), export, test)
+}
+
+fn listing_fields(ui: &mut Ui, form: &mut Form, w: f32) {
+    ui.label(form.update.house_summary());
+    let l = &mut form.data;
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Scene ID");
+        ui.add(
+            egui::TextEdit::singleline(&mut l.id)
+                .desired_width(168.)
+                .char_limit(63)
+                .hint_text("e.g. willow_cottage"),
+        );
+        ui.label("Price");
+        ui.add(
+            egui::DragValue::new(&mut l.price)
+                .range(1..=i32::MAX as u32)
+                .suffix(" gold"),
+        );
+        ui.label("Key ID");
+        ui.add(egui::DragValue::new(&mut l.key).range(1..=65535));
+    });
+    ui.collapsing("Persistent IDs", |ui| {
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Slot");
+            ui.add(egui::DragValue::new(&mut l.slot).range(0..=99));
+            ui.label("Ownership global");
+            ui.add(egui::DragValue::new(&mut l.globals[0]).range(0..=1999));
+            ui.label("Discovery global");
+            ui.add(egui::DragValue::new(&mut l.globals[1]).range(0..=1999));
+        });
+        ui.weak(
+            "Check the suggested IDs against scripts and other contributions before submission.",
+        );
+    });
+    ui.separator();
+    ui.strong("Listing and key name");
+    ui.weak("Use one line per entry. Long text wraps automatically.");
+    let columns = if w > 540. { 2 } else { 1 };
+    for row in (0..2).step_by(columns) {
+        ui.columns(columns, |cols| {
+            for (n, col) in cols.iter_mut().enumerate() {
+                let i = row + n;
+                col.strong(["English", "Français"][i]);
+                for (j, text) in l.text[i].iter_mut().enumerate() {
+                    let label = ["Name", "Standing", "Description", "Disclosure", "Key"][j];
+                    let width = (col.available_width() - 89.).max(60.);
+                    col.horizontal(|ui| {
+                        ui.add_sized([78., 22.], egui::Label::new(label));
+                        if matches!(j, 2 | 3) {
+                            ui.add(
+                                egui::TextEdit::multiline(text)
+                                    .desired_width(width)
+                                    .desired_rows(3),
+                            );
+                        } else {
+                            ui.add(egui::TextEdit::singleline(text).desired_width(width));
+                        }
+                    });
+                }
+            }
+        });
+    }
+    ui.separator();
+    ui.strong("Doors, chests and guards");
+    ui.label("Doors and chests use the property key. Select new NPCs to act as guards.");
+    let agents = form.update.agents();
+    if agents.is_empty() {
+        ui.weak("No new NPCs on this plot.");
+    }
+    for (guid, proto, x, y) in agents {
+        let mut guard = l.guards.contains(&guid);
+        if ui
+            .checkbox(&mut guard, format!("Guard · {proto} ({x}, {y})"))
+            .changed()
+        {
+            if guard {
+                l.guards.insert(guid);
+            } else {
+                l.guards.remove(&guid);
+            }
+        }
+    }
+    if !form.error.is_empty() {
+        ui.colored_label(ui.visuals().error_fg_color, &form.error);
+    }
 }

@@ -332,3 +332,14 @@ with tempfile.TemporaryDirectory(prefix='renaissance-ui-test-') as directory:
 
     assert enlarged('Last line') != enlarged('Dernière ligne')
     print('PASS: 6 to 20 lines at fixed text size, fixed ratio, Play and scrollbar after resizing')
+
+    # Windows and X11 size windows in pixels: a 200% desktop needs twice as many.
+    state.write_text(scene(0) + '\n' + 'Long ' * 950, encoding='utf-8', newline='\n')
+    result = subprocess.run(
+        [str(args.renderer.resolve()), str(state), str(args.background.resolve()),
+         str(args.font.resolve()), '--check-scale'],
+        env=dict(os.environ, SDL_VIDEO_DRIVER='dummy', SDL_RENDER_DRIVER='software'),
+        text=True, capture_output=True, check=True,
+    )
+    assert 'scale 2: 900 by 620 units in 1800 by 1240 pixels, rows 6 -> 20, kept at scale 1' in result.stderr, result.stderr
+    print('PASS: a 200% desktop scale doubles the window, not the layout; the window follows a change of scale')

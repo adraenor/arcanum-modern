@@ -415,6 +415,27 @@ impl Editor {
             );
         }
         let v = &self.d.view;
+        if self.studio.checks.path.len() > 1 {
+            let path = self
+                .studio
+                .checks
+                .path
+                .iter()
+                .map(|&(x, y)| {
+                    let (u, w) = v.origin(x, y);
+                    let center = if v.top_down {
+                        (u + v.size() / 2, w + v.size() / 2)
+                    } else {
+                        (u + 40, w + 20)
+                    };
+                    local(center)
+                })
+                .collect::<Vec<_>>();
+            let color = Color32::from_rgb(62, 241, 213);
+            painter.circle_filled(path[0], 4., color);
+            painter.circle_filled(*path.last().unwrap(), 4., color);
+            painter.add(egui::Shape::line(path, (2.5, color)));
+        }
         let shift = s.drag.zip(v.hover).map_or((0, 0), |((_, start, _), end)| {
             (end.0 - start.0, end.1 - start.1)
         });

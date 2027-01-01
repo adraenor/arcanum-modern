@@ -106,7 +106,10 @@ impl Document {
                 .context("No active map")?
                 .changes_since(&mut entry.map, &mut self.assets)?;
             if let Some(c) = changes.iter().find(|c| locks.has(c.layer)) {
-                anyhow::bail!("{} is locked. No changes were applied.", c.layer.name());
+                anyhow::bail!(
+                    "Locked layer · {}. No changes were applied.",
+                    c.layer.name()
+                );
             }
         }
         Ok(())

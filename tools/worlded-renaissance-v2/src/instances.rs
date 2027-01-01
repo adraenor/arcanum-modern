@@ -216,6 +216,10 @@ fn prototype_path(assets: &Assets, id: u32) -> Result<String> {
         .context("missing object prototype")
 }
 
+// Only share decoded defaults for the duration of a read-only scan.
+// An inspector must see freshly edited loose prototypes.
+#[derive(Default)]
+pub(crate) struct ScanDefaults(HashMap<u32, (Object, Option<Record>)>);
 impl Instance {
     pub fn prototype(assets: &mut Assets, id: u32) -> Result<Self> {
         let path = prototype_path(assets, id)?;
@@ -235,12 +239,22 @@ impl Instance {
     }
 
     pub fn from_bytes(bytes: Vec<u8>, assets: &mut Assets) -> Result<Self> {
+        Self::decode_instance(bytes, assets, None)
+    }
+    fn decode_instance(
+        bytes: Vec<u8>,
+        assets: &mut Assets,
+        cache: Option<&mut ScanDefaults>,
+    ) -> Result<Self> {
         let record = Record::parse(&bytes)?;
         ensure!(!record.proto, "expected object instance");
         let id = u32::from_le_bytes(record.header[12..16].try_into()?);
         // Some editions ship mobiles for which no prototype exists. Their
         // explicit data still round trips. Do not invent inherited values.
-        let (obj, defaults) = if prototype_path(assets, id).is_ok() {
+        let cached = cache.as_ref().and_then(|c| c.0.get(&id)).cloned();
+        let (obj, defaults) = if let Some(pair) = cached {
+            pair
+        } else if prototype_path(assets, id).is_ok() {
             let proto = Self::prototype(assets, id)?;
             ensure!(record.kind == proto.obj.kind, "prototype class mismatch");
             (proto.obj, Some(proto.current))
@@ -254,6 +268,10 @@ impl Instance {
                 None,
             )
         };
+        if let Some(cache) = cache {
+            cache.0.entry(id).or_insert_with(|| (obj, defaults.clone()));
+        }
+        ensure!(record.kind == obj.kind, "prototype class mismatch");
         let mut edit = Self {
             obj,
             sector_aptitude: 0,
@@ -853,6 +871,16 @@ impl Map {
         sy: i32,
         index: usize,
     ) -> Result<Instance> {
+        self.scan_instance(assets, sx, sy, index, None)
+    }
+    pub(crate) fn scan_instance(
+        &mut self,
+        assets: &mut Assets,
+        sx: i32,
+        sy: i32,
+        index: usize,
+        cache: Option<&mut ScanDefaults>,
+    ) -> Result<Instance> {
         let sector = self.sector(assets, sx, sy)?;
         let obj = *sector.objects.get(index).context("missing object")?;
         let sector_aptitude = sector.properties(false).aptitude;
@@ -873,7 +901,7 @@ impl Map {
                 .clone();
             (self.mobile_record(assets, &name)?, Target::Mobile(name))
         };
-        let mut edit = Instance::from_bytes(bytes, assets)?;
+        let mut edit = Instance::decode_instance(bytes, assets, cache)?;
         edit.source = source;
         edit.sector_aptitude = sector_aptitude;
         edit.obj.x = obj.x;

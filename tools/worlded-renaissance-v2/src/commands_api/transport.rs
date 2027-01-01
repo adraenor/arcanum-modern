@@ -192,6 +192,8 @@ fn parse(args: Vec<String>) -> Result<Options> {
         }
     }
     opt.mode = match opt.mode.as_str() {
+        "search" => "search_project",
+        "validate" => "validate_map",
         "maps_list" => "list_maps",
         "objects_search" => "search_objects",
         "inspect" => "inspect_region",
@@ -219,7 +221,19 @@ fn start(mut opt: Options) -> Result<()> {
         println!("{}", json!({"tools":tools()}));
         return Ok(());
     }
-    let game = opt.game.context("Pass --game DIR")?.canonicalize()?;
+    let exe = std::env::current_exe()?;
+    let cwd = std::env::current_dir()?;
+    let game = opt
+        .game
+        .or_else(|| {
+            exe.ancestors()
+                .skip(1)
+                .chain(cwd.ancestors())
+                .flat_map(|p| [p.to_owned(), p.join("game")])
+                .find(|p| crate::installed_file(p, "arcanum1.dat").is_some())
+        })
+        .context("Pass --game DIR")?
+        .canonicalize()?;
     ensure!(
         map::valid_name(&opt.module),
         "Pass --module NAME or --campaign"
@@ -324,6 +338,9 @@ fn start(mut opt: Options) -> Result<()> {
         std::fs::File::create_new(&output)?.write_all(&png)?;
         result.as_object_mut().unwrap().remove("data");
         result["path"] = json!(output);
+    }
+    if !result.is_object() && (opt.save || d.map.as_ref().is_some_and(Map::has_edits)) {
+        result = json!({"result":result});
     }
     if opt.save {
         session.execute(&mut d, Command::SaveMap {})?;

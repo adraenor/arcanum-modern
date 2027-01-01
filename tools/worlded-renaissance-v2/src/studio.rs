@@ -3,6 +3,10 @@
 use super::*;
 #[path = "autosave.rs"]
 mod autosave;
+#[path = "problems.rs"]
+mod problems;
+#[path = "quick.rs"]
+mod quick;
 #[path = "review.rs"]
 mod review;
 #[path = "selection.rs"]
@@ -81,6 +85,8 @@ pub(super) struct Workspace {
     layer_tab: bool,
     drafts: autosave::Copies,
     pub review: review::Review,
+    checks: problems::Checks,
+    quick: quick::Quick,
 }
 impl Workspace {
     pub fn open(&self, name: &str) -> bool {
@@ -89,6 +95,7 @@ impl Workspace {
     pub fn clear_module(&mut self) {
         self.drafts.discard_session();
         self.review = Default::default();
+        self.quick = Default::default();
         self.tabs.clear();
         self.selection = Default::default();
         self.terrain = Default::default();
@@ -149,7 +156,7 @@ impl Editor {
         self.d.view.blockers = false;
         self.d.view.sectors = false;
         if self.d.map.is_some() && self.shot.is_none() {
-            self.tool(1);
+            self.tool(0);
         }
     }
     fn theme(&self, ctx: &Ctx) {
@@ -240,7 +247,17 @@ impl Editor {
             }
             self.studio.terrain.reset();
             self.palette.tab = tab;
-            self.palette.activate(&mut self.d, t);
+            if self.studio.quick.preload.is_some()
+                && self.palette.protos.is_empty()
+                && palette::tool_kind(t).is_some()
+            {
+                self.palette.select_tool(t);
+                self.palette.ids.clear();
+                self.palette.rows.clear();
+                self.palette.categories.clear();
+            } else {
+                self.palette.activate(&mut self.d, t);
+            }
             self.studio.query.clear();
             self.studio.filter = 0;
             self.clear_drag();
@@ -260,7 +277,10 @@ impl Editor {
             self.location = (self.d.view.x, self.d.view.y);
         }
         self.recovery_tick(ctx);
-        let busy = self.studio.drafts.showing()
+        self.poll_checks(ctx);
+        self.preload_library(ctx);
+        let busy = self.studio.quick.open
+            || self.studio.drafts.showing()
             || self.studio.selection.stack.is_some()
             || self.context.busy()
             || self.listing.is_some()
@@ -291,6 +311,15 @@ impl Editor {
             if !self.studio.gesture && !self.d.history.in_transaction() {
                 let mods = ctx.input(|i| i.modifiers);
                 let key = |key| ctx.input(|i| i.key_pressed(key));
+                if key(Key::P) && mods.command {
+                    self.studio.quick.show(mods.shift);
+                }
+                if key(Key::F7) {
+                    self.validate_map();
+                }
+                if key(Key::F8) {
+                    self.next_issue();
+                }
                 if self.studio.review.original() {
                     self.camera_keys(ctx);
                 } else {
@@ -322,6 +351,7 @@ impl Editor {
         }
         self.classic(ctx);
         self.recovery_dialog(ctx);
+        self.quick_dialog(ctx);
         self.jump_dialog(ctx);
         self.pick_stack(ctx);
         if self.studio.wide_map {
@@ -557,6 +587,7 @@ impl Editor {
                     self.studio.cam.zoom = (self.studio.cam.zoom * 1.25).min(4.);
                 }
                 ui.toggle_value(&mut self.studio.prefs.bottom, "Activity");
+                self.problem_button(ui);
                 ui.toggle_value(&mut self.studio.prefs.library, "Library");
                 if ui
                     .toggle_value(&mut self.studio.prefs.inspector, "Inspector")
@@ -662,6 +693,14 @@ impl Editor {
                             }
                         }
                         1 => {
+                            if ui.button("Search project   Ctrl+P").clicked() {
+                                self.studio.quick.show(false);
+                                ui.close_menu();
+                            }
+                            if ui.button("Commands   Ctrl+Shift+P").clicked() {
+                                self.studio.quick.show(true);
+                                ui.close_menu();
+                            }
                             ui.menu_button("Clipboard and prefabs", |ui| {
                                 if let Err(e) = self.prefab_menu(ui) {
                                     self.status = format!("{e:#}");
@@ -738,6 +777,14 @@ impl Editor {
                             }
                         }
                         5 => {
+                            if ui.button("Check map    F7").clicked() {
+                                self.validate_map();
+                                ui.close_menu();
+                            }
+                            if ui.button("Next problem    F8").clicked() {
+                                self.next_issue();
+                                ui.close_menu();
+                            }
                             if ui.button("Compare changes…").clicked() {
                                 self.studio.bottom = 1;
                                 self.studio.prefs.bottom = true;
@@ -885,6 +932,13 @@ impl Editor {
         let prefs = &mut self.studio.prefs;
         let mut rows: Vec<(usize, u32, u32, String)> = vec![];
         if let Some(kind) = kind {
+            if p.protos.is_empty() && self.studio.quick.preload.is_some() {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label("Loading prototypes…");
+                });
+                return;
+            }
             let mut choice = p.choices[t];
             egui::ComboBox::from_id_salt("category")
                 .width(ui.available_width() - 10.)
@@ -938,6 +992,7 @@ impl Editor {
                 if !q.is_empty()
                     && !name.to_lowercase().contains(&q)
                     && !proto.category.to_lowercase().contains(&q)
+                    && !proto.internal.to_lowercase().contains(&q)
                 {
                     continue;
                 }
@@ -1047,7 +1102,10 @@ impl Editor {
                             prefs.favorites.insert(*id);
                         }
                         hit.on_hover_text(if kind.is_some() {
-                            format!("{name}\nRight-click to toggle favourite")
+                            format!(
+                                "{name}\n{}\nRight-click to toggle favourite",
+                                p.protos[*i].internal
+                            )
                         } else {
                             name.clone()
                         });
@@ -1262,7 +1320,10 @@ impl Editor {
     }
     fn activity(&mut self, ui: &mut Ui) {
         ui.horizontal(|ui| {
-            for (i, label) in ["History", "Changes", "Scripts"].iter().enumerate() {
+            for (i, label) in ["History", "Changes", "Scripts", "Problems", "Access"]
+                .iter()
+                .enumerate()
+            {
                 ui.selectable_value(&mut self.studio.bottom, i, *label);
             }
         });
@@ -1276,6 +1337,8 @@ impl Editor {
                 }
             }
             1 => self.review_panel(ui),
+            3 => self.problems(ui),
+            4 => self.path_panel(ui),
             _ => {
                 if ui.button("Open ScrEditor").clicked() {
                     if let Err(e) = self.d.launch_scripts() {

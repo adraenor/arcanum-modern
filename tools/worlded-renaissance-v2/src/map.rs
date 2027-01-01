@@ -15,6 +15,8 @@ use std::{
 pub mod batch;
 #[path = "building.rs"]
 pub mod building;
+#[path = "diagnostics.rs"]
+pub mod diagnostics;
 #[path = "drag.rs"]
 pub mod drag;
 #[path = "eraser.rs"]

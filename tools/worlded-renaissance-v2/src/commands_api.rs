@@ -53,12 +53,27 @@ pub enum Command {
     },
     /// List maps in the active module and their spawn coordinates.
     ListMaps {},
+    /// Search maps, loaded objects, prototypes, scripts, dialogues, coordinates or SCR operands such as global(12) and flag(3).
+    SearchProject {
+        query: String,
+        offset: Option<usize>,
+        limit: Option<usize>,
+    },
     /// Load a map by name. Refuses to discard unsaved work.
     OpenMap { name: String },
     /// Show active map, revision, undo history, transaction and pending map files.
     Status {},
     /// Compare the working map with its saved version, grouped by layer and file.
     ListChanges {},
+    /// Check loaded resources, destinations, object identities, routes, terrain and campaign export compatibility. Set edited=true for modified sectors only.
+    ValidateMap { edited: Option<bool> },
+    /// Find a cardinal path through ground, walls and static obstacles. Padding defaults to 16. Doors default to passable. Keys and scripts require a playtest.
+    CheckAccessibility {
+        from: Tile,
+        to: Tile,
+        padding: Option<i32>,
+        doors_open: Option<bool>,
+    },
     /// Replace the protected layer set. A composite edit touching any locked layer fails atomically.
     LockLayers { layers: Vec<map::layers::Layer> },
     /// Compare the rendered map with its saved version. Unchanged pixels are dimmed, changed pixels are highlighted.
@@ -381,6 +396,43 @@ impl Session {
         use Command::*;
         let difference = matches!(command, RenderDifference { .. });
         match command {
+            SearchProject {
+                query,
+                offset,
+                limit,
+            } => {
+                let protos = self.prototypes(&mut d.assets);
+                let hits = crate::project_search::search(
+                    &query,
+                    &d.maps,
+                    d.map.as_mut(),
+                    &mut d.assets,
+                    protos,
+                )?;
+                return page(hits, offset, limit);
+            }
+            CheckAccessibility {
+                from,
+                to,
+                padding,
+                doors_open,
+            } => {
+                let m = d.map.as_mut().context("Open a map")?;
+                return Ok(serde_json::to_value(m.accessibility(
+                    &mut d.assets,
+                    from,
+                    to,
+                    padding.unwrap_or(16),
+                    doors_open.unwrap_or(true),
+                )?)?);
+            }
+            ValidateMap { edited } => {
+                let campaign = d.campaign();
+                let mut m = d.map.as_ref().context("Open a map")?.checkpoint();
+                let report =
+                    m.validate(&mut d.assets, &d.maps, edited.unwrap_or(false), campaign)?;
+                return Ok(serde_json::to_value(report)?);
+            }
             ListChanges {} => return Ok(serde_json::to_value(d.changes()?)?),
             LockLayers { layers } => {
                 ensure!(
@@ -1079,6 +1131,7 @@ fn matches_query(p: &Proto, q: &str) -> bool {
     q.is_empty()
         || p.id.to_string().contains(q)
         || p.name.to_lowercase().contains(q)
+        || p.internal.to_lowercase().contains(q)
         || p.category.to_lowercase().contains(q)
 }
 

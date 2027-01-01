@@ -22,7 +22,7 @@ const AROUND: [(i32, i32, u32); 8] = [
 // even though it uses the same file. Decode before merging any corners.
 const RAW: [u32; 16] = [0, 1, 8, 3, 4, 5, 6, 7, 8, 3, 10, 11, 6, 7, 14, 15];
 const MIRROR: [u32; 16] = [0, 1, 2, 9, 4, 5, 12, 13, 2, 9, 10, 11, 12, 13, 14, 15];
-fn corners(id: u32) -> u32 {
+pub(super) fn corners(id: u32) -> u32 {
     let raw = id >> 12 & 15;
     if id & 1 == 0 {
         raw

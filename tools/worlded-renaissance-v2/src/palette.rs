@@ -260,6 +260,7 @@ pub fn structure_preview(assets: &mut Assets, art: u32) -> Result<Sprite> {
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Proto {
+    pub internal: String,
     pub id: u32,
     pub name: String,
     pub art: u32,
@@ -319,6 +320,7 @@ pub fn objects(assets: &mut Assets) -> Vec<Proto> {
         entries.insert(
             id,
             Proto {
+                internal: stem.trim_start_matches("proto/").to_owned(),
                 id,
                 name: name.to_owned(),
                 art: style.art,

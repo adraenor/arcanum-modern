@@ -62,6 +62,9 @@ mod archive;
 pub struct Assets {
     pub(crate) module_dir: Option<PathBuf>,
     archives: Vec<File>,
+    // Immutable prototype records from mounted archives are shared by all
+    // instances. Loose overrides always bypass this bounded cache.
+    packed_prototypes: HashMap<String, Vec<u8>>,
     // Only the archive writer needs to round-trip original DAT path spelling.
     archive_names: Option<HashMap<String, String>>,
     files: BTreeMap<String, Source>,
@@ -477,6 +480,13 @@ impl Assets {
                 compressed,
             } => {
                 ensure!(size <= MAX_FILE, "oversize file {path}");
+                let prototype =
+                    size <= 8192 && name.starts_with("proto/") && name.ends_with(".pro");
+                if prototype {
+                    if let Some(bytes) = self.packed_prototypes.get(&name) {
+                        return Ok(bytes.clone());
+                    }
+                }
                 out.reserve(size);
                 let file = &mut self.archives[archive];
                 file.seek(SeekFrom::Start(offset))?;
@@ -488,6 +498,9 @@ impl Assets {
                     file.take(size as u64).read_to_end(&mut out)?;
                 }
                 ensure!(out.len() == size, "invalid size for {path}");
+                if prototype && self.packed_prototypes.len() < 4096 {
+                    self.packed_prototypes.insert(name, out.clone());
+                }
             }
         }
         Ok(out)

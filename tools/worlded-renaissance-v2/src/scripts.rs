@@ -63,6 +63,7 @@ pub struct Usage {
 pub fn scan(m: &mut Map, a: &mut Assets, wanted: Option<i32>) -> Result<Vec<Usage>> {
     let mut out = vec![];
     let map = m.info.name.clone();
+    let mut defaults = crate::map::instances::ScanDefaults::default();
     let mut add = |id, x, y, kind: &str, proto, index, event| {
         if id > 0 && wanted.is_none_or(|n| id == n) {
             out.push(Usage {
@@ -101,7 +102,7 @@ pub fn scan(m: &mut Map, a: &mut Assets, wanted: Option<i32>) -> Result<Vec<Usag
         {
             let index = counts.entry((o.x, o.y)).or_default();
             let edit = m
-                .instance_at(a, sx, sy, i)
+                .scan_instance(a, sx, sy, i, Some(&mut defaults))
                 .with_context(|| format!("{} at ({},{})", o.proto, o.x, o.y))?;
             let rows = edit.array(32)?;
             for (event, _) in &rows {

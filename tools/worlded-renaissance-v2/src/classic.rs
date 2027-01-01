@@ -893,7 +893,7 @@ impl Palette {
         r: Rect,
         art: Option<u32>,
         panel: Option<u32>,
-    ) {
+    ) -> Option<String> {
         let t = self.tool();
         let (w, h) = (r.width() as usize, r.height() as usize);
         let transparent = d.view.logical && panel.is_none() && self.page.is_none();
@@ -906,16 +906,17 @@ impl Palette {
         };
         if art.is_none() && panel.is_none() {
             fill(ui, r, Color32::from_rgb(0, 0, bg as u8));
-            return;
+            return None;
         }
         if self.thumbs.len() > 128 {
             self.thumbs.clear();
         }
-        let tex = self
+        let (tex, error) = self
             .thumbs
             .entry((art, w, h, panel, t, transparent))
             .or_insert_with(|| {
                 let mut data = vec![bg; w * h];
+                let mut error = None;
                 if let Some(art) = art {
                     if t == 1 {
                         preview::ground_thumbnail(&mut d.assets, art, &mut data, w, h);
@@ -935,7 +936,9 @@ impl Palette {
                     } else if panel.is_some() {
                         preview::panel_thumbnail(&mut d.assets, art, &mut data, w, h, t);
                     } else {
-                        preview::thumbnail(&mut d.assets, art, &mut data, w, h);
+                        error = preview::thumbnail(&mut d.assets, art, &mut data, w, h)
+                            .err()
+                            .map(|e| e.to_string());
                     }
                 }
                 if panel.is_some() {
@@ -949,10 +952,15 @@ impl Palette {
                         }
                     }
                 }
-                ui.ctx()
-                    .load_texture(format!("art-{art:?}"), image, egui::TextureOptions::NEAREST)
+                let texture = ui.ctx().load_texture(
+                    format!("art-{art:?}"),
+                    image,
+                    egui::TextureOptions::NEAREST,
+                );
+                (texture, error)
             });
         show_texture(ui, tex, r);
+        error.clone()
     }
     pub(super) fn picker(&mut self, ctx: &Ctx, d: &mut Document) -> Option<usize> {
         let mut page = self.page?;

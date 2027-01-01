@@ -25,7 +25,7 @@ impl Picker<'_> {
         let h = item.rcItem.bottom as usize;
         let mut pixels = vec![0x3c; w * h];
         if let Some((id, _)) = self.entries.get(index) {
-            thumbnail(self.assets, *id, &mut pixels, w, h);
+            let _ = thumbnail(self.assets, *id, &mut pixels, w, h);
         }
         if index == self.selected && index < self.entries.len() && w > 1 && h > 1 {
             for y in 0..h {
@@ -201,7 +201,7 @@ impl ArtPicker<'_> {
             if self.tiles {
                 ground_thumbnail(self.assets, self.entries[i].0, &mut pixels, w, h);
             } else {
-                thumbnail(self.assets, self.entries[i].0, &mut pixels, w, h);
+                let _ = thumbnail(self.assets, self.entries[i].0, &mut pixels, w, h);
             }
         }
         dib(item.hDC, 0, 0, w as _, h as _, &pixels);

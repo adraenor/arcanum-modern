@@ -235,7 +235,11 @@ impl Editor {
                             rect.center_top() + vec2(0., prefs.thumbs * 0.5 + 2.),
                             vec2(rect.width() - 6., prefs.thumbs - 2.),
                         );
-                        p.preview(ui, &mut self.d, frame, Some(*art), None);
+                        let missing = p.preview(ui, &mut self.d, frame, Some(*art), None);
+                        if missing.is_some() {
+                            ui.painter().text(frame.center(), egui::Align2::CENTER_CENTER,
+                                "?", egui::FontId::proportional(26.), ui.visuals().warn_fg_color);
+                        }
                         let caption = egui::Rect::from_min_size(
                             rect.left_bottom() + vec2(3., -20.),
                             vec2(rect.width() - 6., 20.),
@@ -284,7 +288,9 @@ impl Editor {
                         if hit.secondary_clicked() && prototypes && !prefs.favorites.remove(id) {
                             prefs.favorites.insert(*id);
                         }
-                        hit.on_hover_text(if prototypes {
+                        hit.on_hover_text(if let Some(error) = missing {
+                            format!("{name}\n{error}")
+                        } else if prototypes {
                             let p = &p.protos[*i];
                             let shown=self.d.assets.display_art(*art);
                             let fallback=if shown!=*art {format!("\nMissing art {art:#010x}. Preview uses {shown:#010x}.")} else {String::new()};

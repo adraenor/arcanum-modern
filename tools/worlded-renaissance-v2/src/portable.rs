@@ -63,7 +63,7 @@ struct Palette {
     choices: [usize; 26],
     variants: [usize; 26],
     page: Option<usize>,
-    thumbs: BTreeMap<ThumbnailKey, TextureHandle>,
+    thumbs: BTreeMap<ThumbnailKey, (TextureHandle, Option<String>)>,
     selected: usize,
     appearances: [Option<u32>; 26],
     alternates: Option<Rows>,

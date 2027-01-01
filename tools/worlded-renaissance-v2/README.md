@@ -116,6 +116,7 @@ sector. Use the wheel to zoom around the pointer.
 Search by name, ID, internal name or category. The library’s **…** menu
 can add names from another installed edition. The command-line equivalent
 is `--names-from DIR`. The current project supplies the graphics.
+A **?** marks missing artwork. Hover for the art ID and resource error.
 Right-click a thumbnail to toggle a favorite. Under **Collections**, pick
 a collection and **Shift+click** to change its membership.
 

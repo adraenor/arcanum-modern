@@ -74,7 +74,7 @@ pub enum Command {
     InspectTerrain { sx: i32, sy: i32 },
     /// Paint template terrain by sector in a module. Explicit sectors are protected.
     PaintTerrain { sx: i32, sy: i32, terrain: u32 },
-    /// Return the native DLG and an editable WDLG source string for a dialogue.
+    /// Return native DLG bytes, parser warnings and WDLG source (null for incomplete records).
     ReadDialogue { id: i32 },
     /// Compile WDLG source using optional labels returned by compile_script. Export requires --output-root.
     CompileDialogue {
@@ -213,7 +213,7 @@ pub enum Command {
         show_collision: Option<bool>,
         grid: Option<bool>,
     },
-    /// Render a thumbnail for an ART identifier.
+    /// Render a thumbnail for an ART identifier or report the missing resource.
     GetSprite { art: u32, size: Option<usize> },
     /// Group following edits into one undo step. No files are published.
     BeginTransaction { label: Option<String> },
@@ -923,11 +923,20 @@ impl Session {
                 ensure!(id > 0, "Expected a positive dialogue number");
                 let path = d.assets.dialogue_path(id).context("Dialogue not found")?;
                 let bytes = d.assets.read(&path)?;
-                let lines = crate::native::parse_dialogue(&bytes)?;
-                let source = String::from_utf8(crate::native::dialogue_source(&lines)?)?;
-                return Ok(
-                    json!({"id":id,"path":path,"loose":d.assets.is_loose(&path),"source":source,"lines":lines.len(),"dlg":STANDARD.encode(&bytes)}),
-                );
+                let doc = crate::native::NativeDialogue::parse(&bytes)?;
+                // Never offer a lossy editable projection of a partial record.
+                let source = if doc.warnings.is_empty() {
+                    Some(String::from_utf8(crate::native::dialogue_source(
+                        &doc.lines,
+                    )?)?)
+                } else {
+                    None
+                };
+                return Ok(json!({
+                    "id":id, "path":path, "loose":d.assets.is_loose(&path),
+                    "source":source, "lines":doc.lines.len(), "warnings":doc.warnings,
+                    "dlg":STANDARD.encode(&bytes)
+                }));
             }
             CompileDialogue {
                 id,
@@ -1097,7 +1106,7 @@ impl Session {
                 let size = size.unwrap_or(152);
                 ensure!((8..=1024).contains(&size), "Size must be 8..1024");
                 let mut pixels = vec![0; size * size];
-                preview::thumbnail(&mut d.assets, art, &mut pixels, size, size);
+                preview::thumbnail(&mut d.assets, art, &mut pixels, size, size)?;
                 let mut out = image(&pixels, size, size)?;
                 let shown = d.assets.display_art(art);
                 if shown != art {

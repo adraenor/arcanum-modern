@@ -102,18 +102,22 @@ fn property_stretch_uses_tig_pixel_boundaries() {
     assert_eq!(samples(124, 45, uses_surface(0x601c1009)).next(), Some(0));
 }
 
-pub(crate) fn thumbnail(assets: &mut Assets, art: u32, pixels: &mut [u32], w: usize, h: usize) {
-    if w == 0 || h == 0 {
-        return;
-    }
+pub(crate) fn thumbnail(
+    assets: &mut Assets,
+    art: u32,
+    pixels: &mut [u32],
+    w: usize,
+    h: usize,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(w > 0 && h > 0, "Empty thumbnail");
     let sprite = match art >> 28 {
         0 => assets.tile(art),
         1 => palette::structure_preview(assets, art).or_else(|_| assets.sprite(art)),
         _ => assets.sprite(art),
-    };
-    if let Ok(s) = sprite {
-        fit(&s, pixels, w, h, Some(f64::INFINITY));
     }
+    .map_err(|error| anyhow::anyhow!("Missing art {art:#010x}. {error:#}"))?;
+    fit(&sprite, pixels, w, h, Some(f64::INFINITY));
+    Ok(())
 }
 // 00402780 doubles small art at most. Tool 8 scales continuously.
 pub(crate) fn panel_thumbnail(

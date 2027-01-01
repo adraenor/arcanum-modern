@@ -57,6 +57,9 @@ def main(binaries):
         assert replies[1]["result"]["tools"] == schema["tools"]
         assert replies[2]["result"]["structuredContent"]["primary"] == 0
 
+        missing = run("--jsonl", requests=[{"op": "get_sprite", "art": 0x400004C0}])[0]
+        assert not missing["ok"] and "0x400004c0" in str(missing), missing
+
         # Both editors must resolve symbolic dialogue targets identically.
         compiled = root / "compiled"
         subprocess.run([scripts, "--compile-project", examples, "--output", compiled],
@@ -77,6 +80,19 @@ def main(binaries):
         expected = (compiled / "dlg" / (stem + ".dlg")).read_bytes()
         assert base64.b64decode(results[0]["result"]["dlg"]) == expected
         assert (output / "49001.dlg").read_bytes() == expected
+        folder = game / "modules/Harbor/dlg"
+        folder.mkdir(exist_ok=True)
+        incomplete = b"// comment\r\n{999}{legacy}{}{}{}{}"
+        for number, payload in [(49001, expected), (49002, incomplete), (49003, b"{1}{broken")]:
+            (folder / f"{number}keeper.dlg").write_bytes(payload)
+        clean, legacy, broken = run("--jsonl", requests=[
+            {"op": "read_dialogue", "id": i} for i in [49001, 49002, 49003]
+        ])
+        assert clean["result"]["source"] and not clean["result"]["warnings"]
+        assert legacy["result"]["source"] is None and legacy["result"]["warnings"]
+        assert legacy["result"]["lines"] == 1
+        assert base64.b64decode(legacy["result"]["dlg"]) == incomplete
+        assert not broken["ok"]
         print("WorldEd module, JSONL, MCP and ScrEditor dialogue checks passed")
 
 

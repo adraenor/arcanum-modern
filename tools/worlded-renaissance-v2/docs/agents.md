@@ -95,7 +95,8 @@ module map.
 Send the previous response's `revision` as `if_revision` to guard an edit.
 If the revision changed, inspect again. `render_region`, `render_difference`
 and `get_sprite` return base64 PNG bytes in `data`. An optional `display_art`
-identifies an alternate sprite used for display.
+identifies an alternate sprite used for display. If no sprite can be
+rendered, `get_sprite` returns an error with the requested art ID.
 
 For **MCP**, configure the executable as the server program. Pass the same
 arguments with `--mcp` in place of `--jsonl`. Use `tools/list` for discovery
@@ -131,7 +132,10 @@ by sector and protects authored sectors. Use `paint_ground` to edit tiles.
 - `compile_script` accepts a WScript source string. Pass an existing `id`
   to inherit its header. The reply includes `labels` and base64 `scr` bytes.
 - `read_dialogue` returns the original base64 `dlg` bytes and a WDLG
-  `source` string. Pass an edited source string and the script's `labels`
+  `source` string. Incomplete legacy records produce `warnings` and a null
+  `source` to prevent data loss. The `lines` count includes recovered records.
+  Review the original in ScrEditor. For a clean dialogue, pass the edited
+  source and the script's `labels`
   to `compile_dialogue` to resolve symbolic targets. Preserve the original
   bytes if the exact formatting or comments matter.
 - To export either compiled resource, supply a positive `id`, set `export`

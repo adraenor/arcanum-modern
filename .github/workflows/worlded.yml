@@ -14,6 +14,10 @@ on:
       - 'shared/world_updates_*'
       - 'tools/screditor-renaissance/**'
       - 'tests/test_rust_editors.py'
+      - 'tests/test_worlded_windows_package.py'
+      - 'tools/package-worlded-windows.py'
+      - 'tools/build-rust.py'
+      - 'worlded-renaissance-guide.html'
       - 'tests/test_worlded_v2_cli.py'
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -41,6 +45,10 @@ on:
       - 'shared/world_updates_*'
       - 'tools/screditor-renaissance/**'
       - 'tests/test_rust_editors.py'
+      - 'tests/test_worlded_windows_package.py'
+      - 'tools/package-worlded-windows.py'
+      - 'tools/build-rust.py'
+      - 'worlded-renaissance-guide.html'
       - 'tests/test_worlded_v2_cli.py'
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -88,6 +96,7 @@ jobs:
       - run: cargo test --locked -p worlded-renaissance-v2 -p screditor-renaissance
       - run: python tests/test_worlded_v2_cli.py target/debug
       - run: python tests/test_world_updates.py
+      - run: python -X utf8 tests/test_worlded_windows_package.py
       - run: python tests/test_script_editor_cli.py target/debug/screditor-renaissance${{ runner.os == 'Windows' && '.exe' || '' }}
       - if: runner.os == 'Linux'
         run: xvfb-run -a python tests/test_rust_editors.py target/debug

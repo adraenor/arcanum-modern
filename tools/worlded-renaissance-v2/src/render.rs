@@ -722,6 +722,9 @@ impl Bounds {
 impl Renderer {
     // 0045D340 uses the object bounds even when its anchor lies beneath
     // a roof. Only the roof pixel at the cursor can intercept the click.
+    pub(crate) fn visible_objects(&self) -> &[Object] {
+        &self.pickable
+    }
     pub fn hit(&self, v: &View, px: i32, py: i32) -> Option<Object> {
         self.hit_except(v, px, py, None)
     }
@@ -1211,7 +1214,12 @@ impl Renderer {
             {
                 continue;
             }
-            self.pickable.push(obj);
+            let ghost = matches!(view.placement,Some(crate::map::Placement::Object(brush,_)) if brush==obj)
+                && obj.blit_flags & 0x100 != 0
+                && obj.blit_alpha == 148;
+            if !ghost {
+                self.pickable.push(obj);
+            }
             if view.roofs {
                 if obj.kind == 0
                     && obj.type_flags & 6 != 0

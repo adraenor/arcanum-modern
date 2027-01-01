@@ -31,6 +31,8 @@ pub mod lighting;
 mod mobile;
 #[path = "patrol.rs"]
 mod patrol;
+#[path = "prefab.rs"]
+pub mod prefab;
 #[path = "registry.rs"]
 pub mod registry;
 #[path = "townmaps.rs"]
@@ -1097,6 +1099,7 @@ pub struct Map {
     // Optional pixel match for this mouse event. Programmatic edits fall
     // back to the last record on the tile.
     pub selected: Option<Object>,
+    pub(crate) selected_slot: Option<usize>,
     pub(crate) patrols: patrol::Patrols,
     mobile: Shared<HashMap<u64, Vec<Mobile>>>,
     new_mobiles: HashMap<String, Vec<u8>>,
@@ -1128,6 +1131,7 @@ impl Map {
             terrain: self.terrain.clone(),
             protos: Default::default(),
             selected: None,
+            selected_slot: None,
             patrols: self.patrols.clone(),
             mobile: self.mobile.clone(),
             new_mobiles: self.new_mobiles.clone(),
@@ -1218,6 +1222,7 @@ impl Map {
             terrain,
             protos: Prototypes::default(),
             selected: None,
+            selected_slot: None,
             patrols: patrol::Patrols::default(),
             mobile: Shared::default(),
             new_mobiles: HashMap::new(),

@@ -26,6 +26,19 @@ fn main() {
             .0;
         out.push_str(&format!("pub const {key}:[{ty};{count}]=[{body}];\n"));
     }
+    let obj = "../../source/src/game/obj.h";
+    println!("cargo:rerun-if-changed={obj}");
+    let header = fs::read_to_string(obj).unwrap();
+    let fields = header
+        .lines()
+        .map(str::trim)
+        .skip_while(|s| *s != "OBJ_F_BEGIN,")
+        .take_while(|s| *s != "OBJ_F_TRAP_END,")
+        .filter_map(|s| s.strip_prefix("OBJ_F_")?.strip_suffix(','))
+        .collect::<Vec<_>>();
+    assert_eq!(fields[32], "SCRIPTS_IDX");
+    assert_eq!(fields[238], "CRITTER_INVENTORY_LIST_IDX");
+    out.push_str(&format!("pub const OBJECT_FIELDS:&[&str]=&{fields:?};\n"));
     fs::write(
         PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("operations.rs"),
         out,

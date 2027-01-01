@@ -65,6 +65,11 @@ impl Map {
             }
             bytes = r.encode();
         }
+        if obj.art != self.protos.load(assets, obj.proto).art {
+            let mut r = instances::Record::parse(&bytes)?;
+            r.set(1, obj.art.to_le_bytes().to_vec())?;
+            bytes = r.encode();
+        }
         ensure!(
             !assets.contains(&format!("maps/{}/{name}", self.info.name)),
             "Duplicate mobile"

@@ -27,6 +27,30 @@ type Tile = (i32, i32);
 #[derive(Deserialize, JsonSchema)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
+    /// Capture a rectangle, inventory, roofs, scripts and lights for reuse. Optionally omit terrain.
+    CapturePrefab {
+        from: Tile,
+        to: Tile,
+        terrain: Option<bool>,
+    },
+    /// Paste a captured prefab at a new origin. Entity IDs and internal links are remapped.
+    PastePrefab { x: i32, y: i32, prefab: String },
+    /// Set explicit scalar fields or inherit defaults with null. Use inspect_object for field IDs.
+    SetProperties {
+        x: i32,
+        y: i32,
+        proto: Option<u32>,
+        index: Option<usize>,
+        fields: Vec<FieldValue>,
+    },
+    /// Edit owner inventory. Keep existing items by index or add new items by prototype.
+    SetInventory {
+        x: i32,
+        y: i32,
+        proto: Option<u32>,
+        index: Option<usize>,
+        items: Vec<InventoryRow>,
+    },
     /// List maps in the active module and their spawn coordinates.
     ListMaps {},
     /// Load a map by name. Refuses to discard unsaved work.
@@ -242,6 +266,20 @@ pub enum Opening {
     Arch,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FieldValue {
+    field: usize,
+    value: Option<i32>,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InventoryRow {
+    existing: Option<usize>,
+    proto: Option<u32>,
+    slot: Option<i32>,
+}
+
 #[derive(Default)]
 pub struct Session {
     prototypes: Option<Vec<Proto>>,
@@ -281,15 +319,17 @@ fn target(
     let mut found = m
         .checked_objects(a, x >> 6, y >> 6)?
         .iter()
-        .filter(|o| (o.x, o.y) == (x, y))
         .enumerate()
-        .filter(|(i, o)| index.is_none_or(|n| n == *i) && proto.is_none_or(|p| o.proto == p));
-    let (_, o) = found.next().context("No matching object")?;
+        .filter(|(_, o)| (o.x, o.y) == (x, y))
+        .enumerate()
+        .filter(|(i, (_, o))| index.is_none_or(|n| n == *i) && proto.is_none_or(|p| o.proto == p));
+    let (_, (slot, &o)) = found.next().context("No matching object")?;
     ensure!(
         found.next().is_none(),
         "Multiple objects. Pass the tile index from inspect_region"
     );
-    Ok(*o)
+    m.selected_slot = Some(slot);
+    Ok(o)
 }
 
 impl Session {
@@ -391,6 +431,12 @@ impl Session {
                 return Ok(
                     json!({"lines":built.source_lines,"labels":built.labels,"warnings":warnings,"path":path,"scr":STANDARD.encode(&built.bytes)}),
                 );
+            }
+            CapturePrefab { from, to, terrain } => {
+                let m = d.map.as_mut().context("Select a map")?;
+                let group =
+                    map::prefab::Prefab::area(m, &mut d.assets, from, to, terrain.unwrap_or(true))?;
+                return Ok(json!({"objects":group.count(),"prefab":group.encode()?}));
             }
             ListMaps {} => return Ok(json!({"maps":d.maps})),
             OpenMap { name } => {
@@ -538,13 +584,26 @@ impl Session {
                 let m = d.map.as_mut().context("No map")?;
                 let o = target(m, &mut d.assets, (x, y), proto, index)?;
                 m.selected = Some(o);
+                let inventory = if matches!(o.kind, 2 | 16) {
+                    m.inventory(&mut d.assets, x, y).map(|list| {
+                        json!(list
+                            .iter()
+                            .enumerate()
+                            .map(|(i, f)| json!({"index":i,"proto":f.proto,"slot":f.slot}))
+                            .collect::<Vec<_>>())
+                    })
+                } else {
+                    Ok(Value::Null)
+                };
                 let edit = m.instance(&mut d.assets, x, y);
+                m.selected_slot = None;
                 m.selected = None;
                 let edit = edit?;
+                let properties=edit.properties().into_iter().map(|(field,name,value,default,explicit)|json!({"field":field,"name":name,"value":value,"default":default,"explicit":explicit})).collect::<Vec<_>>();
                 let rows = edit.array(32)?;
                 let scripts:Vec<_>=rows.iter().map(|(event,_)|json!({"event":event,"data":ScriptData::attachment(&rows,*event)})).collect();
                 return Ok(
-                    json!({"object":o,"id":edit.id_label(),"scripts":scripts,"waypoints":if o.kind==16{edit.waypoints(false)?}else{vec![]}}),
+                    json!({"object":o,"properties":properties,"inventory":inventory?,"id":edit.id_label(),"scripts":scripts,"waypoints":if o.kind==16{edit.waypoints(false)?}else{vec![]}}),
                 );
             }
             SearchObjects {
@@ -608,7 +667,10 @@ impl Session {
     fn edit(&mut self, m: &mut Map, a: &mut Assets, g: &mut Ground, cmd: Command) -> Result<()> {
         use Command::*;
         let point = match &cmd {
-            PaintGround { x, y, .. }
+            PastePrefab { x, y, .. }
+            | SetInventory { x, y, .. }
+            | SetProperties { x, y, .. }
+            | PaintGround { x, y, .. }
             | SetTile { x, y, .. }
             | SetBlocked { x, y, .. }
             | SetLight { x, y, .. }
@@ -630,6 +692,51 @@ impl Session {
         check(m, point)?;
         let (x, y) = point;
         match cmd {
+            PastePrefab { prefab, .. } => {
+                map::prefab::Prefab::decode(&prefab)?.paste(m, a, point)?;
+            }
+            SetProperties {
+                proto,
+                index,
+                fields,
+                ..
+            } => {
+                let o = target(m, a, point, proto, index)?;
+                m.selected = Some(o);
+                let mut edit = m.instance(a, x, y)?;
+                ensure!(!fields.is_empty(), "Expected field values");
+                for v in fields {
+                    edit.set_property(v.field, v.value)?;
+                }
+                m.update_instance(a, edit)?;
+            }
+            SetInventory {
+                proto,
+                index,
+                items,
+                ..
+            } => {
+                let o = target(m, a, point, proto, index)?;
+                m.selected = Some(o);
+                let before = m.inventory(a, x, y)?;
+                let mut after = vec![];
+                for item in items {
+                    let mut row = match (item.existing, item.proto) {
+                        (Some(i), None) => *before.get(i).context("No such inventory item")?,
+                        (None, Some(proto)) => map::instances::inventory::Item {
+                            id: [0; 24],
+                            slot: -1,
+                            proto,
+                        },
+                        _ => bail!("Supply existing or proto for each item"),
+                    };
+                    if let Some(slot) = item.slot {
+                        row.slot = slot;
+                    }
+                    after.push(row);
+                }
+                m.replace_inventory(a, x, y, &after)?;
+            }
             PaintGround {
                 material,
                 shape,
@@ -864,6 +971,7 @@ impl Session {
             }
             _ => bail!("Not an edit"),
         }
+        m.selected_slot = None;
         m.selected = None;
         Ok(())
     }
@@ -873,6 +981,9 @@ impl Command {
     fn label(&self) -> &'static str {
         use Command::*;
         match self {
+            SetProperties { .. } => "Edit properties",
+            SetInventory { .. } => "Edit inventory",
+            PastePrefab { .. } => "Paste prefab",
             PaintGround { .. } => "Paint ground",
             SetTile { .. } => "Set tile",
             SetBlocked { .. } => "Edit collision",

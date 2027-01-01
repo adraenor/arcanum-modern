@@ -310,6 +310,73 @@ impl Instance {
             .map(Vec::as_slice)
     }
 
+    pub(crate) fn properties(&self) -> Vec<(usize, &'static str, i32, Option<i32>, bool)> {
+        use crate::schema::{numbers, selectors, Property};
+        let k = self.obj.kind;
+        let mut fields = vec![3, 4, 12, 22, 23, 26, 27, 28, 29, 30, 33];
+        for p in numbers(k)
+            .into_iter()
+            .map(|r| r.2)
+            .chain(selectors(k).into_iter().map(|r| r.3))
+        {
+            if let Property::Number(n) = p {
+                fields.push(n);
+            }
+        }
+        fields.sort_unstable();
+        fields.dedup();
+        fields
+            .into_iter()
+            .filter_map(|field| {
+                if field_type(field) != Type::Int || self.value(field)?.len() != 4 {
+                    return None;
+                }
+                let fallback = self
+                    .defaults
+                    .as_ref()
+                    .and_then(|b| b.values.get(&field))
+                    .and_then(|b| b.as_slice().try_into().ok())
+                    .map(i32::from_le_bytes);
+                Some((
+                    field,
+                    *crate::operations::OBJECT_FIELDS.get(field)?,
+                    self.get(field),
+                    fallback,
+                    self.current.values.contains_key(&field),
+                ))
+            })
+            .collect()
+    }
+    pub(crate) fn set_property(&mut self, field: usize, value: Option<i32>) -> Result<()> {
+        let (_, _, _, fallback, _) = self
+            .properties()
+            .into_iter()
+            .find(|r| r.0 == field)
+            .context("Not an editable scalar for this object")?;
+        if let Some(value) = value {
+            if field == 12 {
+                ensure!((1..=1000).contains(&value), "Scale outside 1..1000");
+            }
+            if matches!(field, 3 | 4) {
+                ensure!(
+                    (-32768..=32767).contains(&value),
+                    "Offset outside signed 16-bit range"
+                );
+            }
+            self.set_explicit(field, value)
+        } else {
+            ensure!(!self.current.proto, "Cannot reset a prototype");
+            self.set(field, fallback.context("No prototype value")?)?;
+            let bit = layout(self.obj.kind)?
+                .find(|r| r.0 == field)
+                .context("Unknown field")?
+                .1;
+            self.current.values.remove(&field);
+            self.current.header[58 + bit / 8] &= !(1 << (bit % 8));
+            Ok(())
+        }
+    }
+
     pub fn get(&self, field: usize) -> i32 {
         self.value(field)
             .and_then(|b| b.try_into().ok())
@@ -593,13 +660,16 @@ impl Instance {
     // WorldEd 0045f630 / 0051b730. Wall corners turn with their cardinal
     // direction. The two damage bits follow the exposed sides of the wall.
     pub fn rotate(&mut self) -> Result<()> {
-        let mut art = self.obj.art;
+        self.set(1, Self::rotated_art(self.obj) as i32)
+    }
+    pub(crate) fn rotated_art(obj: Object) -> u32 {
+        let mut art = obj.art;
         let kind = art >> 28;
-        if self.obj.flags & 1 != 0
+        if obj.flags & 1 != 0
             || matches!(kind, 0 | 5 | 6 | 8 | 10 | 11)
             || (kind == 9 && art & 1 != 0)
         {
-            return Ok(());
+            return art;
         }
         let shift = if matches!(kind, 9 | 14) { 9 } else { 11 };
         let rotation = (art >> shift) & 7;
@@ -627,7 +697,7 @@ impl Instance {
         if kind == 1 || kind == 3 {
             art = (art & !0x3f) | ((new as u32 & 1) * 0x11);
         }
-        self.set(1, art as i32)
+        art
     }
 
     pub fn variant(&mut self) -> Result<()> {
@@ -717,9 +787,12 @@ impl Map {
         y: i32,
     ) -> Result<(usize, Object)> {
         let selected = self.selected.filter(|obj| obj.x == x && obj.y == y);
+        let slot = self.selected_slot;
         let s = self.sector(assets, x >> 6, y >> 6)?;
         let index = match selected {
-            Some(found) => s.objects.iter().rposition(|obj| *obj == found),
+            Some(found) => slot
+                .filter(|&i| s.objects.get(i) == Some(&found))
+                .or_else(|| s.objects.iter().rposition(|obj| *obj == found)),
             None => s.objects.iter().rposition(|obj| obj.x == x && obj.y == y),
         }
         .context("no object on tile")?;

@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 const SIZE: usize = 48;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Light {
     pub x: i32,
     pub y: i32,

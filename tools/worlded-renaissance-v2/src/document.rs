@@ -439,7 +439,7 @@ pub(crate) fn sector_choices(
     Ok(options)
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct ScriptData {
     pub id: i32,
     pub flags: u32,

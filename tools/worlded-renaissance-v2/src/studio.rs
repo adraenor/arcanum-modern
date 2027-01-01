@@ -1,6 +1,8 @@
 //! Modern desktop workspace. The classic forms remain available for the
 //! original property sheets and module tools.
 use super::*;
+#[path = "selection.rs"]
+mod selection;
 use camera::{Camera, Places};
 use egui::Key;
 use serde::{Deserialize, Serialize};
@@ -68,6 +70,7 @@ pub(super) struct Workspace {
     query: String,
     filter: usize,
     pub gesture: bool,
+    selection: selection::SelectionState,
     pub terrain: terrain_tool::TerrainTool,
     tile: Option<Tile>,
     wide_map: bool,
@@ -79,6 +82,7 @@ impl Workspace {
     }
     pub fn clear_module(&mut self) {
         self.tabs.clear();
+        self.selection = Default::default();
         self.terrain = Default::default();
         self.cam = Default::default();
         self.tile = None;
@@ -211,12 +215,19 @@ impl Editor {
         d.history = next.history;
         self.studio.cam.sync(d, &mut self.studio.prefs.places);
         self.studio.tile = None;
+        self.studio.selection.reset_tool();
+        self.studio.terrain.reset();
         self.dirty = true;
         Ok(())
     }
 
     fn tool(&mut self, t: usize) {
         if let Some(tab) = TABS.iter().position(|(_, tools)| tools.contains(&t)) {
+            self.studio.selection.reset_tool();
+            if let Some(m) = &mut self.d.map {
+                m.selected = None;
+                m.selected_slot = None;
+            }
             self.studio.terrain.reset();
             self.palette.tab = tab;
             self.palette.activate(&mut self.d, t);
@@ -234,7 +245,8 @@ impl Editor {
         if old != (self.d.view.x, self.d.view.y) || self.d.view.hover.is_none() {
             self.location = (self.d.view.x, self.d.view.y);
         }
-        let busy = self.context.busy()
+        let busy = self.studio.selection.stack.is_some()
+            || self.context.busy()
             || self.listing.is_some()
             || self.edit.is_some()
             || self.pending.is_some()
@@ -268,11 +280,20 @@ impl Editor {
                         self.request(ctx, Action::New);
                     }
                 }
-                self.camera_keys(ctx);
+                if let Err(e) = self.selection_keys(ctx) {
+                    self.status = format!("{e:#}");
+                }
+                if !(mods.alt
+                    && !self.studio.selection.objects.is_empty()
+                    && (key(Key::ArrowLeft) || key(Key::ArrowRight)))
+                {
+                    self.camera_keys(ctx);
+                }
             }
         }
         self.classic(ctx);
         self.jump_dialog(ctx);
+        self.pick_stack(ctx);
         if self.studio.wide_map {
             let mut open = true;
             egui::Window::new("Map overview")
@@ -284,6 +305,7 @@ impl Editor {
     }
 
     fn history_action(&mut self, redo: bool) {
+        self.studio.selection.clear();
         let result = if redo { self.d.redo() } else { self.d.undo() };
         self.status = result.err().map(|e| e.to_string()).unwrap_or_default();
         self.clear_drag();
@@ -317,6 +339,24 @@ impl Editor {
                 self.end_stroke(true);
             }
             return;
+        }
+        if !self.d.map.as_ref().is_some_and(|m| m.patrols.placing()) {
+            if palette::tool_kind(t).is_some() {
+                if let Err(e) = self.placement_input(p, mouse, mods) {
+                    self.status = format!("{e:#}");
+                }
+                return;
+            }
+            if t == 0 && self.stroke.start.is_none() {
+                match self.select_input(p, mouse, mods) {
+                    Ok(true) => return,
+                    Err(e) => {
+                        self.status = format!("{e:#}");
+                        return;
+                    }
+                    _ => {}
+                }
+            }
         }
         if pressed {
             self.studio.tile = Some(pos);
@@ -578,6 +618,11 @@ impl Editor {
                             }
                         }
                         1 => {
+                            ui.menu_button("Clipboard and prefabs", |ui| {
+                                if let Err(e) = self.prefab_menu(ui) {
+                                    self.status = format!("{e:#}");
+                                }
+                            });
                             if ui.button("Undo     Ctrl+Z").clicked() {
                                 self.history_action(false);
                                 ui.close_menu();
@@ -805,6 +850,7 @@ impl Editor {
                 });
             if choice != p.choices[t] {
                 p.choices[t] = choice;
+                self.studio.selection.reset_tool();
                 p.variants[t] = 0;
                 p.appearances[t] = None;
                 p.populate(&mut self.d);
@@ -959,6 +1005,7 @@ impl Editor {
                 }
             });
         if let Some(i) = clicked {
+            self.studio.selection.reset_tool();
             if kind.is_some() {
                 let id = p.protos[i].id;
                 if let Some(j) = p
@@ -1069,6 +1116,11 @@ impl Editor {
                         {
                             self.pending = Some(Action::Marker((x, y), Marker::tile(script)));
                         }
+                    }
+                }
+                if !self.studio.layer_tab {
+                    if let Err(e) = self.property_list(ui) {
+                        ui.colored_label(ui.visuals().error_fg_color, e.to_string());
                     }
                 }
                 ui.separator();

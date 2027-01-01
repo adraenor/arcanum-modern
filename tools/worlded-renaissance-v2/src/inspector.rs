@@ -155,6 +155,10 @@ impl Editor {
             }
         }
     }
+    pub(super) fn open_object_sheet(&mut self, o: map::Object) -> Result<()> {
+        self.context.target = Some((137, (o.x, o.y), Some(o), None));
+        self.apply_context(40099)
+    }
     fn apply_context(&mut self, id: u32) -> Result<()> {
         let c = &mut self.context;
         let (kind, pos @ (x, y), object, lamp) = c.target.take().context("Choose a target")?;
@@ -624,6 +628,16 @@ impl Sheet {
                 p.thumbs.clear();
                 p.populate(d);
             }
+        } else if editor.modern {
+            d.edit_map("Object properties", |m, a, _| {
+                if let Some(preview) = self.preview.clone() {
+                    preview.commit(m, a, edit, self.modified.then_some(self.items.as_slice()))
+                } else if self.modified {
+                    m.edit_with_inventory(a, edit, &self.items)
+                } else {
+                    m.update_instance(a, edit)
+                }
+            })?;
         } else if let Some(preview) = self.preview.clone() {
             preview.commit(
                 m,

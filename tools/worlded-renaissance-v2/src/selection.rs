@@ -1,0 +1,662 @@
+use super::*;
+use egui::{Modifiers, PointerState, Pos2, Rect};
+use map::{instances::Instance, prefab::Prefab, Object};
+
+#[derive(Default)]
+pub(super) struct SelectionState {
+    pub(super) objects: Vec<Object>,
+    clipboard: Option<Prefab>,
+    remembered: Option<Prefab>,
+    drag: Option<(Tile, Tile, bool)>,
+    marquee: Option<(Tile, Tile)>,
+    pub(super) stack: Option<(Tile, Vec<Object>)>,
+    rotation: usize,
+    brush: Option<Placement>,
+    hit_block: bool,
+    filter: String,
+    bounds: Option<(Tile, Tile)>,
+    inspected: Option<(Object, u64, Instance)>,
+}
+impl SelectionState {
+    pub fn clear(&mut self) {
+        self.objects.clear();
+        self.drag = None;
+        self.marquee = None;
+        self.stack = None;
+        self.inspected = None;
+        self.bounds = None;
+    }
+    pub fn reset_tool(&mut self) {
+        self.clear();
+        self.rotation = 0;
+        self.remembered = None;
+        self.brush = None;
+        self.hit_block = false;
+    }
+}
+enum Edit {
+    Move(Tile, Tile),
+    Remove,
+    Spin(usize),
+    Field(usize, Option<i32>),
+}
+
+impl Editor {
+    fn select_group(&mut self, group: Vec<Object>) {
+        if let Some(m) = &mut self.d.map {
+            m.selected = group.last().copied();
+            m.selected_slot = None;
+        }
+        if let Some(o) = group.last() {
+            self.studio.tile = Some((o.x, o.y));
+        }
+        self.studio.selection.inspected = None;
+        self.studio.selection.objects = group;
+        self.dirty = true;
+    }
+    fn edit_group(&mut self, edit: Edit) -> Result<()> {
+        let mut group = self.studio.selection.objects.clone();
+        let label = match edit {
+            Edit::Move((x, y), _) => {
+                group.sort_by_key(|o| {
+                    -(i64::from(x) * i64::from(o.x) + i64::from(y) * i64::from(o.y))
+                });
+                "Move selection"
+            }
+            Edit::Remove => "Delete selection",
+            Edit::Spin(_) => "Rotate selection",
+            Edit::Field(..) => "Edit selection",
+        };
+        let updated = self.d.edit_map(label, |m, a, _| {
+            let mut out = vec![];
+            for o in group {
+                let (x, y) = (o.x, o.y);
+                m.selected = Some(o);
+                m.selected_slot = None;
+                match edit {
+                    Edit::Move((dx, dy), (px, py)) => {
+                        let off = (o.offset_x.saturating_add(px), o.offset_y.saturating_add(py));
+                        let dest = (x + dx, y + dy);
+                        let sel = Selection::Object(o);
+                        m.drag_to(a, sel, dest, off, false)?;
+                        if let Selection::Object(next) = sel.at(dest, off) {
+                            out.push(next);
+                        }
+                    }
+                    Edit::Remove => m.delete_from_menu(a, x, y)?,
+                    _ => {
+                        let mut instance = m.instance(a, x, y)?;
+                        match edit {
+                            Edit::Spin(n) => {
+                                for _ in 0..n {
+                                    instance.rotate()?;
+                                }
+                            }
+                            Edit::Field(field, value) => instance.set_property(field, value)?,
+                            _ => unreachable!(),
+                        }
+                        out.push(instance.obj);
+                        m.update_instance(a, instance)?;
+                    }
+                }
+            }
+            Ok(out)
+        })?;
+        self.select_group(updated);
+        Ok(())
+    }
+    fn copy_group(&mut self) -> Result<Prefab> {
+        Prefab::selection(
+            self.d.map.as_mut().context("No map")?,
+            &mut self.d.assets,
+            &self.studio.selection.objects,
+        )
+    }
+    fn paste_group(&mut self, group: &Prefab, at: Tile) -> Result<()> {
+        let added = self
+            .d
+            .edit_map("Paste selection", |m, a, _| group.paste(m, a, at))?;
+        self.select_group(added);
+        Ok(())
+    }
+    pub(super) fn selection_keys(&mut self, ctx: &Ctx) -> Result<()> {
+        let mods = ctx.input(|i| i.modifiers);
+        let hit = |k| ctx.input(|i| i.key_pressed(k));
+        if mods.command && hit(Key::V) {
+            let clip = self
+                .studio
+                .selection
+                .clipboard
+                .clone()
+                .context("Clipboard empty")?;
+            self.tool(0);
+            return self.paste_group(&clip, self.location);
+        }
+        let t = self.palette.tool();
+        if palette::tool_kind(t).is_some() && hit(Key::R) {
+            let sel = &mut self.studio.selection;
+            sel.rotation = (sel.rotation + if mods.shift { 7 } else { 1 }) % 8;
+            self.dirty = true;
+            return Ok(());
+        }
+        if t != 0 || self.studio.selection.objects.is_empty() {
+            return Ok(());
+        }
+        if mods.command {
+            if hit(Key::C) || hit(Key::X) {
+                self.studio.selection.clipboard = Some(self.copy_group()?);
+                if hit(Key::X) {
+                    self.edit_group(Edit::Remove)?;
+                }
+            } else if hit(Key::D) {
+                let o = self.studio.selection.objects[0];
+                let copy = self.copy_group()?;
+                self.paste_group(&copy, (o.x + 1, o.y))?;
+            }
+            return Ok(());
+        }
+        if hit(Key::Delete) {
+            return self.edit_group(Edit::Remove);
+        }
+        if hit(Key::R) {
+            return self.edit_group(Edit::Spin(if mods.shift { 7 } else { 1 }));
+        }
+        for (k, x, y) in [
+            (Key::ArrowUp, 0, -1),
+            (Key::ArrowDown, 0, 1),
+            (Key::ArrowLeft, -1, 0),
+            (Key::ArrowRight, 1, 0),
+        ] {
+            if hit(k) {
+                return self.edit_group(if mods.alt {
+                    Edit::Move((0, 0), (x, y))
+                } else {
+                    Edit::Move((-x, y), (0, 0))
+                });
+            }
+        }
+        Ok(())
+    }
+
+    pub(in crate::portable) fn sample_at(&mut self, p: Tile) -> Result<()> {
+        let pos = self.d.view.pick(p.0, p.1);
+        if let Some(o) = self.d.renderer.hit(&self.d.view, p.0, p.1) {
+            let t = (0..NAMES.len())
+                .find(|&t| palette::tool_kind(t) == Some(o.kind))
+                .context("No matching brush")?;
+            self.tool(t);
+            let pal = &mut self.palette;
+            let i = pal
+                .protos
+                .iter()
+                .position(|v| v.id == o.proto)
+                .context("Unknown prototype")?;
+            pal.choices[t] = pal
+                .categories
+                .iter()
+                .position(|c| c.0 == pal.protos[i].category_id)
+                .context("Unknown category")?
+                + 1;
+            pal.populate(&mut self.d);
+            pal.variants[t] = pal
+                .ids
+                .iter()
+                .position(|&id| id == i)
+                .context("Missing prototype")?;
+            self.studio.selection.remembered = Some(Prefab::selection(
+                self.d.map.as_mut().unwrap(),
+                &mut self.d.assets,
+                &[o],
+            )?);
+            self.studio.selection.brush = Some(Placement::Object(o, None));
+            self.status = format!("Sampled #{} with instance properties", o.proto);
+        } else {
+            let m = self.d.map.as_mut().context("No map")?;
+            let art = m
+                .tile(&mut self.d.assets, pos.0, pos.1)
+                .context("No tile")?;
+            let material = crate::assets::tile_indices(art).0;
+            let n = self
+                .d
+                .ground
+                .choices
+                .iter()
+                .position(|v| crate::assets::tile_indices(v.0).0 == material)
+                .context("Unknown material")?;
+            self.d.ground.selected = n;
+            self.tool(1);
+        }
+        Ok(())
+    }
+
+    pub(super) fn placement_input(
+        &mut self,
+        p: Tile,
+        mouse: &PointerState,
+        mods: Modifiers,
+    ) -> Result<()> {
+        let pos = self.d.view.pick(p.0, p.1);
+        let d = &mut self.d;
+        let pal = &self.palette;
+        let t = pal.tool();
+        let m = d.map.as_mut().context("No map")?;
+        let Some(&j) = pal.ids.get(pal.variant()) else {
+            d.view.placement = None;
+            return Ok(());
+        };
+        let proto = &pal.protos[j];
+        let sel = &mut self.studio.selection;
+        let mut brush = if let Some(b) = sel.brush {
+            b
+        } else {
+            let brush = m.prototype_brush(&mut d.assets, proto, pal.appearances[t], self.gold)?;
+            sel.brush = Some(brush);
+            brush
+        };
+        let (u, w) = d.view.origin(pos.0, pos.1);
+        let off = if self.studio.prefs.snap || d.view.top_down {
+            (0, 0)
+        } else {
+            (p.0 - u - 40, p.1 - w - 20)
+        };
+        brush.position(pos, off);
+        let Placement::Object(ref mut obj, _) = brush else {
+            return Ok(());
+        };
+        for _ in 0..sel.rotation {
+            obj.art = Instance::rotated_art(*obj);
+        }
+        let mut ghost = *obj;
+        ghost.blit_flags = 0x100;
+        ghost.blit_alpha = 148;
+        if !matches!(d.view.placement,Some(Placement::Object(old,_))if old==ghost) {
+            self.dirty = true;
+        }
+        d.view.placement = Some(Placement::Object(ghost, None));
+        sel.hit_block = m.blocked(&mut d.assets, pos.0, pos.1)
+            || m.objects(&mut d.assets, pos.0 >> 6, pos.1 >> 6)
+                .iter()
+                .any(|o| (o.x, o.y) == pos && o.blocking);
+        if !mouse.primary_pressed() {
+            return Ok(());
+        }
+        ensure!(
+            !sel.hit_block || mods.alt,
+            "Blocked tile. Hold Alt to place here."
+        );
+        if let Some(group) = &sel.remembered {
+            d.edit_map("Place sampled object", |m, a, _| group.paste(m, a, pos))?;
+        } else {
+            d.edit_map(format!("Place #{}", proto.id), |m, a, _| {
+                m.commit_brush(a, brush)
+            })?;
+        }
+        self.studio.tile = Some(pos);
+        self.dirty = true;
+        Ok(())
+    }
+
+    pub(super) fn select_input(
+        &mut self,
+        p: Tile,
+        mouse: &PointerState,
+        mods: Modifiers,
+    ) -> Result<bool> {
+        let pos = self.d.view.pick(p.0, p.1);
+        let hit = self.d.renderer.hit(&self.d.view, p.0, p.1);
+        let sel = &mut self.studio.selection;
+        let m = self.d.map.as_mut().context("No map")?;
+        if mouse.primary_pressed() {
+            self.studio.tile = Some(pos);
+            sel.bounds = None;
+            if mods.alt {
+                let mut choices = vec![];
+                if let Some(o) = hit {
+                    choices.push(o);
+                }
+                choices.extend(
+                    m.checked_objects(&mut self.d.assets, pos.0 >> 6, pos.1 >> 6)?
+                        .iter()
+                        .copied()
+                        .filter(|o| (o.x, o.y) == pos && Some(*o) != hit),
+                );
+                sel.stack = Some((pos, choices));
+                return Ok(true);
+            }
+            if let Some(o) = hit {
+                if mods.shift {
+                    if let Some(i) = sel.objects.iter().position(|&n| n == o) {
+                        sel.objects.remove(i);
+                    } else {
+                        sel.objects.push(o);
+                    }
+                } else if !sel.objects.contains(&o) {
+                    sel.objects = vec![o];
+                }
+                if !mods.shift {
+                    sel.drag = Some((p, pos, mods.command));
+                }
+                m.selected = sel.objects.last().copied();
+                self.studio.tile = Some((o.x, o.y));
+                self.dirty = true;
+            } else {
+                if !mods.shift {
+                    sel.objects.clear();
+                    m.selected = None;
+                }
+                if m.has_script(&mut self.d.assets, pos.0, pos.1)
+                    || m.has_jump(pos.0, pos.1)
+                    || m.light(&mut self.d.assets, pos.0, pos.1).is_some()
+                {
+                    return Ok(false);
+                }
+                sel.marquee = Some((p, p));
+            }
+        }
+        if let Some((start, _)) = sel.marquee {
+            sel.marquee = Some((start, p));
+            if mouse.primary_released() {
+                let rect = Rect::from_two_pos(point(start), point(p));
+                if rect.width() > 3. || rect.height() > 3. {
+                    for &o in self.d.renderer.visible_objects() {
+                        let (x, y) = self.d.view.origin(o.x, o.y);
+                        let foot = (x + 40 + o.offset_x, y + 20 + o.offset_y);
+                        if rect.contains(point(foot)) && !sel.objects.contains(&o) {
+                            sel.objects.push(o);
+                        }
+                    }
+                    sel.bounds = Some((self.d.view.pick(start.0, start.1), pos));
+                    m.selected = sel.objects.last().copied();
+                }
+                sel.marquee = None;
+                self.dirty = true;
+            }
+            return Ok(true);
+        }
+        if let Some((start, origin, copy)) = sel.drag {
+            if mouse.primary_released() {
+                sel.drag = None;
+                if mouse.button_double_clicked(egui::PointerButton::Primary) {
+                    if let Some(o) = hit {
+                        self.open_object_sheet(o)?;
+                    }
+                } else if (point(start) - point(p)).length() > 3. {
+                    let delta = (pos.0 - origin.0, pos.1 - origin.1);
+                    if copy {
+                        let o = sel.objects[0];
+                        let group = self.copy_group()?;
+                        self.paste_group(&group, (o.x + delta.0, o.y + delta.1))?;
+                    } else {
+                        self.edit_group(Edit::Move(delta, (0, 0)))?;
+                    }
+                }
+            }
+            return Ok(true);
+        }
+        Ok(sel.stack.is_some())
+    }
+
+    pub(in crate::portable) fn selection_overlay(&mut self, ui: &Ui, area: Rect, scale: f32) {
+        let s = &mut self.studio.selection;
+        let local = |p: Tile| area.min + point(p).to_vec2() * scale;
+        let painter = ui.painter().with_clip_rect(area);
+        if let Some((a, b)) = s.marquee {
+            let rect = Rect::from_two_pos(local(a), local(b));
+            painter.rect_filled(rect, 1., Color32::from_rgba_unmultiplied(55, 190, 175, 40));
+            painter.rect_stroke(
+                rect,
+                1.,
+                (1., Color32::LIGHT_GREEN),
+                egui::StrokeKind::Inside,
+            );
+        }
+        let v = &self.d.view;
+        let shift = s.drag.zip(v.hover).map_or((0, 0), |((_, start, _), end)| {
+            (end.0 - start.0, end.1 - start.1)
+        });
+        for o in &s.objects {
+            let (x, y) = v.origin(o.x + shift.0, o.y + shift.1);
+            let foot = if v.top_down {
+                (x + v.size() / 2, y + v.size() / 2)
+            } else {
+                (x + 40 + o.offset_x, y + 20 + o.offset_y)
+            };
+            painter.circle_stroke(local(foot), 8., (2., Color32::from_rgb(90, 240, 201)));
+        }
+        if s.hit_block && v.placement.is_some() {
+            if let Some(p) = ui.input(|i| i.pointer.hover_pos()) {
+                painter.text(
+                    p + vec2(12., 16.),
+                    egui::Align2::LEFT_TOP,
+                    "Blocked • Alt to override",
+                    egui::FontId::proportional(14.),
+                    Color32::LIGHT_RED,
+                );
+            }
+        }
+        if ui.input(|i| !i.pointer.primary_down()) {
+            s.drag = None;
+            s.marquee = None;
+        }
+    }
+
+    pub(super) fn pick_stack(&mut self, ctx: &Ctx) {
+        let Some((pos, objects)) = self.studio.selection.stack.clone() else {
+            return;
+        };
+        let mut open = true;
+        let mut selected = None;
+        let mut done = false;
+        egui::Window::new("Under the cursor")
+            .open(&mut open)
+            .collapsible(false)
+            .show(ctx, |ui| {
+                ui.label(format!("Tile {}, {}", pos.0, pos.1));
+                egui::ScrollArea::vertical()
+                    .max_height(380.)
+                    .show(ui, |ui| {
+                        for o in objects {
+                            let r = ui.button(format!(
+                                "#{}   ({}, {})   {:#010x}",
+                                o.proto, o.x, o.y, o.art
+                            ));
+                            if r.hovered() {
+                                self.d.view.hover = Some((o.x, o.y));
+                                self.dirty = true;
+                            }
+                            if r.clicked() {
+                                selected = Some(o);
+                                done = true;
+                            }
+                        }
+                        let d = &mut self.d;
+                        if let Some(m) = &mut d.map {
+                            let (x, y) = pos;
+                            if m.has_script(&mut d.assets, x, y)
+                                && ui.button("Tile script…").clicked()
+                            {
+                                self.pending = Some(Action::Marker(
+                                    pos,
+                                    Marker::tile(document::ScriptData::read(
+                                        m,
+                                        &mut d.assets,
+                                        x,
+                                        y,
+                                    )),
+                                ));
+                                done = true;
+                            }
+                            if let Some(l) = m.light(&mut d.assets, x, y) {
+                                if ui.button("Light…").clicked() {
+                                    self.context.show_light(l, &mut d.assets);
+                                    done = true;
+                                }
+                            }
+                            if let Some(j) = m.jump(x, y) {
+                                if ui.button("Jump point…").clicked() {
+                                    if let Ok(jump) =
+                                        document::JumpDialog::new(&mut d.assets, Some(j), false)
+                                    {
+                                        self.pending =
+                                            Some(Action::Marker(pos, Marker::Jump(jump)));
+                                    }
+                                    done = true;
+                                }
+                            }
+                            if ui.button("Ground").clicked() {
+                                self.studio.tile = Some(pos);
+                                done = true;
+                            }
+                        }
+                    });
+            });
+        if done {
+            self.select_group(selected.into_iter().collect());
+        }
+        if done || !open || ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.studio.selection.stack = None;
+        }
+    }
+    pub(super) fn property_list(&mut self, ui: &mut Ui) -> Result<()> {
+        let d = &mut self.d;
+        let sel = &mut self.studio.selection;
+        let Some(&o) = sel.objects.last() else {
+            return Ok(());
+        };
+        let revision = d.history.revision();
+        if sel
+            .inspected
+            .as_ref()
+            .is_none_or(|(last, n, _)| *last != o || *n != revision)
+        {
+            let m = d.map.as_mut().context("No active map")?;
+            m.selected = Some(o);
+            let instance = m.instance(&mut d.assets, o.x, o.y)?;
+            sel.inspected = Some((o, revision, instance));
+        }
+        let edit = &sel.inspected.as_ref().unwrap().2;
+        ui.separator();
+        ui.strong(format!("{} selected   •   #{}", sel.objects.len(), o.proto));
+        let show = ui.button("Full properties…").clicked();
+        let mut event = None;
+        let rows = edit.array(32)?;
+        for (i, _) in &rows {
+            let data = document::ScriptData::attachment(&rows, *i);
+            if data.id > 0 {
+                let name = crate::operations::ATTACHMENTS
+                    .get(*i)
+                    .copied()
+                    .unwrap_or("Script");
+                if ui
+                    .button(format!("{name}  #{}", data.id))
+                    .on_hover_text("Open in ScrEditor")
+                    .clicked()
+                {
+                    event = Some(data.id);
+                }
+            }
+        }
+        ui.add(egui::TextEdit::singleline(&mut sel.filter).hint_text("Filter properties"));
+        let mut change = None;
+        for (field, key, value, default, explicit) in edit.properties() {
+            let name = key.to_lowercase().replace('_', " ");
+            if !name.contains(&sel.filter.to_lowercase())
+                && !field.to_string().contains(&sel.filter)
+            {
+                continue;
+            }
+            ui.push_id(field, |ui| {
+                ui.horizontal(|ui| {
+                    let mut n = value;
+                    let response = ui.add(egui::DragValue::new(&mut n));
+                    if response.changed() {
+                        change = Some((field, Some(n)));
+                    }
+                    if ui
+                        .add_enabled(
+                            explicit && default.is_some(),
+                            egui::Button::new("Reset").small(),
+                        )
+                        .on_hover_text("Inherit from each prototype")
+                        .clicked()
+                    {
+                        change = Some((field, None));
+                    }
+                    let label = if explicit {
+                        egui::RichText::new(name).strong()
+                    } else {
+                        egui::RichText::new(name).weak()
+                    };
+                    ui.add(egui::Label::new(label).truncate())
+                        .on_hover_text(format!("OBJ_F_{key} ({field})\nPrototype: {default:?}"));
+                });
+            });
+        }
+        if let Some(id) = event {
+            d.launch_resource(Some((id, false)))?;
+        }
+        if let Some((id, v)) = change {
+            self.edit_group(Edit::Field(id, v))?;
+        }
+        if show {
+            self.open_object_sheet(o)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn prefab_menu(&mut self, ui: &mut Ui) -> Result<()> {
+        if ui.button("Copy selected objects   Ctrl+C").clicked() {
+            self.studio.selection.clipboard = Some(self.copy_group()?);
+            ui.close_menu();
+        }
+        if let Some((from, to)) = self.studio.selection.bounds {
+            if ui.button("Copy area including terrain").clicked() {
+                self.studio.selection.clipboard = Some(Prefab::area(
+                    self.d.map.as_mut().context("No map")?,
+                    &mut self.d.assets,
+                    from,
+                    to,
+                    true,
+                )?);
+                ui.close_menu();
+            }
+        }
+        if let Some(clip) = &self.studio.selection.clipboard {
+            if ui
+                .button(format!("Save prefab…  ({} objects)", clip.count()))
+                .clicked()
+            {
+                if let Some(path) = rfd::FileDialog::new()
+                    .set_file_name("selection.weprefab")
+                    .save_file()
+                {
+                    use std::io::Write;
+                    let mut file =
+                        tempfile::NamedTempFile::new_in(path.parent().context("Choose a folder")?)?;
+                    file.write_all(clip.encode()?.as_bytes())?;
+                    file.persist_noclobber(path)?;
+                }
+                ui.close_menu();
+            }
+        }
+        if ui.button("Load prefab…").clicked() {
+            if let Some(path) = rfd::FileDialog::new()
+                .add_filter("WorldEd prefab", &["weprefab"])
+                .pick_file()
+            {
+                ensure!(
+                    path.metadata()?.len() <= 32 * 1024 * 1024,
+                    "Prefab exceeds 32 MiB"
+                );
+                self.studio.selection.clipboard =
+                    Some(Prefab::decode(&std::fs::read_to_string(path)?)?);
+                self.status = "Prefab loaded. Use Ctrl+V over the map.".into();
+            }
+            ui.close_menu();
+        }
+        Ok(())
+    }
+}
+fn point((x, y): Tile) -> Pos2 {
+    egui::pos2(x as f32, y as f32)
+}

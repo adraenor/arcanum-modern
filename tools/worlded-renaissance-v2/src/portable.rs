@@ -660,7 +660,13 @@ impl Editor {
                     self.pan((p.0 - old.0, p.1 - old.1));
                 }
             } else if self.modern {
-                if self.palette.tool() == 1 {
+                if ui.input(|i| i.key_down(egui::Key::I)) && !ui.ctx().wants_keyboard_input() {
+                    if mouse.primary_pressed() {
+                        if let Err(e) = self.sample_at(p) {
+                            self.status = format!("{e:#}");
+                        }
+                    }
+                } else if self.palette.tool() == 1 {
                     if let Err(e) = self.terrain_input(&mouse, mods) {
                         self.status = format!("{e:#}");
                         self.studio.terrain.reset();
@@ -678,6 +684,9 @@ impl Editor {
                     self.clear_drag();
                 }
             }
+        }
+        if self.modern && !over && self.d.view.placement.take().is_some() {
+            self.dirty = true;
         }
         if !active || (!mouse.middle_down() && !mouse.primary_down()) {
             self.stroke.pan = None;
@@ -705,6 +714,9 @@ impl Editor {
         }
         if let Some(canvas) = &self.canvas {
             show_texture(ui, canvas, area);
+        }
+        if self.modern {
+            self.selection_overlay(ui, area, scale);
         }
         self.context_menu(&r);
     }

@@ -193,6 +193,8 @@ struct Stroke {
 mod light_sheet;
 #[path = "map_forms.rs"]
 mod map_forms;
+#[path = "script_field.rs"]
+mod script_field;
 use light_sheet::LightSheet;
 enum Marker {
     Jump(document::JumpDialog),
@@ -218,6 +220,8 @@ enum Action {
 #[path = "estate.rs"]
 mod estate;
 struct Editor {
+    modern: bool,
+    links: script_field::Links,
     d: Document,
     house: bool,
     listing: Option<estate::Form>,
@@ -304,6 +308,7 @@ pub(super) fn run(opts: Options) -> Result<()> {
         ..Default::default()
     };
     let mut editor = Editor::new(d, modules);
+    editor.modern = !opts.classic;
     editor.house = opts.house;
     if editor.house {
         editor.d.house_view();
@@ -325,6 +330,8 @@ impl Editor {
     fn new(d: Document, modules: Vec<String>) -> Self {
         let location = (d.view.x, d.view.y);
         Self {
+            modern: false,
+            links: Default::default(),
             d,
             modules,
             icons: Vec::new(),
@@ -510,8 +517,17 @@ impl Editor {
                     Marker::Jump(document::JumpDialog::new(a, d.remembered, true)?)
                 } else {
                     // Placement and editing are separate operations in 0040E720.
-                    d.last_script.apply(m, a, x, y)?;
-                    Marker::tile(d.last_script)
+                    if self.modern {
+                        let current = document::ScriptData::read(m, a, x, y);
+                        Marker::tile(if current.id == 0 {
+                            d.last_script
+                        } else {
+                            current
+                        })
+                    } else {
+                        d.last_script.apply(m, a, x, y)?;
+                        Marker::tile(d.last_script)
+                    }
                 };
                 self.pending = Some(Action::Marker(pos, marker));
             }
@@ -725,6 +741,7 @@ impl Editor {
                     _ => Document::open_campaign(&self.d.root, house)?,
                 };
                 self.house = house;
+                self.links = Default::default();
                 self.controls.reset_document();
                 self.light = [255; 3];
                 self.gold = 50;
@@ -779,14 +796,27 @@ impl Editor {
                             .finish_jump((x, y), jump.placing, Some(jump.destination()?))?
                     }
                     Marker::Script(s, None) => {
-                        s.data.apply(m, &mut self.d.assets, x, y)?;
+                        if self.modern {
+                            self.d
+                                .edit_map("Tile script", |m, a, _| s.data.apply(m, a, x, y))?;
+                            self.dirty = true;
+                        } else {
+                            s.data.apply(m, &mut self.d.assets, x, y)?;
+                        }
                         self.d.last_script = s.data.remember();
                     }
                     Marker::Script(s, Some(mut props)) => {
                         props.script = s.data.id;
                         props.flags = s.data.flags;
                         props.counters = s.data.counters;
-                        self.apply_sector(40155, props, (x, y))?;
+                        if self.modern {
+                            self.d.edit_map("Sector script", |m, a, _| {
+                                m.set_sector_properties(a, x, y, props)
+                            })?;
+                            self.dirty = true;
+                        } else {
+                            self.apply_sector(40155, props, (x, y))?;
+                        }
                     }
                     Marker::Sector(id, p, _) => self.apply_sector(id, p, (x, y))?,
                 }
@@ -861,6 +891,9 @@ impl Editor {
                 }
                 Some(false) => {
                     if let Marker::Jump(j) = marker {
+                        if self.modern {
+                            return;
+                        }
                         self.dirty = true;
                         if let Err(e) = self.d.finish_jump(pos, j.placing, None) {
                             self.status = format!("{e:#}");
@@ -1107,6 +1140,9 @@ impl Editor {
         {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.request(ctx, Action::Quit);
+        }
+        if self.modern {
+            self.poll_links(ctx);
         }
         self.keys(ctx);
         self.classic(ctx);

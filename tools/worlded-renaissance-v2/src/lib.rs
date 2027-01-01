@@ -27,6 +27,7 @@ struct Options {
     module: String,
     map: Option<String>,
     portable: bool,
+    classic: bool,
     house: bool,
 }
 fn installed_file(dir: &std::path::Path, name: &str) -> Option<PathBuf> {
@@ -43,6 +44,7 @@ fn installed_file(dir: &std::path::Path, name: &str) -> Option<PathBuf> {
 fn options() -> Result<Options> {
     let mut root = None;
     let mut portable = false;
+    let mut classic = false;
     let mut house = false;
     let mut donor = None;
     let mut module = String::new();
@@ -51,6 +53,7 @@ fn options() -> Result<Options> {
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--portable" => portable = true,
+            "--classic" => classic = true,
             "--campaign" | "--house" => {
                 house = arg == "--house";
                 map = Some(map::updates::housing::MAIN_MAP.to_string());
@@ -107,6 +110,7 @@ fn options() -> Result<Options> {
         module,
         map,
         portable,
+        classic,
         house,
     })
 }
@@ -123,7 +127,7 @@ fn start() -> Result<()> {
     #[cfg(not(windows))]
     let _ = opts.portable;
     #[cfg(windows)]
-    if !opts.portable && opts.reference.is_some() {
+    if opts.classic && !opts.portable && opts.reference.is_some() {
         desktop::run(opts);
         return Ok(());
     }

@@ -67,6 +67,48 @@ impl Popup {
             error: String::new(),
         })
     }
+    pub(super) fn script_draw(&mut self, ctx: &Ctx, editor: &mut Editor) -> Option<bool> {
+        let mut open = true;
+        let mut answer = None;
+        egui::Window::new("Object scripts")
+            .open(&mut open)
+            .collapsible(false)
+            .default_width(510.)
+            .show(ctx, |ui| {
+                let mut selected = self.attachment.event;
+                script_field::events(ui, &mut selected);
+                if selected != self.attachment.event {
+                    match schema::Attachment::load(&self.edit, selected) {
+                        Ok(row) => self.attachment = row,
+                        Err(e) => self.error = format!("{e:#}"),
+                    }
+                }
+                let mut data = self.attachment.data;
+                editor.links.field.draw(ui, &mut editor.d, &mut data);
+                if data != self.attachment.data {
+                    match data.save_attachment(&mut self.edit, self.attachment.event) {
+                        Ok(()) => self.attachment.data = data,
+                        Err(e) => self.error = format!("{e:#}"),
+                    }
+                }
+                if !self.error.is_empty() {
+                    ui.colored_label(ui.visuals().error_fg_color, &self.error);
+                }
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if ui.button("Apply").clicked() {
+                        answer = Some(true)
+                    }
+                    if ui.button("Cancel").clicked() {
+                        answer = Some(false)
+                    }
+                });
+            });
+        if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            return Some(false);
+        }
+        answer
+    }
     pub(super) fn draw(
         &mut self,
         ctx: &Ctx,

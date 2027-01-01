@@ -936,7 +936,12 @@ impl Sheet {
                 }
             }
             if let Some(mut page) = self.popup.take() {
-                match page.draw(ctx, &mut editor.d, &self.flags) {
+                let answer = if self.subpage == 1079 && editor.modern {
+                    page.script_draw(ctx, editor)
+                } else {
+                    page.draw(ctx, &mut editor.d, &self.flags)
+                };
+                match answer {
                     Some(true) => {
                         self.edit = page.edit;
                         match schema::summaries(&self.edit, &mut editor.d.assets, self.subpage) {

@@ -1,0 +1,207 @@
+use super::*;
+use std::time::{Duration, Instant};
+use worlded_renaissance_v2::{
+    document::Document as World,
+    scripts::{self, References},
+};
+
+#[derive(Default)]
+pub(super) struct Usages {
+    id: i32,
+    result: Option<References>,
+    worker: Option<std::sync::mpsc::Receiver<Result<References>>>,
+}
+
+impl Editor {
+    pub(super) fn navigate(&mut self, request: Navigation) -> Result<()> {
+        self.select_resource(request)?;
+        if let Some(doc) = self.docs.get(self.active) {
+            self.status = doc
+                .origin
+                .clone()
+                .or_else(|| doc.path.as_ref().map(|p| p.display().to_string()))
+                .unwrap_or_else(|| doc.name.clone());
+        }
+        Ok(())
+    }
+    fn select_resource(&mut self, request: Navigation) -> Result<()> {
+        let (id, source, binary, dir) = match request {
+            Navigation::Script(id) => (id, "wscript", "scr", "scr/"),
+            Navigation::Dialogue(id) => (id, "wdlg", "dlg", "dlg/"),
+            _ => return Ok(()),
+        };
+        ensure!(id > 0, "Invalid resource number");
+        let matches = |p: &Path| scripts::number(p) == Some(id);
+        if let Some(i) = self.docs.iter().position(|doc| {
+            let p = Path::new(&doc.name);
+            doc.origin.is_none()
+                && doc.path.is_none()
+                && matches(p)
+                && [source, binary].contains(&suffix(p).as_str())
+        }) {
+            self.active = i;
+            self.status = self.docs[i].name.clone();
+            return Ok(());
+        }
+        let mut sources = self
+            .library
+            .files
+            .iter()
+            .filter(|p| matches(p) && suffix(p) == source);
+        if let Some(path) = sources.next() {
+            ensure!(
+                sources.next().is_none(),
+                "Multiple project sources for {id}"
+            );
+            return self.open_file(&path.clone());
+        }
+        let a = self.assets.as_ref().context("Select a game folder first")?;
+        let path = if binary == "scr" {
+            a.script_path(id)
+        } else {
+            self.library
+                .resources
+                .iter()
+                .rev()
+                .find(|p| p.starts_with(dir) && matches(Path::new(p)))
+                .cloned()
+        };
+        if let Some(path) = path {
+            if let Some(file) = a.loose_path(&path) {
+                if self
+                    .root
+                    .as_ref()
+                    .is_some_and(|root| file.canonicalize().is_ok_and(|f| f.starts_with(root)))
+                {
+                    let file = file.to_owned();
+                    return self.open_file(&file);
+                }
+            }
+            return self.open_resource(&path);
+        }
+        self.new_doc(source)?;
+        self.docs[self.active].name = format!("{id:05}.{source}");
+        self.status = format!("New {source} {id} • Choose a project location when saving");
+        Ok(())
+    }
+
+    pub(super) fn poll_links(&mut self, ctx: &egui::Context) {
+        let Some(inbox) = &self.inbox else { return };
+        let interval = Duration::from_millis(180);
+        ctx.request_repaint_after(interval);
+        if self.last_poll.is_some_and(|t| t.elapsed() < interval) {
+            return;
+        }
+        self.last_poll = Some(Instant::now());
+        for request in inbox.receive(true) {
+            if let Err(e) = self.navigate(request) {
+                self.status = format!("{e:#}");
+            }
+            ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+    }
+
+    pub(super) fn usage_button(&mut self, ui: &mut Ui) {
+        let id = self
+            .docs
+            .get(self.active)
+            .and_then(|d| scripts::number(Path::new(&d.name)));
+        let Some((id, root)) = id.zip(self.game.clone()) else {
+            return;
+        };
+        if ui
+            .add_enabled(self.usages.worker.is_none(), egui::Button::new("Find uses"))
+            .on_hover_text("Search saved maps in the active module")
+            .clicked()
+        {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let module = self.module.clone();
+            let ctx = ui.ctx().clone();
+            std::thread::spawn(move || {
+                let report = World::open(&root, &module)
+                    .and_then(|mut d| scripts::references(&mut d, id, true));
+                let _ = tx.send(report);
+                ctx.request_repaint();
+            });
+            self.usages = Usages {
+                id,
+                result: None,
+                worker: Some(rx),
+            };
+        }
+    }
+
+    pub(super) fn usage_panel(&mut self, ctx: &egui::Context) {
+        if self.usages.id == 0 {
+            return;
+        }
+        if let Some(rx) = &self.usages.worker {
+            match rx.try_recv() {
+                Ok(Ok(report)) => {
+                    self.usages.worker = None;
+                    self.usages.result = Some(report);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+                result => {
+                    self.status = match result {
+                        Ok(Err(e)) => format!("{e:#}"),
+                        _ => "Search interrupted".into(),
+                    };
+                    self.usages = Default::default();
+                    return;
+                }
+            }
+        }
+        let mut close = false;
+        egui::SidePanel::right("usages")
+            .default_width(260.)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.heading(format!("Script #{}", self.usages.id));
+                    close = ui.button("Close").clicked();
+                });
+                let Some(report) = &self.usages.result else {
+                    ui.spinner();
+                    return;
+                };
+                ui.label(format!("{} saved references", report.results.len()));
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    for err in &report.errors {
+                        ui.colored_label(ui.visuals().error_fg_color, err);
+                    }
+                    for r in &report.results {
+                        let detail = r
+                            .event
+                            .and_then(|event| ATTACHMENTS.get(event))
+                            .copied()
+                            .unwrap_or(&r.kind);
+                        let label = format!("{} • {}\n({}, {})", r.map, detail, r.x, r.y);
+                        if ui
+                            .button(label)
+                            .on_hover_text("Locate in the running World Editor")
+                            .clicked()
+                        {
+                            let nav = Navigation::Locate {
+                                map: r.map.clone(),
+                                x: r.x,
+                                y: r.y,
+                            };
+                            self.status = match self
+                                .inbox
+                                .as_ref()
+                                .context("No local inbox")
+                                .and_then(|i| i.send(&nav))
+                            {
+                                Ok(_) => "Sent to World Editor".into(),
+                                Err(e) => format!("{e:#}"),
+                            };
+                        }
+                    }
+                });
+            });
+        if close {
+            self.usages = Default::default();
+        }
+    }
+}

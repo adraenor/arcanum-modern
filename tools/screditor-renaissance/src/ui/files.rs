@@ -63,6 +63,8 @@ impl Editor {
         self.assets = Some(a);
         self.game = Some(root.to_owned());
         self.module = module.into();
+        self.inbox = Inbox::new(root, module).ok();
+        self.usages = Default::default();
         self.status = format!(
             "{} resources in {}",
             self.library.resources.len(),
@@ -337,6 +339,11 @@ impl Editor {
             if let Some(root) = &self.root {
                 self.library.files = resources(root)?;
             }
+        }
+        if let (Some(inbox), Some(id)) =
+            (&self.inbox, worlded_renaissance_v2::scripts::number(&path))
+        {
+            let _ = inbox.send(&Navigation::Refresh(id));
         }
         self.status = format!("Saved {}", path.display());
         Ok(true)

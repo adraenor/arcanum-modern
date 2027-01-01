@@ -376,6 +376,19 @@ impl Assets {
         self.files.contains_key(&name) && !self.deleted_sector(&name)
     }
 
+    pub(crate) fn refresh_scripts(&mut self, root: &Path, module: &str) -> Result<()> {
+        let path = root.join("modules").join(module);
+        if path.is_dir() {
+            for e in fs::read_dir(path)? {
+                let e = e?;
+                let name = key(&e.file_name().to_string_lossy());
+                if matches!(name.as_str(), "scr" | "dlg") && e.file_type()?.is_dir() {
+                    self.loose(&e.path(), &format!("{name}/"))?;
+                }
+            }
+        }
+        Ok(())
+    }
     pub fn loose_path(&self, path: &str) -> Option<&Path> {
         match self.files.get(&key(path))? {
             Source::Loose(p) => Some(p),

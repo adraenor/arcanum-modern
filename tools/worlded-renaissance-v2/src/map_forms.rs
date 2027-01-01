@@ -153,6 +153,11 @@ fn script(ui: &mut Ui, o: Pos2, s: &mut ScriptDialog) {
 }
 impl Editor {
     pub(super) fn map_form(&mut self, ctx: &Ctx, marker: &mut Marker) -> Option<bool> {
+        if self.modern {
+            if let Marker::Script(script, sector) = marker {
+                return self.script_dialog(ctx, script, sector.is_some());
+            }
+        }
         let (title, w, h, x, y, cancel_x) = match marker {
             Marker::Jump(_) => ("Edit Jump Point", 294, 205, 126, 172, 207),
             Marker::Script(s, _) if s.number.is_some() => ("Script ID", 192, 86, 107, 11, 107),

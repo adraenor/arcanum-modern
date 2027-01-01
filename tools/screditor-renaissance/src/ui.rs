@@ -12,6 +12,8 @@ use std::{
 mod document;
 mod editor;
 mod files;
+mod links;
+use worlded_renaissance_v2::scripts::{Inbox, Navigation};
 #[cfg(test)]
 mod tests;
 use document::{file_name, suffix, Body, Document};
@@ -29,7 +31,24 @@ pub fn write_file(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub fn run(path: Option<PathBuf>, game: Option<PathBuf>, module: &str) -> Result<()> {
+pub fn run(
+    path: Option<PathBuf>,
+    game: Option<PathBuf>,
+    module: &str,
+    open: Option<Navigation>,
+) -> Result<()> {
+    if let Some(request) = &open {
+        let root = game
+            .as_deref()
+            .context("Specify --game for a resource number")?;
+        if std::env::var_os("SCREDITOR_SCREENSHOT").is_none()
+            && Inbox::new(root, module)
+                .and_then(|i| i.forward(request))
+                .unwrap_or(false)
+        {
+            return Ok(());
+        }
+    }
     let mut app = Editor {
         screenshot: std::env::var_os("SCREDITOR_SCREENSHOT")
             .filter(|s| !s.is_empty())
@@ -45,6 +64,9 @@ pub fn run(path: Option<PathBuf>, game: Option<PathBuf>, module: &str) -> Result
         } else {
             app.open_file(&path)?;
         }
+    }
+    if let Some(msg) = open {
+        app.navigate(msg)?;
     }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
@@ -75,6 +97,9 @@ struct Library {
 
 #[derive(Default)]
 struct Editor {
+    inbox: Option<Inbox>,
+    usages: links::Usages,
+    last_poll: Option<std::time::Instant>,
     serial: usize,
     active: usize,
     docs: Vec<Document>,
@@ -250,6 +275,7 @@ impl Editor {
                         action = Some(c);
                     }
                 }
+                self.usage_button(ui);
             });
         });
         egui::TopBottomPanel::bottom("status").show(ctx, |ui| {
@@ -263,6 +289,7 @@ impl Editor {
                     });
                 });
         });
+        self.usage_panel(ctx);
         egui::SidePanel::left("scripts")
             .default_width(260.0)
             .width_range(180.0..=540.0)
@@ -337,6 +364,7 @@ impl eframe::App for Editor {
                 break;
             }
         }
+        self.poll_links(ctx);
         if let Err(e) = self.frame(ctx) {
             self.status = format!("{e:#}");
             ctx.request_repaint();

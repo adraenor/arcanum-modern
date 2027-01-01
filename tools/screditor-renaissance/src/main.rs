@@ -69,6 +69,7 @@ fn validate(path: &Path) -> Result<()> {
 fn run() -> Result<()> {
     let mut args = env::args_os().skip(1);
     let mut game = None;
+    let mut open = None;
     let mut module = String::from("Arcanum");
     let mut path = None;
     let mut out = None;
@@ -76,7 +77,7 @@ fn run() -> Result<()> {
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("--help") => {
-                println!("screditor-renaissance [--game DIR] [--module NAME] [FILE|PROJECT]\n  --compile FILE.wscript --output FILE.scr\n  --compile-project DIR --output DIR\n  --validate FILE");
+                println!("screditor-renaissance [--game DIR] [--module NAME] [--script ID|--dialogue ID] [FILE|PROJECT]\n  --compile FILE.wscript --output FILE.scr\n  --compile-project DIR --output DIR\n  --validate FILE");
                 return Ok(());
             }
             Some("--version") => {
@@ -84,6 +85,23 @@ fn run() -> Result<()> {
                 return Ok(());
             }
             Some("--game") => game = Some(PathBuf::from(args.next().context("Missing game path")?)),
+            Some(flag @ ("--script" | "--dialogue")) => {
+                use worlded_renaissance_v2::scripts::Navigation;
+                let id: i32 = args
+                    .next()
+                    .context("Missing resource number")?
+                    .to_string_lossy()
+                    .parse()?;
+                ensure!(
+                    id > 0 && open.is_none(),
+                    "Choose one positive resource number"
+                );
+                open = Some(if flag == "--script" {
+                    Navigation::Script(id)
+                } else {
+                    Navigation::Dialogue(id)
+                });
+            }
             Some("--module") => {
                 module = args
                     .next()
@@ -110,8 +128,9 @@ fn run() -> Result<()> {
     }
     if mode.is_empty() {
         ensure!(out.is_none(), "An output path requires a compile command");
-        return ui::run(path, game, &module);
+        return ui::run(path, game, &module, open);
     }
+    ensure!(open.is_none(), "Opening a tab requires interactive mode");
     let src = path.context("Missing input")?;
     if mode == "--validate" {
         return validate(&src);

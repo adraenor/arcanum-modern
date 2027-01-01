@@ -129,3 +129,38 @@ fn game_library_opens_read_only_documents() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn world_editor_navigation_reuses_tabs_and_prioritizes_matching_source() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let module = root.join("modules/Fixture");
+    let scr = module.join("scr");
+    fs::create_dir_all(&scr)?;
+    fs::write(scr.join("00014quest.scr"), native::empty_script())?;
+    fs::write(scr.join("00140other.scr"), native::empty_script())?;
+    fs::write(scr.join("00014quest.wscript"), b"return;")?;
+    let mut editor = Editor::default();
+    editor.install(root, "Fixture")?;
+    editor.project(&module)?;
+    editor.navigate(Navigation::Script(14))?;
+    assert_eq!(editor.docs[0].name, "00014quest.wscript");
+    editor.docs[0].dirty = true;
+    editor.navigate(Navigation::Script(140))?;
+    assert_eq!(editor.docs[1].name, "00140other.scr");
+    editor.navigate(Navigation::Script(14))?;
+    assert_eq!(editor.active, 0);
+    assert!(editor.docs[0].dirty);
+    assert!(editor.status.ends_with("00014quest.wscript"));
+    editor.navigate(Navigation::Dialogue(14))?;
+    editor.navigate(Navigation::Dialogue(14))?;
+    assert_eq!(editor.docs[2].name, "00014.wdlg");
+    editor.navigate(Navigation::Script(9999))?;
+    editor.navigate(Navigation::Script(9999))?;
+    assert_eq!(editor.docs.len(), 4);
+    assert_eq!(editor.docs[3].name, "09999.wscript");
+    assert!(editor.docs[3].dirty);
+    frame(&mut editor, &egui::Context::default(), &[])?;
+    assert!(!scr.join("09999.wscript").exists());
+    Ok(())
+}

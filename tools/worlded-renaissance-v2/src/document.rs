@@ -18,6 +18,7 @@ pub(crate) const START_CHOICES: [(u32, &str); 2] =
     [(41001, "Arcanum campaign"), (41002, "Edwin Harrow")];
 
 pub struct Document {
+    pub history: crate::history::History,
     pub root: PathBuf,
     pub module: String,
     pub assets: Assets,
@@ -43,6 +44,7 @@ impl Document {
             .unwrap_or(42)
             .clamp(12, 64);
         Ok(Self {
+            history: Default::default(),
             root: root.to_owned(),
             module: module.to_owned(),
             ground: map::ground::Ground::load(&mut assets),
@@ -109,6 +111,7 @@ impl Document {
         self.view.preview = None;
         self.view.facade = None;
         self.map = Some(map);
+        self.history.reset();
         self.untitled = new;
     }
     pub fn load(&mut self, name: &str) -> Result<()> {
@@ -182,6 +185,10 @@ impl Document {
             !self.campaign(),
             "Export a campaign update instead of saving the original map"
         );
+        ensure!(
+            !self.history.in_transaction(),
+            "Commit or roll back the transaction first"
+        );
         let map = self.map.as_mut().context("No map")?;
         let dir = self.root.join("modules").join(&self.module);
         ensure!(!self.untitled || name.is_some(), "Missing map name");
@@ -192,6 +199,8 @@ impl Document {
         }
         result?;
         self.pending_pack = true;
+        // Saved sectors become a new backing store for lazy reads.
+        self.history.reset();
         self.maps = map::maps(&mut self.assets)?;
         Ok(())
     }
@@ -319,9 +328,23 @@ pub fn script_editor() -> PathBuf {
 }
 impl Document {
     pub fn launch_scripts(&self) -> Result<()> {
+        self.launch_resource(None)
+    }
+    pub fn launch_resource(&self, resource: Option<(i32, bool)>) -> Result<()> {
+        let mut args = vec![];
+        if let Some((id, dialogue)) = resource {
+            ensure!(id > 0, "Choose a resource number");
+            args.push(if dialogue {
+                "--dialogue".to_string()
+            } else {
+                "--script".to_string()
+            });
+            args.push(id.to_string());
+        }
         let path = self.root.join("modules").join(&self.module);
         ensure!(crate::map::valid_name(&self.module), "Choose a module");
         std::process::Command::new(script_editor())
+            .args(args)
             .arg("--game")
             .arg(&self.root)
             .arg("--module")
@@ -415,7 +438,7 @@ pub(crate) fn sector_choices(
     Ok(options)
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub(crate) struct ScriptData {
     pub id: i32,
     pub flags: u32,

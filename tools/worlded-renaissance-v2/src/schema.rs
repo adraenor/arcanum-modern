@@ -111,7 +111,7 @@ impl Blend {
 pub(crate) const SCRIPT_WARNING: &str = "Can't get default variables for script.  Using zeros.";
 
 impl ScriptData {
-    fn attachment(rows: &[(usize, Vec<u8>)], index: usize) -> Self {
+    pub(crate) fn attachment(rows: &[(usize, Vec<u8>)], index: usize) -> Self {
         let Some((_, b)) = rows.iter().find(|r| r.0 == index) else {
             return Self::default();
         };
@@ -124,7 +124,7 @@ impl ScriptData {
     }
 
     /// The ID field is committed on focus loss. Retyping it preserves edits.
-    fn assign(&mut self, a: &mut Assets, id: i32) -> Option<&'static str> {
+    pub(crate) fn assign(&mut self, a: &mut Assets, id: i32) -> Option<&'static str> {
         self.id = id;
         let header = a.script_defaults(id);
         let b = header.unwrap_or_default();
@@ -133,7 +133,7 @@ impl ScriptData {
         (id != 0 && header.is_none()).then_some(SCRIPT_WARNING)
     }
 
-    fn save_attachment(&self, obj: &mut Instance, index: usize) -> Result<()> {
+    pub(crate) fn save_attachment(&self, obj: &mut Instance, index: usize) -> Result<()> {
         let mut rows = obj.array(32)?;
         if *self == Self::attachment(&rows, index) {
             return Ok(());

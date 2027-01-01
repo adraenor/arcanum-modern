@@ -258,7 +258,7 @@ pub fn structure_preview(assets: &mut Assets, art: u32) -> Result<Sprite> {
     })
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct Proto {
     pub id: u32,
     pub name: String,

@@ -198,7 +198,7 @@ impl Ground {
         let id = self.choices.get(self.selected).context("Unknown ground")?.0;
         self.paint_id(m, a, point, id, single)
     }
-    fn paint_id(
+    pub(crate) fn paint_id(
         &mut self,
         m: &mut Map,
         a: &mut Assets,

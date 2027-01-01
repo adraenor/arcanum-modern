@@ -1,0 +1,953 @@
+//! Operations shared by interactive tools and headless sessions. No dialogs,
+//! synthetic input or implicit saves. Coordinates are always map tiles.
+use crate::{
+    assets::Assets,
+    document::{Document, ScriptData},
+    map::{
+        self, building, drag::Selection, ground::Ground, lighting, updates::housing::Listing, Map,
+        Object,
+    },
+    palette::{self, Proto},
+    preview,
+    render::{Renderer, View},
+};
+use anyhow::{bail, ensure, Context, Result};
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::path::PathBuf;
+
+mod paint;
+mod transport;
+pub use paint::Shape;
+pub use transport::run;
+type Tile = (i32, i32);
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Command {
+    /// List maps in the active module and their spawn coordinates.
+    ListMaps {},
+    /// Load a map by name. Refuses to discard unsaved work.
+    OpenMap { name: String },
+    /// Show active map, revision, undo history, transaction and pending map files.
+    Status {},
+    /// Find scripts by filename or number, including shadowed resources.
+    SearchScripts {
+        query: Option<String>,
+        offset: Option<usize>,
+        limit: Option<usize>,
+    },
+    /// Read native SCR instructions, local defaults, provenance and warnings.
+    ReadScript {
+        id: i32,
+        offset: Option<usize>,
+        limit: Option<usize>,
+    },
+    /// Locate tile, sector and object scripts. Searches all maps unless all is false.
+    ScriptReferences { id: i32, all: Option<bool> },
+    /// Compile Renaissance source. Optional id inherits header defaults. Export requires --output-root.
+    CompileScript {
+        source: String,
+        id: Option<i32>,
+        export: Option<bool>,
+    },
+    /// List terrain brushes, wall styles, lights and facade art IDs.
+    ListMaterials {},
+    /// Find prototypes by name, category, number or kind. Pagination starts at zero.
+    SearchPrototypes {
+        query: Option<String>,
+        kind: Option<u32>,
+        offset: Option<usize>,
+        limit: Option<usize>,
+    },
+    /// Read tiles, script variables, lights, jump points, collision and objects. Up to 4096 tiles.
+    InspectRegion {
+        x: i32,
+        y: i32,
+        width: Option<u32>,
+        height: Option<u32>,
+    },
+    /// Find objects in a region or across all populated sectors. Use returned x, y, proto and index for targeting.
+    SearchObjects {
+        query: Option<String>,
+        proto: Option<u32>,
+        kind: Option<u32>,
+        from: Option<Tile>,
+        to: Option<Tile>,
+        offset: Option<usize>,
+        limit: Option<usize>,
+    },
+    /// Inspect a placed object's properties, its script attachments and GUID if assigned.
+    InspectObject {
+        x: i32,
+        y: i32,
+        proto: Option<u32>,
+        index: Option<usize>,
+    },
+    /// Render a PNG in memory at tile center. Width and height are pixels. Hour is 0 through 23.
+    RenderRegion {
+        center: Tile,
+        width: Option<usize>,
+        height: Option<usize>,
+        roofs: Option<bool>,
+        hour: Option<i32>,
+        top_down: Option<bool>,
+        show_collision: Option<bool>,
+        grid: Option<bool>,
+    },
+    /// Render a thumbnail for an ART identifier.
+    GetSprite { art: u32, size: Option<usize> },
+    /// Group following edits into one undo step. No files are published.
+    BeginTransaction { label: Option<String> },
+    /// Finish a transaction in memory. Use save_map or export_patch to publish.
+    CommitTransaction {},
+    /// Discard every edit since begin_transaction.
+    Rollback {},
+    /// Undo one operation or transaction.
+    Undo {},
+    /// Restore the exact previous result including generated IDs.
+    Redo {},
+    /// Save a module map. Campaign maps are always read-only.
+    SaveMap {},
+    /// Validate campaign update compatibility and show operation counts.
+    ValidatePatch { id: String },
+    /// Write a Renaissance campaign patch in a new directory under the output root.
+    ExportPatch { id: String },
+    /// Prepare a listing and list available guards for the current house.
+    SuggestHouse {},
+    /// Write a house and its catalogue for review in a new output directory.
+    ExportHouse { listing: Box<Listing> },
+    /// Paint a shape with an original terrain brush. Use list_materials for exact type names. Radius 0 paints a single tile.
+    PaintGround {
+        x: i32,
+        y: i32,
+        #[serde(rename = "type")]
+        material: String,
+        shape: Option<Shape>,
+        to: Option<Tile>,
+        points: Option<Vec<Tile>>,
+        radius: Option<u32>,
+        manual: Option<bool>,
+    },
+    /// Set a tile using an exact ground art identifier without affecting its neighbours.
+    SetTile { x: i32, y: i32, art: u32 },
+    /// Set or clear a movement blocker.
+    SetBlocked { x: i32, y: i32, blocked: bool },
+    /// Set a light. Color is 0xRRGGBB expressed as an integer.
+    SetLight {
+        x: i32,
+        y: i32,
+        art: u32,
+        color: u32,
+        flags: Option<u32>,
+        offset: Option<Tile>,
+    },
+    /// Remove the light from a tile.
+    RemoveLight { x: i32, y: i32 },
+    /// Set a jump destination or omit destination to clear it.
+    SetJump {
+        x: i32,
+        y: i32,
+        destination: Option<map::Jump>,
+    },
+    /// Set a sector's complete properties as returned by inspect_region.
+    SetSector {
+        x: i32,
+        y: i32,
+        properties: map::SectorProperties,
+    },
+    /// Attach a script to a tile or to an object event. Zero detaches. Preserve instance counters unless reset is true.
+    SetScript {
+        x: i32,
+        y: i32,
+        id: i32,
+        event: Option<usize>,
+        proto: Option<u32>,
+        index: Option<usize>,
+        reset: Option<bool>,
+        flags: Option<u32>,
+        counters: Option<[u8; 4]>,
+    },
+    /// Place an object by prototype ID. Offset is a pixel pair.
+    PlaceObject {
+        x: i32,
+        y: i32,
+        proto: u32,
+        appearance: Option<u32>,
+        quantity: Option<i32>,
+        offset: Option<Tile>,
+    },
+    /// Move or duplicate one object. Specify index if several objects occupy the tile.
+    MoveObject {
+        x: i32,
+        y: i32,
+        proto: Option<u32>,
+        index: Option<usize>,
+        to: Tile,
+        offset: Option<Tile>,
+        copy: Option<bool>,
+    },
+    /// Rotate an object clockwise. Negative steps rotate the other way.
+    RotateObject {
+        x: i32,
+        y: i32,
+        proto: Option<u32>,
+        index: Option<usize>,
+        steps: Option<i32>,
+    },
+    /// Remove an object and apply its normal inventory and building rules.
+    DeleteObject {
+        x: i32,
+        y: i32,
+        proto: Option<u32>,
+        index: Option<usize>,
+    },
+    /// Apply damage to an object or wall.
+    DamageObject {
+        x: i32,
+        y: i32,
+        proto: Option<u32>,
+        index: Option<usize>,
+    },
+    /// Set a critter's patrol route. Use an empty points list to clear it.
+    SetWaypoints {
+        x: i32,
+        y: i32,
+        proto: Option<u32>,
+        index: Option<usize>,
+        points: Vec<Tile>,
+        night: Option<bool>,
+    },
+    /// Create a room from two corners using a structure art ID. Corners snap outwards.
+    BuildRoom { from: Tile, to: Tile, style: u32 },
+    /// Insert or extend a door, window or arch on a wall.
+    PlaceOpening {
+        x: i32,
+        y: i32,
+        kind: Opening,
+        index: Option<usize>,
+    },
+    /// Place a facade from list_materials.
+    PlaceFacade { x: i32, y: i32, art: u32 },
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Opening {
+    Door,
+    Window,
+    Arch,
+}
+
+#[derive(Default)]
+pub struct Session {
+    prototypes: Option<Vec<Proto>>,
+    pub output: Option<PathBuf>,
+    pub catalog: Option<PathBuf>,
+    pub allow_save: bool,
+}
+
+fn image(rgb: &[u32], width: usize, height: usize) -> Result<Value> {
+    use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
+    let raw: Vec<u8> = rgb
+        .iter()
+        .flat_map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8])
+        .collect();
+    let mut png = Vec::new();
+    PngEncoder::new(&mut png).write_image(
+        &raw,
+        width as u32,
+        height as u32,
+        ExtendedColorType::Rgb8,
+    )?;
+    Ok(json!({"mimeType":"image/png","width":width,"height":height,"data":STANDARD.encode(png)}))
+}
+
+fn check(m: &Map, (x, y): Tile) -> Result<()> {
+    ensure!(m.inside(x, y), "Outside map at ({x}, {y})");
+    Ok(())
+}
+fn target(
+    m: &mut Map,
+    a: &mut Assets,
+    (x, y): Tile,
+    proto: Option<u32>,
+    index: Option<usize>,
+) -> Result<Object> {
+    check(m, (x, y))?;
+    let mut found = m
+        .checked_objects(a, x >> 6, y >> 6)?
+        .iter()
+        .filter(|o| (o.x, o.y) == (x, y))
+        .enumerate()
+        .filter(|(i, o)| index.is_none_or(|n| n == *i) && proto.is_none_or(|p| o.proto == p));
+    let (_, o) = found.next().context("No matching object")?;
+    ensure!(
+        found.next().is_none(),
+        "Multiple objects. Pass the tile index from inspect_region"
+    );
+    Ok(*o)
+}
+
+impl Session {
+    fn prototypes(&mut self, a: &mut Assets) -> &[Proto] {
+        self.prototypes.get_or_insert_with(|| palette::objects(a))
+    }
+    fn output_path(&self, d: &Document, id: &str) -> Result<PathBuf> {
+        ensure!(map::valid_name(id), "Invalid output name");
+        let parent = self
+            .output
+            .as_ref()
+            .context("Pass --output-root DIR to enable exports")?
+            .canonicalize()?;
+        ensure!(parent.is_dir(), "Expected an output directory");
+        let root = d.root.canonicalize()?;
+        for sub in ["modules", "data"] {
+            let path = root.join(sub);
+            if path.exists() {
+                ensure!(
+                    !parent.starts_with(path.canonicalize()?),
+                    "Export outside game data"
+                );
+            }
+        }
+        let dest = parent.join(id);
+        ensure!(
+            !dest.try_exists()? && !dest.is_symlink(),
+            "Output already exists"
+        );
+        Ok(dest)
+    }
+
+    pub fn execute(&mut self, d: &mut Document, command: Command) -> Result<Value> {
+        use Command::*;
+        match command {
+            Status {} => {
+                return Ok(
+                    json!({"module":d.module,"map":d.map.as_ref().map(|m|&m.info),
+                "revision":d.history.revision(),"in_transaction":d.history.in_transaction(),
+                "history":d.history.actions().map(|(label,_)|label).collect::<Vec<_>>(),
+                "redo":d.history.next_redo(),"pending_files":d.map.as_ref().map(Map::pending_files),
+                "size":d.map.as_ref().map(|m|[m.width,m.height]),"pending_pack":d.pending_pack}),
+                )
+            }
+            SearchScripts {
+                query,
+                offset,
+                limit,
+            } => {
+                let q = query.unwrap_or_default().to_lowercase();
+                let rows = crate::scripts::catalog(&d.assets)
+                    .into_iter()
+                    .filter(|s| s.path.contains(&q) || s.id.to_string() == q)
+                    .collect();
+                return page(rows, offset, limit);
+            }
+            ReadScript { id, offset, limit } => {
+                return crate::scripts::preview(
+                    &mut d.assets,
+                    id,
+                    offset.unwrap_or(0),
+                    limit.unwrap_or(50),
+                )
+            }
+            ScriptReferences { id, all } => {
+                return Ok(serde_json::to_value(crate::scripts::references(
+                    d,
+                    id,
+                    all.unwrap_or(true),
+                )?)?)
+            }
+            CompileScript { source, id, export } => {
+                ensure!(
+                    id.is_none_or(|n| n > 0),
+                    "Expected a positive script number"
+                );
+                let header = id
+                    .and_then(|n| d.assets.script_path(n))
+                    .map(|p| d.assets.read(&p))
+                    .transpose()?
+                    .unwrap_or_default();
+                if !header.is_empty() {
+                    crate::native::inspect_script(&header)?;
+                }
+                let built = crate::compiler::compile(&source, &header)?;
+                let warnings = crate::native::script_warnings(&built.bytes)?;
+                let mut path = None;
+                if export == Some(true) {
+                    use std::io::Write;
+                    let dest = self.output_path(
+                        d,
+                        &format!("{:05}.scr", id.context("Export requires an id")?),
+                    )?;
+                    let mut file = tempfile::NamedTempFile::new_in(dest.parent().unwrap())?;
+                    file.write_all(&built.bytes)?;
+                    file.persist_noclobber(&dest)?;
+                    path = Some(dest);
+                }
+                return Ok(
+                    json!({"lines":built.source_lines,"labels":built.labels,"warnings":warnings,"path":path,"scr":STANDARD.encode(&built.bytes)}),
+                );
+            }
+            ListMaps {} => return Ok(json!({"maps":d.maps})),
+            OpenMap { name } => {
+                ensure!(
+                    !d.history.in_transaction() && !d.map.as_ref().is_some_and(Map::has_edits),
+                    "Unsaved changes"
+                );
+                d.load(&name)?;
+            }
+            ListMaterials {} => {
+                return Ok(json!({"ground":d.ground.choices,
+                "structures":palette::art_choices(&mut d.assets,4),
+                "lights":palette::art_choices(&mut d.assets,6),
+                "facades":palette::art_choices(&mut d.assets,12)}))
+            }
+            SearchPrototypes {
+                query,
+                kind,
+                offset,
+                limit,
+            } => {
+                let q = query.unwrap_or_default().to_lowercase();
+                let rows: Vec<_> = self
+                    .prototypes(&mut d.assets)
+                    .iter()
+                    .filter(|p| kind.is_none_or(|k| k == p.kind) && matches_query(p, &q))
+                    .collect();
+                return page(rows, offset, limit);
+            }
+            BeginTransaction { label } => {
+                d.begin_transaction(label.unwrap_or_else(|| "Batch".to_owned()))?
+            }
+            CommitTransaction {} => d.commit_transaction()?,
+            Rollback {} => d.rollback()?,
+            Undo {} => d.undo()?,
+            Redo {} => d.redo()?,
+            SaveMap {} => {
+                ensure!(
+                    self.allow_save,
+                    "Start with --write to allow saving the module"
+                );
+                ensure!(map::valid_name(&d.module), "Missing module");
+                d.save(None)?;
+            }
+            ValidatePatch { ref id } | ExportPatch { ref id } => {
+                ensure!(d.campaign(), "Open the Arcanum campaign");
+                let update = d
+                    .map
+                    .as_mut()
+                    .context("No map")?
+                    .campaign_update(&mut d.assets, id)?;
+                let dest = if matches!(command, ExportPatch { .. }) {
+                    ensure!(
+                        !d.history.in_transaction(),
+                        "Commit the transaction before exporting"
+                    );
+                    let dest = self.output_path(d, id)?;
+                    update.export(&dest)?;
+                    Some(dest)
+                } else {
+                    None
+                };
+                return Ok(
+                    json!({"summary":update.summary(),"path":dest,"manifest":update.manifest()?}),
+                );
+            }
+            SuggestHouse {} | ExportHouse { .. } => {
+                ensure!(d.campaign(), "Open the Arcanum campaign");
+                let catalog: Value = serde_json::from_slice(&std::fs::read(
+                    self.catalog.as_ref().context("Pass --catalog FILE")?,
+                )?)?;
+                let update = d
+                    .map
+                    .as_mut()
+                    .context("No map")?
+                    .campaign_update(&mut d.assets, "housing.preview")?;
+                if let ExportHouse { listing } = command {
+                    ensure!(
+                        !d.history.in_transaction(),
+                        "Commit the transaction before exporting"
+                    );
+                    let dest = self.output_path(d, &listing.id)?;
+                    update.export_house(&dest, &catalog, &listing)?;
+                    return Ok(json!({"path":dest}));
+                }
+                return Ok(
+                    json!({"listing":Listing::suggest(&catalog)?,"guards":update.agents(),"sector":update.house_sector()?}),
+                );
+            }
+            GetSprite { art, size } => {
+                let size = size.unwrap_or(152);
+                ensure!((8..=1024).contains(&size), "Size must be 8..1024");
+                let mut pixels = vec![0; size * size];
+                preview::thumbnail(&mut d.assets, art, &mut pixels, size, size);
+                return image(&pixels, size, size);
+            }
+            RenderRegion {
+                center,
+                width,
+                height,
+                roofs,
+                hour,
+                top_down,
+                show_collision,
+                grid,
+            } => {
+                let m = d.map.as_mut().context("Open a map")?;
+                check(m, center)?;
+                let (width, height) = (width.unwrap_or(1024), height.unwrap_or(768));
+                ensure!(
+                    (1..=4096).contains(&width) && (1..=4096).contains(&height),
+                    "Invalid render size"
+                );
+                let mut v = View {
+                    x: center.0,
+                    y: center.1,
+                    width,
+                    height,
+                    roofs: roofs.unwrap_or(true),
+                    top_down: top_down.unwrap_or(false),
+                    blockers: show_collision.unwrap_or(false),
+                    grid: grid.unwrap_or(false),
+                    indoor: d.view.indoor,
+                    outdoor: d.view.outdoor,
+                    ..Default::default()
+                };
+                if let Some(h) = hour {
+                    ensure!((0..24).contains(&h), "Expected hour 0..23");
+                    (v.indoor, v.outdoor) =
+                        lighting::map_scheme(&mut d.assets, &m.info.name, 0, h)?;
+                }
+                return image(
+                    Renderer::default().draw(m, &mut d.assets, &v),
+                    width,
+                    height,
+                );
+            }
+            InspectRegion {
+                x,
+                y,
+                width,
+                height,
+            } => return inspect(d, (x, y), width.unwrap_or(1), height.unwrap_or(1)),
+            InspectObject { x, y, proto, index } => {
+                let m = d.map.as_mut().context("No map")?;
+                let o = target(m, &mut d.assets, (x, y), proto, index)?;
+                m.selected = Some(o);
+                let edit = m.instance(&mut d.assets, x, y);
+                m.selected = None;
+                let edit = edit?;
+                let rows = edit.array(32)?;
+                let scripts:Vec<_>=rows.iter().map(|(event,_)|json!({"event":event,"data":ScriptData::attachment(&rows,*event)})).collect();
+                return Ok(
+                    json!({"object":o,"id":edit.id_label(),"scripts":scripts,"waypoints":if o.kind==16{edit.waypoints(false)?}else{vec![]}}),
+                );
+            }
+            SearchObjects {
+                query,
+                proto,
+                kind,
+                from,
+                to,
+                offset,
+                limit,
+            } => {
+                let m = d.map.as_mut().context("Open a map")?;
+                let a = &mut d.assets;
+                let start = from.unwrap_or((0, 0));
+                let end = to.unwrap_or((m.width - 1, m.height - 1));
+                check(m, start)?;
+                check(m, end)?;
+                ensure!(
+                    start.0 <= end.0 && start.1 <= end.1,
+                    "Invalid search bounds"
+                );
+                let ids = query.map(|q| {
+                    let q = q.to_lowercase();
+                    self.prototypes(a)
+                        .iter()
+                        .filter(|p| matches_query(p, &q))
+                        .map(|p| p.id)
+                        .collect::<std::collections::HashSet<_>>()
+                });
+                let mut results = Vec::new();
+                for (sx, sy) in m.populated_sectors() {
+                    if sx < start.0 >> 6 || sx > end.0 >> 6 || sy < start.1 >> 6 || sy > end.1 >> 6
+                    {
+                        continue;
+                    }
+                    let mut counts = std::collections::HashMap::new();
+                    for o in m.checked_objects(a, sx, sy)? {
+                        let count = counts.entry((o.x, o.y)).or_insert(0usize);
+                        let index = *count;
+                        *count += 1;
+                        if (start.0..=end.0).contains(&o.x)
+                            && (start.1..=end.1).contains(&o.y)
+                            && proto.is_none_or(|p| p == o.proto)
+                            && kind.is_none_or(|k| k == o.kind)
+                            && ids.as_ref().is_none_or(|ids| ids.contains(&o.proto))
+                        {
+                            results.push((index, *o));
+                        }
+                    }
+                }
+                return page(results, offset, limit);
+            }
+            edit => {
+                let label = edit.label();
+                d.edit_map(label, |m, a, g| self.edit(m, a, g, edit))?;
+            }
+        }
+        self.execute(d, Status {})
+    }
+
+    fn edit(&mut self, m: &mut Map, a: &mut Assets, g: &mut Ground, cmd: Command) -> Result<()> {
+        use Command::*;
+        let point = match &cmd {
+            PaintGround { x, y, .. }
+            | SetTile { x, y, .. }
+            | SetBlocked { x, y, .. }
+            | SetLight { x, y, .. }
+            | RemoveLight { x, y }
+            | SetJump { x, y, .. }
+            | SetSector { x, y, .. }
+            | SetScript { x, y, .. }
+            | PlaceObject { x, y, .. }
+            | MoveObject { x, y, .. }
+            | RotateObject { x, y, .. }
+            | DeleteObject { x, y, .. }
+            | DamageObject { x, y, .. }
+            | SetWaypoints { x, y, .. }
+            | PlaceOpening { x, y, .. }
+            | PlaceFacade { x, y, .. } => (*x, *y),
+            BuildRoom { from, .. } => *from,
+            _ => bail!("Not an edit"),
+        };
+        check(m, point)?;
+        let (x, y) = point;
+        match cmd {
+            PaintGround {
+                material,
+                shape,
+                to,
+                points,
+                radius,
+                manual,
+                ..
+            } => {
+                let name = match material.to_ascii_lowercase().as_str() {
+                    "grass" => "grs",
+                    "dirt" => "drt",
+                    "deep_water" => "dwr",
+                    _ => &material,
+                };
+                let art = g
+                    .choices
+                    .iter()
+                    .find(|(art, label)| {
+                        label.eq_ignore_ascii_case(name) || art.to_string() == name
+                    })
+                    .with_context(|| {
+                        format!("Unknown terrain brush '{material}'. Use list_materials")
+                    })?
+                    .0;
+                let cells = paint::cells(
+                    m,
+                    a,
+                    point,
+                    shape.unwrap_or_default(),
+                    to,
+                    points.unwrap_or_default(),
+                    radius.unwrap_or_default(),
+                )?;
+                for pos in cells {
+                    g.paint_id(m, a, pos, art, manual.unwrap_or(false))?;
+                }
+            }
+            SetTile { art, .. } => {
+                ensure!(art >> 28 == 0, "Invalid tile art");
+                m.set_tile(a, x, y, art)?;
+            }
+            SetBlocked { blocked, .. } => m.set_blocked(a, x, y, blocked)?,
+            SetJump { destination, .. } => m.set_jump(x, y, destination)?,
+            SetSector { properties, .. } => m.set_sector_properties(a, x, y, properties)?,
+            SetLight {
+                art,
+                color,
+                flags,
+                offset,
+                ..
+            } => {
+                ensure!(art >> 28 == 9 && color <= 0xffffff, "Invalid light");
+                let (offset_x, offset_y) = checked_offset(offset.unwrap_or_default())?;
+                m.set_light(
+                    a,
+                    x,
+                    y,
+                    Some(lighting::Light {
+                        x,
+                        y,
+                        offset_x,
+                        offset_y,
+                        flags: flags.unwrap_or_default(),
+                        art,
+                        color,
+                    }),
+                )?;
+            }
+            RemoveLight { .. } => m.set_light(a, x, y, None)?,
+            PlaceObject {
+                proto,
+                appearance,
+                quantity,
+                offset,
+                ..
+            } => {
+                let p = self
+                    .prototypes(a)
+                    .iter()
+                    .find(|p| p.id == proto)
+                    .context("Unknown prototype")?;
+                let mut brush = m.prototype_brush(a, p, appearance, quantity.unwrap_or(1))?;
+                brush.position(point, checked_offset(offset.unwrap_or_default())?);
+                m.commit_brush(a, brush)?;
+            }
+            SetScript {
+                event,
+                id,
+                proto,
+                index,
+                reset,
+                flags,
+                counters,
+                ..
+            } => {
+                ensure!(id >= 0, "Negative script number");
+                let update = |a: &mut Assets, mut script: ScriptData| {
+                    if id == 0 {
+                        return ScriptData::default();
+                    }
+                    if reset == Some(true) || script.id == 0 {
+                        script.assign(a, id);
+                    }
+                    script.id = id;
+                    if let Some(v) = flags {
+                        script.flags = v;
+                    }
+                    if let Some(v) = counters {
+                        script.counters = v;
+                    }
+                    script
+                };
+                if let Some(event) = event {
+                    ensure!(
+                        event < crate::operations::ATTACHMENTS.len(),
+                        "Invalid script event"
+                    );
+                    let o = target(m, a, point, proto, index)?;
+                    m.selected = Some(o);
+                    let mut edit = m.instance(a, x, y)?;
+                    let script = ScriptData::attachment(&edit.array(32)?, event);
+                    update(a, script).save_attachment(&mut edit, event)?;
+                    m.update_instance(a, edit)?;
+                } else {
+                    ensure!(
+                        proto.is_none() && index.is_none(),
+                        "An object script needs an event number"
+                    );
+                    let script = ScriptData::read(m, a, x, y);
+                    update(a, script).apply(m, a, x, y)?;
+                }
+            }
+            BuildRoom { from, to, style } => {
+                check(m, to)?;
+                let (x0, y0, x1, y1) = building::bounds(from, to);
+                check(m, (x0, y0))?;
+                check(m, (x1, y1))?;
+                ensure!(
+                    i64::from(x1 - x0 + 1) * i64::from(y1 - y0 + 1) <= 65536,
+                    "Room too large"
+                );
+                ensure!(
+                    palette::art_choices(a, 4)
+                        .iter()
+                        .any(|(id, _)| *id == style),
+                    "Unknown building style"
+                );
+                building::apply(m, a, 4, style, from, to, true)?;
+            }
+            PlaceFacade { art, .. } => building::apply(m, a, 12, art, point, point, true)?,
+            PlaceOpening { kind, index, .. } => {
+                let walls: Vec<_> = m
+                    .checked_objects(a, x >> 6, y >> 6)?
+                    .iter()
+                    .filter(|o| (o.x, o.y) == point)
+                    .enumerate()
+                    .filter(|(i, o)| o.kind == 0 && index.is_none_or(|n| n == *i))
+                    .map(|(_, o)| *o)
+                    .collect();
+                ensure!(walls.len() == 1, "Select one wall by its tile index");
+                let tool = match kind {
+                    Opening::Door => 5,
+                    Opening::Window => 11,
+                    Opening::Arch => 14,
+                };
+                building::click(m, a, tool, Some(walls[0]), false)?;
+            }
+            MoveObject {
+                proto,
+                index,
+                to,
+                offset,
+                copy,
+                ..
+            } => {
+                let o = target(m, a, point, proto, index)?;
+                check(m, to)?;
+                m.selected = Some(o);
+                let sel = Selection::Object(o);
+                m.drag_to(
+                    a,
+                    sel,
+                    to,
+                    checked_offset(offset.unwrap_or_else(|| sel.offset()))?,
+                    copy.unwrap_or(false),
+                )?;
+            }
+            RotateObject { proto, index, .. }
+            | DamageObject { proto, index, .. }
+            | DeleteObject { proto, index, .. }
+            | SetWaypoints { proto, index, .. } => {
+                let o = target(m, a, point, proto, index)?;
+                m.selected = Some(o);
+                let mut edit = m.instance(a, x, y)?;
+                match cmd {
+                    RotateObject { steps, .. } => {
+                        for _ in 0..steps.unwrap_or(1).rem_euclid(8) {
+                            edit.rotate()?;
+                        }
+                        m.update_instance(a, edit)?;
+                    }
+                    DeleteObject { .. } => m.delete_from_menu(a, x, y)?,
+                    DamageObject { .. } if matches!(o.kind, 0 | 1 | 16) => {
+                        building::click(m, a, 7, Some(o), false)?;
+                    }
+                    DamageObject { .. } => m.damage_object(a, edit)?,
+                    SetWaypoints { points, night, .. } => {
+                        ensure!(o.kind == 16, "Expected a critter");
+                        for &tile in &points {
+                            check(m, tile)?;
+                        }
+                        ensure!(
+                            map::batch::valid_route(&points),
+                            "Route segments must fit 31 tiles, including the return"
+                        );
+                        edit.set_waypoints(night.unwrap_or(false), &points)?;
+                        m.update_instance(a, edit)?;
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            _ => bail!("Not an edit"),
+        }
+        m.selected = None;
+        Ok(())
+    }
+}
+
+impl Command {
+    fn label(&self) -> &'static str {
+        use Command::*;
+        match self {
+            PaintGround { .. } => "Paint ground",
+            SetTile { .. } => "Set tile",
+            SetBlocked { .. } => "Edit collision",
+            SetJump { .. } => "Set jump",
+            SetSector { .. } => "Edit sector",
+            SetLight { .. } => "Set light",
+            RemoveLight { .. } => "Remove light",
+            SetScript { .. } => "Attach script",
+            BuildRoom { .. } => "Build room",
+            PlaceOpening { .. } => "Place opening",
+            PlaceFacade { .. } => "Place facade",
+            PlaceObject { .. } => "Place object",
+            MoveObject {
+                copy: Some(true), ..
+            } => "Duplicate object",
+            MoveObject { .. } => "Move object",
+            RotateObject { .. } => "Rotate object",
+            DeleteObject { .. } => "Delete object",
+            DamageObject { .. } => "Damage object",
+            SetWaypoints { .. } => "Edit route",
+            _ => "Command",
+        }
+    }
+}
+
+fn checked_offset(p: Tile) -> Result<Tile> {
+    ensure!(
+        p.0.unsigned_abs() <= 32767 && p.1.unsigned_abs() <= 32767,
+        "Invalid pixel offset"
+    );
+    Ok(p)
+}
+
+fn page<T: serde::Serialize>(
+    rows: Vec<T>,
+    offset: Option<usize>,
+    limit: Option<usize>,
+) -> Result<Value> {
+    let offset = offset.unwrap_or(0);
+    let limit = limit.unwrap_or(100);
+    ensure!(
+        (1..=1000).contains(&limit),
+        "Expected a page size between 1 and 1000"
+    );
+    let end = offset.saturating_add(limit).min(rows.len());
+    Ok(
+        json!({"total":rows.len(),"next":(end<rows.len()).then_some(end),"results":&rows[offset.min(end)..end]}),
+    )
+}
+fn matches_query(p: &Proto, q: &str) -> bool {
+    q.is_empty()
+        || p.id.to_string().contains(q)
+        || p.name.to_lowercase().contains(q)
+        || p.category.to_lowercase().contains(q)
+}
+
+fn inspect(d: &mut Document, (x, y): Tile, w: u32, h: u32) -> Result<Value> {
+    let m = d.map.as_mut().context("Open a map")?;
+    let a = &mut d.assets;
+    ensure!(
+        w > 0 && h > 0 && u64::from(w) * u64::from(h) <= 4096,
+        "Expected 1..4096 tiles"
+    );
+    check(m, (x, y))?;
+    ensure!(
+        w as i32 <= m.width - x && h as i32 <= m.height - y,
+        "Region extends outside map"
+    );
+    let mut tiles = Vec::new();
+    let mut sectors = std::collections::BTreeMap::new();
+    for y in y..y + h as i32 {
+        for x in x..x + w as i32 {
+            let key = format!("{},{}", x >> 6, y >> 6);
+            if let std::collections::btree_map::Entry::Vacant(e) = sectors.entry(key) {
+                e.insert(m.sector_properties(a, x, y)?);
+            }
+            let objects: Vec<_> = m
+                .checked_objects(a, x >> 6, y >> 6)?
+                .iter()
+                .filter(|o| (o.x, o.y) == (x, y))
+                .copied()
+                .collect();
+            let tile = m.tile(a, x, y).context("Failed to load terrain")?;
+            tiles.push(json!({"x":x,"y":y,"art":tile,"roof":m.roof(a,x,y),"blocked":m.blocked(a,x,y),
+                "script":ScriptData::read(m,a,x,y),"light":m.light(a,x,y),"jump":m.jump(x,y),"objects":objects}));
+        }
+    }
+    Ok(json!({"tiles":tiles,"sectors":sectors}))
+}

@@ -4,6 +4,8 @@ use super::*;
 
 pub const MAIN_MAP: &str = "arcanum1-024-fixed";
 pub const FIELDS: [&str; 5] = ["name", "standing", "description", "disclosure", "key"];
+#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Listing {
     pub id: String,
     pub slot: u32,

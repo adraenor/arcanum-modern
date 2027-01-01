@@ -403,7 +403,7 @@ fn description(key: u32) -> Option<i32> {
 }
 // 00412ea0 and 00498b80. A patrol is a closed loop; the distance
 // measured by 0041ede0 is the larger of the two tile deltas.
-pub(super) fn valid_route(points: &[(i32, i32)]) -> bool {
+pub(crate) fn valid_route(points: &[(i32, i32)]) -> bool {
     points.len() != 1
         && points
             .iter()

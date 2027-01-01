@@ -46,7 +46,7 @@ const CACHE_SIZE: usize = 256;
 const VERSION: u32 = 0xaa0004;
 const FALLBACK: u32 = (7 << 22) | (7 << 16) | (15 << 12);
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct MapInfo {
     pub id: i32,
     pub name: String,
@@ -134,6 +134,7 @@ fn index(x: i32, y: i32) -> usize {
     ((y & 63) * SIDE + (x & 63)) as usize
 }
 
+#[derive(Clone)]
 struct Terrain {
     base: u32,
     cells: Vec<u16>,
@@ -236,7 +237,7 @@ impl Terrain {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub struct Object {
     pub kind: u32,
     pub proto: u32,
@@ -601,7 +602,18 @@ impl Prototypes {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
 pub struct SectorProperties {
     pub script: i32,
     pub flags: u32,
@@ -1008,7 +1020,10 @@ impl Sector {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
 pub struct Jump {
     pub map: i32,
     pub x: i32,
@@ -1017,6 +1032,7 @@ pub struct Jump {
 }
 
 // Keep entry order and both padding words, including when a destination changes.
+#[derive(Clone)]
 struct JumpEntry {
     source: (i32, i32),
     dest: Jump,
@@ -1055,6 +1071,22 @@ impl JumpEntry {
     }
 }
 
+// Campaign maps can contain tens of thousands of mobiles. Keep snapshots
+// cheap when painting ground or changing a static record.
+#[derive(Clone, Default)]
+struct Shared<T>(std::sync::Arc<T>);
+impl<T> std::ops::Deref for Shared<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+impl<T: Clone> std::ops::DerefMut for Shared<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        std::sync::Arc::make_mut(&mut self.0)
+    }
+}
+
 pub struct Map {
     pub(crate) opened: std::time::Instant,
     pub info: MapInfo,
@@ -1066,9 +1098,9 @@ pub struct Map {
     // back to the last record on the tile.
     pub selected: Option<Object>,
     pub(crate) patrols: patrol::Patrols,
-    mobile: HashMap<u64, Vec<Mobile>>,
+    mobile: Shared<HashMap<u64, Vec<Mobile>>>,
     new_mobiles: HashMap<String, Vec<u8>>,
-    mobile_digests: HashMap<String, [u8; 32]>,
+    mobile_digests: Shared<HashMap<String, [u8; 32]>>,
     jumps: Vec<JumpEntry>,
     jumps_changed: bool,
     world_blocks: Vec<u64>,
@@ -1085,6 +1117,71 @@ pub struct Map {
 }
 
 impl Map {
+    // Only keep mutable map state. Unmodified sectors, prototypes and
+    // renderer caches can be reconstructed from the document's assets.
+    pub(crate) fn checkpoint(&self) -> Self {
+        Self {
+            opened: self.opened,
+            info: self.info.clone(),
+            width: self.width,
+            height: self.height,
+            terrain: self.terrain.clone(),
+            protos: Default::default(),
+            selected: None,
+            patrols: self.patrols.clone(),
+            mobile: self.mobile.clone(),
+            new_mobiles: self.new_mobiles.clone(),
+            mobile_digests: self.mobile_digests.clone(),
+            jumps: self.jumps.clone(),
+            jumps_changed: self.jumps_changed,
+            world_blocks: self.world_blocks.clone(),
+            world_blocks_changed: self.world_blocks_changed,
+            explicit: self.explicit.clone(),
+            reset_sectors: self.reset_sectors.clone(),
+            cached: Default::default(),
+            saved_files: self.saved_files.clone(),
+            sectors: self
+                .sectors
+                .iter()
+                .filter(|(_, s)| s.as_ref().is_ok_and(Sector::needs_write))
+                .map(|(&id, s)| (id, s.clone()))
+                .collect(),
+            terrain_dirty: self.terrain_dirty,
+            fresh: self.fresh,
+            moved: self.moved,
+            set_as_start: self.set_as_start,
+        }
+    }
+
+    pub(crate) fn pending_files(&self) -> Vec<String> {
+        let mut files = std::collections::BTreeSet::new();
+        for (id, s) in &self.sectors {
+            if s.as_ref().is_ok_and(Sector::needs_write) {
+                files.insert(format!("{id}.sec"));
+            }
+        }
+        for id in &self.reset_sectors {
+            files.insert(format!("{id}.sec.del"));
+        }
+        files.extend(self.new_mobiles.keys().cloned());
+        if self.terrain_dirty || self.fresh {
+            files.insert("terrain.tdf".into());
+        }
+        if self.fresh {
+            files.insert("map.prp".into());
+        }
+        if self.moved {
+            files.insert("startloc.txt".into());
+        }
+        if self.jumps_changed {
+            files.insert("map.jmp".into());
+        }
+        if self.world_blocks_changed {
+            files.insert("map.sbf".into());
+        }
+        files.into_iter().collect()
+    }
+
     pub fn new(info: MapInfo, width: i32, height: i32, base: u32) -> Result<Self> {
         let mut map = Self::allocate(info, width, height, base)?;
         // Stock terrain stores a zero transition mask for uniform ground.
@@ -1122,9 +1219,9 @@ impl Map {
             protos: Prototypes::default(),
             selected: None,
             patrols: patrol::Patrols::default(),
-            mobile: HashMap::new(),
+            mobile: Shared::default(),
             new_mobiles: HashMap::new(),
-            mobile_digests: HashMap::new(),
+            mobile_digests: Shared::default(),
             jumps: Vec::new(),
             jumps_changed: false,
             world_blocks: Vec::new(),
@@ -1231,7 +1328,7 @@ impl Map {
         Ok(map)
     }
 
-    fn inside(&self, x: i32, y: i32) -> bool {
+    pub(crate) fn inside(&self, x: i32, y: i32) -> bool {
         (0..self.width).contains(&x) && (0..self.height).contains(&y)
     }
 
@@ -1429,6 +1526,31 @@ impl Map {
             .map_err(|e| anyhow::anyhow!("{e}"))
     }
 
+    pub(crate) fn populated_sectors(&self) -> Vec<(i32, i32)> {
+        let mut ids: Vec<_> = self
+            .explicit
+            .iter()
+            .chain(self.mobile.keys())
+            .chain(
+                self.sectors
+                    .iter()
+                    .filter(|(_, s)| s.as_ref().is_ok_and(Sector::needs_write))
+                    .map(|(id, _)| id),
+            )
+            .map(|id| ((id & 0x3ffffff) as i32, (id >> 26) as i32))
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
+    }
+    pub(crate) fn checked_objects(
+        &mut self,
+        a: &mut Assets,
+        sx: i32,
+        sy: i32,
+    ) -> Result<&[Object]> {
+        Ok(&self.sector(a, sx, sy)?.objects)
+    }
     pub fn objects(&mut self, assets: &mut Assets, sx: i32, sy: i32) -> &[Object] {
         self.sector(assets, sx, sy)
             .map(|s| s.objects.as_slice())
@@ -1608,7 +1730,7 @@ impl Map {
         // Re-read every placed override against the new defaults, including
         // unsaved records. Hidden inventory items do not enter the render list.
         let mut updates = Vec::new();
-        for (&key, items) in &self.mobile {
+        for (&key, items) in self.mobile.iter() {
             for (i, item) in items.iter().enumerate().filter(|(_, m)| m.obj.proto == id) {
                 let bytes = if let Some(b) = self.new_mobiles.get(&item.name) {
                     b.clone()
@@ -1734,6 +1856,25 @@ impl Map {
 
     pub fn has_script(&mut self, assets: &mut Assets, x: i32, y: i32) -> bool {
         self.script(assets, x, y).is_some()
+    }
+
+    pub(crate) fn tile_scripts(
+        &mut self,
+        a: &mut Assets,
+        sx: i32,
+        sy: i32,
+    ) -> Result<Vec<(i32, i32, i32)>> {
+        let s = self.sector(a, sx, sy)?;
+        Ok(s.scripts
+            .iter()
+            .map(|(&i, &at)| {
+                (
+                    sx * 64 + (i % 64) as i32,
+                    sy * 64 + (i / 64) as i32,
+                    s.value(at + 16) as i32,
+                )
+            })
+            .collect())
     }
 
     pub fn script(&mut self, assets: &mut Assets, x: i32, y: i32) -> Option<i32> {

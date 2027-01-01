@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 const SIZE: usize = 48;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Light {
     pub x: i32,
     pub y: i32,
@@ -108,7 +108,6 @@ impl Sector {
         Ok(())
     }
 
-    #[cfg(test)]
     fn edit_light(&mut self, x: i32, y: i32, value: Option<Light>) -> Result<()> {
         self.edit_source(x, y, None, value)
     }
@@ -147,7 +146,6 @@ impl Sector {
 }
 
 impl Map {
-    #[cfg(test)]
     pub fn light(&mut self, assets: &mut Assets, x: i32, y: i32) -> Option<Light> {
         if !self.inside(x, y) {
             return None;
@@ -176,7 +174,6 @@ impl Map {
             .edit_source(x, y, Some(source), value)
     }
 
-    #[cfg(test)]
     pub fn set_light(
         &mut self,
         assets: &mut Assets,

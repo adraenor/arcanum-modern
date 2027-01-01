@@ -860,7 +860,7 @@ impl Map {
         // The global object iterator sees non-prototype NPCs. Locate each
         // mobile by sector and slot so co-located NPCs remain independent.
         let mut targets = Vec::new();
-        for (&key, mobiles) in &self.mobile {
+        for (&key, mobiles) in self.mobile.iter() {
             for (slot, mobile) in mobiles.iter().enumerate() {
                 if mobile.obj.kind == 16 {
                     targets.push(((key & 0x3ffffff) as i32, (key >> 26) as i32, slot));

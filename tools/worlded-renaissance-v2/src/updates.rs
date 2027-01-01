@@ -203,6 +203,9 @@ impl Update {
             w,
         ))
     }
+    pub fn manifest(&self) -> Result<Value> {
+        Ok(self.encode()?.0)
+    }
     pub fn export(&self, folder: &Path) -> Result<()> {
         let (manifest, runtime) = self.encode()?;
         let mut contents = self.files.clone();

@@ -326,7 +326,7 @@ impl Assets {
 
     // 0050EFD0 / 004E9AB0. The number is the decimal prefix of a SCR
     // filename, independent of its descriptive suffix and zero padding.
-    pub(crate) fn script_defaults(&mut self, id: i32) -> Option<[u8; 8]> {
+    pub fn script_path(&self, id: i32) -> Option<String> {
         if id <= 0 {
             return None;
         }
@@ -345,6 +345,10 @@ impl Assets {
             })
             .last()?
             .clone();
+        Some(path)
+    }
+    pub(crate) fn script_defaults(&mut self, id: i32) -> Option<[u8; 8]> {
+        let path = self.script_path(id)?;
         self.read(&path).ok()?.get(..8)?.try_into().ok()
     }
 
@@ -370,6 +374,13 @@ impl Assets {
     pub fn contains(&self, path: &str) -> bool {
         let name = key(path);
         self.files.contains_key(&name) && !self.deleted_sector(&name)
+    }
+
+    pub fn loose_path(&self, path: &str) -> Option<&Path> {
+        match self.files.get(&key(path))? {
+            Source::Loose(p) => Some(p),
+            _ => None,
+        }
     }
 
     pub fn is_loose(&self, path: &str) -> bool {

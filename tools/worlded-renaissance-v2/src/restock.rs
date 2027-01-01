@@ -26,7 +26,7 @@ impl Changes {
 
     fn apply(self, map: &mut Map, assets: &Assets) {
         if !self.picked_up.is_empty() || !self.appearance.is_empty() {
-            for (id, mobiles) in &mut map.mobile {
+            for (id, mobiles) in map.mobile.iter_mut() {
                 let mut changed = false;
                 for mobile in mobiles.iter_mut() {
                     if let Some(&updated) = self.appearance.get(&mobile.name) {

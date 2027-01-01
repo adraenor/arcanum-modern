@@ -773,7 +773,7 @@ impl Map {
         Ok(edit)
     }
 
-    pub(super) fn instance_at(
+    pub(crate) fn instance_at(
         &mut self,
         assets: &mut Assets,
         sx: i32,

@@ -1,7 +1,15 @@
 pub mod assets;
+pub mod compiler;
+pub mod native;
+pub mod scripts;
+pub mod operations {
+    include!(concat!(env!("OUT_DIR"), "/operations.rs"));
+}
+pub mod commands_api;
 #[cfg(windows)]
 mod desktop;
 pub mod document;
+pub mod history;
 pub mod map;
 pub mod palette;
 pub mod render;

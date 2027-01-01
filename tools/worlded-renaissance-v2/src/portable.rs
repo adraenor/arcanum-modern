@@ -613,7 +613,7 @@ impl Editor {
                     Err(e) => self.status = format!("{e:#}"),
                 }
             }
-        } else if available && !self.studio.review.original() {
+        } else if available && !self.studio.review.original() && self.studio.room.draft.is_none() {
             self.context.pointer(&r, px, &mut self.d, self.modern);
         }
         let v = &mut self.d.view;
@@ -690,6 +690,14 @@ impl Editor {
                             self.status = format!("{e:#}");
                         }
                     }
+                } else if matches!(self.palette.tool(), 5 | 11 | 14) {
+                    if let Err(e) = self.opening_input(p, mouse.primary_pressed()) {
+                        self.status = format!("{e:#}");
+                    }
+                } else if self.palette.tool() == 4 {
+                    if let Err(e) = self.room_input(p, &mouse, mods) {
+                        self.status = e.to_string();
+                    }
                 } else if self.palette.tool() == 1 {
                     if let Err(e) = self.terrain_input(&mouse, mods) {
                         self.status = format!("{e:#}");
@@ -709,6 +717,15 @@ impl Editor {
                 }
             }
         }
+        if self.modern
+            && !over
+            && self
+                .studio
+                .room
+                .leave(&mut self.d.view, active && mouse.primary_down())
+        {
+            self.dirty = true;
+        }
         if self.modern && !over && self.d.view.placement.take().is_some() {
             self.dirty = true;
         }
@@ -724,7 +741,15 @@ impl Editor {
         if self.dirty {
             let d = &mut self.d;
             if d.map.is_some() {
-                let image = self.studio.review.draw(d);
+                let image = if let Some(draft) = &mut self.studio.room.draft {
+                    pixels(
+                        d.view.width,
+                        d.view.height,
+                        d.renderer.draw(draft, &mut d.assets, &d.view),
+                    )
+                } else {
+                    self.studio.review.draw(d)
+                };
                 let m = d.map.as_mut().unwrap();
                 update_texture(ui, &mut self.canvas, "map", image);
                 let mini = d.renderer.minimap(m, &mut d.assets, &d.view, 156, 153);
@@ -858,6 +883,7 @@ impl Editor {
             Action::Load(name) => self.d.load(&name)?,
             Action::New => self.edit = Some(40003),
             Action::Sized(w, h, terrain) => {
+                self.studio.room.reset(&mut self.d.view);
                 self.studio.review = Default::default();
                 let info = map::MapInfo {
                     id: 0,

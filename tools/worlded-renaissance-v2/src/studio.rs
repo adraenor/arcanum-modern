@@ -3,6 +3,8 @@
 use super::*;
 #[path = "autosave.rs"]
 mod autosave;
+#[path = "construction.rs"]
+mod construction;
 #[path = "problems.rs"]
 mod problems;
 #[path = "quick.rs"]
@@ -87,6 +89,7 @@ pub(super) struct Workspace {
     pub review: review::Review,
     checks: problems::Checks,
     quick: quick::Quick,
+    pub room: construction::Construction,
 }
 impl Workspace {
     pub fn open(&self, name: &str) -> bool {
@@ -96,6 +99,7 @@ impl Workspace {
         self.drafts.discard_session();
         self.review = Default::default();
         self.quick = Default::default();
+        self.room = Default::default();
         self.tabs.clear();
         self.selection = Default::default();
         self.terrain = Default::default();
@@ -198,6 +202,7 @@ impl Editor {
             !self.d.history.in_transaction(),
             "Finish the active edit first"
         );
+        self.studio.room.reset(&mut self.d.view);
         let d = &mut self.d;
         let next = if let Some(tab) = self.studio.tabs.remove(name) {
             tab
@@ -227,6 +232,7 @@ impl Editor {
             );
         }
         self.studio.review = Default::default();
+        self.studio.room = Default::default();
         d.view = next.view;
         d.select(next.map, false);
         d.history = next.history;
@@ -239,6 +245,7 @@ impl Editor {
     }
 
     fn tool(&mut self, t: usize) {
+        self.studio.room.reset(&mut self.d.view);
         if let Some(tab) = TABS.iter().position(|(_, tools)| tools.contains(&t)) {
             self.studio.selection.reset_tool();
             if let Some(m) = &mut self.d.map {
@@ -289,6 +296,7 @@ impl Editor {
             || self.palette.page.is_some()
             || self.studio.cam.jump.is_some()
             || self.terrain.is_some();
+        self.check_room(ctx, busy || ctx.wants_keyboard_input());
         if !busy && !ctx.wants_keyboard_input() {
             if ctx.input(|i| i.key_pressed(Key::Escape)) {
                 if self.d.map.as_ref().is_some_and(|m| m.patrols.placing()) {
@@ -907,14 +915,19 @@ impl Editor {
         });
         let t = self.palette.tool();
         let kind = palette::tool_kind(t);
-        if t == 0 {
-            ui.label("Choose a brush or click an object to inspect it.");
+        if kind.is_none() && !matches!(t, 1 | 4 | 12) && self.palette.rows.is_empty() {
+            if t == 0 {
+                ui.label("Choose a brush or click an object to inspect it.");
+            }
+            if matches!(t, 5 | 11 | 14) {
+                ui.label("The wall style determines which openings are available.");
+            }
             for (tab, items) in TABS {
                 ui.separator();
                 ui.strong(tab);
                 ui.horizontal_wrapped(|ui| {
                     for &n in items {
-                        if n != 0 && ui.button(NAMES[n]).clicked() {
+                        if n != 0 && ui.selectable_label(t == n, NAMES[n]).clicked() {
                             self.tool(n);
                         }
                     }
@@ -1242,6 +1255,11 @@ impl Editor {
                     }
                     if t == 19 {
                         ui.add(egui::DragValue::new(&mut self.gold).range(1..=i32::MAX));
+                    }
+                    if t == 4 {
+                        self.room_controls(ui);
+                    } else if matches!(t, 5 | 11 | 14) {
+                        self.opening_controls(ui);
                     }
                     ui.separator();
                     let (x, y) = self.studio.tile.unwrap_or((self.d.view.x, self.d.view.y));

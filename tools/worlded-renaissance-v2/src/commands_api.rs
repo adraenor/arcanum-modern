@@ -276,7 +276,12 @@ pub enum Command {
         night: Option<bool>,
     },
     /// Create a room from two corners using a structure art ID. Corners snap outwards.
-    BuildRoom { from: Tile, to: Tile, style: u32 },
+    BuildRoom {
+        from: Tile,
+        to: Tile,
+        style: u32,
+        clear_contents: Option<bool>,
+    },
     /// Insert or extend a door, window or arch on a wall.
     PlaceOpening {
         x: i32,
@@ -974,7 +979,12 @@ impl Session {
                     update(a, script).apply(m, a, x, y)?;
                 }
             }
-            BuildRoom { from, to, style } => {
+            BuildRoom {
+                from,
+                to,
+                style,
+                clear_contents,
+            } => {
                 check(m, to)?;
                 let (x0, y0, x1, y1) = building::bounds(from, to);
                 check(m, (x0, y0))?;
@@ -989,7 +999,13 @@ impl Session {
                         .any(|(id, _)| *id == style),
                     "Unknown building style"
                 );
-                building::apply(m, a, 4, style, from, to, true)?;
+                building::plan_room(
+                    m,
+                    a,
+                    style,
+                    (x0, y0, x1, y1),
+                    !clear_contents.unwrap_or(false),
+                )?;
             }
             PlaceFacade { art, .. } => building::apply(m, a, 12, art, point, point, true)?,
             PlaceOpening { kind, index, .. } => {

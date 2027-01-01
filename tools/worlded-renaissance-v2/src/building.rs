@@ -547,7 +547,12 @@ impl Builder<'_> {
 
 // 00409100. Leave boundary walls/portals for the next pass. The object
 // picker must target this record even when a different object was clicked.
-fn clear_room(map: &mut Map, a: &mut Assets, (left, top, right, bottom): Rect) -> Result<()> {
+fn clear_room(
+    map: &mut Map,
+    a: &mut Assets,
+    (left, top, right, bottom): Rect,
+    keep: bool,
+) -> Result<()> {
     for sy in top >> 6..=bottom >> 6 {
         for sx in left >> 6..=right >> 6 {
             let removed = map
@@ -560,6 +565,7 @@ fn clear_room(map: &mut Map, a: &mut Assets, (left, top, right, bottom): Rect) -
                     o.flags & 1 == 0
                         && (left..=right).contains(&o.x)
                         && (top..=bottom).contains(&o.y)
+                        && (!keep || o.kind <= 1)
                         && (o.kind > 1
                             || (o.x != left && o.x != right && o.y != top && o.y != bottom))
                 })
@@ -629,6 +635,15 @@ fn lay_floor(
 }
 
 fn build(map: &mut Map, a: &mut Assets, art: u32, rect: Rect) -> Result<()> {
+    plan_room(map, a, art, rect, false)
+}
+pub(crate) fn plan_room(
+    map: &mut Map,
+    a: &mut Assets,
+    art: u32,
+    rect: Rect,
+    keep: bool,
+) -> Result<()> {
     let (left, top, right, bottom) = rect;
     if left == right && top == bottom {
         return Ok(());
@@ -665,7 +680,7 @@ fn build(map: &mut Map, a: &mut Assets, art: u32, rect: Rect) -> Result<()> {
         interior,
         exterior,
     };
-    if let Err(e) = builder.draw(rect, &spec) {
+    if let Err(e) = builder.draw(rect, &spec, keep) {
         map.sectors = dirty;
         map.cached.clear();
         map.mobile = mobile;
@@ -697,11 +712,11 @@ impl Builder<'_> {
 
     // 00408d50, 00409a40. Draw both straight runs before resolving posts;
     // a line is its own command and does not change roofs or floors.
-    fn draw(&mut self, rect: Rect, spec: &str) -> Result<()> {
+    fn draw(&mut self, rect: Rect, spec: &str, keep: bool) -> Result<()> {
         let (left, top, right, bottom) = rect;
         let room = left < right && top < bottom;
         if room {
-            clear_room(self.map, self.a, rect)?;
+            clear_room(self.map, self.a, rect, keep)?;
         }
         if left < right {
             for x in left..=right {
@@ -780,6 +795,34 @@ fn object(map: &mut Map, a: &mut Assets, (x, y): Point, kind: u32) -> Option<(us
         .copied()
         .enumerate()
         .find(|(_, o)| o.x == x && o.y == y && o.kind == kind && o.is_static())
+}
+
+/// Prefer the clicked wall or portal. Ground clicks may snap one tile
+/// perpendicular to a wall, but never choose between two parallel walls.
+pub(crate) fn opening_target(
+    map: &mut Map,
+    a: &mut Assets,
+    point: Point,
+    hit: Option<Object>,
+) -> Option<Object> {
+    let wall = |m: &mut Map, a: &mut Assets, p: Point| {
+        if !m.inside(p.0, p.1) {
+            return None;
+        }
+        object(m, a, p, 0).map(|(_, o)| o)
+    };
+    if let Some(o) = hit.filter(|o| o.kind <= 1) {
+        return wall(map, a, (o.x, o.y));
+    }
+    if let Some(o) = wall(map, a, point) {
+        return Some(o);
+    }
+    let (x, y) = point;
+    let mut candidates = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+        .into_iter()
+        .filter_map(|p| wall(map, a, p));
+    let first = candidates.next()?;
+    candidates.next().is_none().then_some(first)
 }
 
 fn exists(a: &mut Assets, art: u32) -> bool {
@@ -1380,6 +1423,40 @@ mod tests {
             128,
             0,
         )
+    }
+
+    #[test]
+    fn modern_room_clear_is_opt_in() -> Result<()> {
+        let mut m = map()?;
+        let mut a = Assets::default();
+        m.protos.defaults.insert(
+            3044,
+            Object {
+                proto: 3044,
+                kind: 2,
+                art: 0x70000040,
+                ..Default::default()
+            },
+        );
+        for sy in 0..=1 {
+            for sx in 0..=1 {
+                let s = Sector::decode(Sector::blank(), sx, sy, &mut a, &mut m.protos)?;
+                m.sectors.insert(sector_id(sx, sy), Ok(s));
+            }
+        }
+        m.place(&mut a, 65, 66, 3044, 0x70000040)?;
+        let rect = (58, 58, 70, 70);
+        clear_room(&mut m, &mut a, rect, true)?;
+        assert!(m
+            .checked_objects(&mut a, 1, 1)?
+            .iter()
+            .any(|o| o.proto == 3044));
+        clear_room(&mut m, &mut a, rect, false)?;
+        assert!(!m
+            .checked_objects(&mut a, 1, 1)?
+            .iter()
+            .any(|o| o.proto == 3044));
+        Ok(())
     }
 
     #[test]
@@ -2446,6 +2523,43 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    #[ignore = "requires local Arcanum game data"]
+    fn installed_building_preview() -> Result<()> {
+        let mut a = Assets::open(Path::new(&std::env::var("WORLDED_GAME")?), "Arcanum")?;
+        let mut m = map()?;
+        let proto = m.protos.load(&mut a, 3044);
+        m.place(&mut a, 65, 66, 3044, proto.art)?;
+        let mut draft = m.checkpoint();
+        plan_room(&mut draft, &mut a, 0x10000000, (58, 58, 70, 70), true)?;
+        assert!(draft
+            .checked_objects(&mut a, 1, 1)?
+            .iter()
+            .any(|o| o.proto == 3044));
+        assert!(opening_target(&mut m, &mut a, (70, 64), None).is_none());
+        for (tool, point, anchor) in [
+            (5, (69, 64), (70, 64)),
+            (11, (57, 64), (58, 64)),
+            (14, (64, 59), (64, 58)),
+        ] {
+            let w = opening_target(&mut draft, &mut a, point, None).unwrap();
+            assert_eq!((w.x, w.y), anchor);
+            assert!(click(&mut draft, &mut a, tool, Some(w), false)?);
+        }
+        assert_eq!(
+            object(&mut draft, &mut a, (70, 64), 1).unwrap().1.proto,
+            2028
+        );
+        assert_eq!(
+            object(&mut draft, &mut a, (58, 64), 1).unwrap().1.proto,
+            2036
+        );
+        assert_eq!(
+            object(&mut draft, &mut a, (64, 58), 0).unwrap().1.art,
+            0x1008f811
+        );
+        Ok(())
+    }
     #[test]
     #[ignore = "requires local Arcanum game data"]
     fn installed_building() -> Result<()> {

@@ -125,6 +125,15 @@ by sector and protects authored sectors. Use `paint_ground` to edit tiles.
 `save_map_as` requires a new map name. Reopen the result with
 `--module ExampleHarbor --map Landing` to verify its registration.
 
+To package a custom module, save all edits and finish the transaction.
+Run `& $we --game $game --module ExampleHarbor --output-root $out export module`
+with an existing output directory outside game data. In JSONL or MCP use
+`export_module` with no arguments. The command merges the installed archive
+and loose module files, applies deletion markers, excludes saves, players
+and caches, and verifies the new DAT. It returns `path` and `bytes`.
+Existing files are never replaced. Reopen the DAT in a clean test installation
+without a loose copy of the module to check its maps.
+
 ## Edit an object or character
 
 Use `inspect_object` at a tile. Supply the prototype or object index to

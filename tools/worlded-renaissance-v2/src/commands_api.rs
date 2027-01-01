@@ -64,6 +64,8 @@ pub enum Command {
     ListModules {},
     /// Create the selected --module from the game's module template. Requires --write and an unused module name.
     CreateModule { multiplayer: Option<bool> },
+    /// Write a verified DAT for a saved custom module under --output-root. Existing archives are preserved.
+    ExportModule {},
     /// Begin an untitled map in memory. Width and height are tile counts, positive multiples of 64. Terrain defaults to index 0.
     NewMap {
         width: i32,
@@ -531,6 +533,7 @@ impl Session {
                         | OpenMap { .. }
                         | NewMap { .. }
                         | CreateModule { .. }
+                        | ExportModule {}
                         | SaveMapAs { .. }
                         | SetStart { .. }
                         | CompileDialogue {
@@ -1002,6 +1005,21 @@ impl Session {
             Rollback {} => d.rollback()?,
             Undo {} => d.undo()?,
             Redo {} => d.redo()?,
+            ExportModule {} => {
+                ensure!(
+                    !d.campaign() && map::valid_name(&d.module),
+                    "Choose a custom module"
+                );
+                ensure!(
+                    !d.untitled
+                        && !d.history.in_transaction()
+                        && !d.map.as_ref().is_some_and(Map::has_edits),
+                    "Save the module before exporting"
+                );
+                let path = self.output_path(d, &format!("{}.dat", d.module))?;
+                let bytes = Assets::export_module(&d.root, &d.module, &path)?;
+                return Ok(json!({"path":path,"bytes":bytes}));
+            }
             SaveMap {} => {
                 ensure!(
                     self.allow_save,

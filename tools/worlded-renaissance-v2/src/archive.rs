@@ -107,6 +107,19 @@ impl Assets {
     }
 
     pub fn pack_module(root: &Path, module: &str, replace: bool) -> Result<u64> {
+        Self::write_module(root, module, replace, None)
+    }
+
+    pub(crate) fn export_module(root: &Path, module: &str, output: &Path) -> Result<u64> {
+        Self::write_module(root, module, false, Some(output))
+    }
+
+    fn write_module(
+        root: &Path,
+        module: &str,
+        replace: bool,
+        output: Option<&Path>,
+    ) -> Result<u64> {
         ensure!(
             Path::new(module).file_name().and_then(|v| v.to_str()) == Some(module)
                 && !module.contains(['/', '\\', ':'])
@@ -133,9 +146,15 @@ impl Assets {
             ..Self::default()
         };
         if dest.try_exists()? {
-            ensure!(replace, "Archive exists");
+            ensure!(replace || output.is_some(), "Archive exists");
             source.mount(&dest)?;
         }
+        let dest = if let Some(path) = output {
+            ensure!(!path.try_exists()? && !path.is_symlink(), "Archive exists");
+            path.to_owned()
+        } else {
+            dest
+        };
         source.module_files(&folder)?;
         let deleted: Vec<_> = source
             .files
@@ -158,7 +177,10 @@ impl Assets {
             crate::map::registry::start_map(&mut source)?.is_some(),
             "Missing start map"
         );
-        let temp = parent.join(format!(".worlded-{}.tmp", std::process::id()));
+        let temp = dest
+            .parent()
+            .context("Missing archive directory")?
+            .join(format!(".worlded-{}.tmp", std::process::id()));
         let file = File::create_new(&temp)?;
         let result = (|| -> Result<u64> {
             let length = source.encode_module(file, &folder)?;

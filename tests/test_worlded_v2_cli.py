@@ -43,6 +43,22 @@ def main(binaries):
         assert len(replies) == 4 and all(r["ok"] for r in replies), replies
         state = run("--map", "Landing", "status")
         assert state["size"] == [256, 256] and state["map"]["x"] == 96
+        export = {"op": "export_module"}
+        assert not run("--jsonl", requests=[export])[0]["ok"]
+        modules = root / "clean/modules"
+        modules.mkdir(parents=True)
+        changed = run("--map", "Landing", "--output-root", modules, "--jsonl", requests=[
+            {"op": "set_start", "x": 97, "y": 96}, export, {"op": "undo"}, export, export,
+        ])
+        assert [r["ok"] for r in changed] == [True, False, True, True, False], changed
+        archive = modules / "Harbor.dat"
+        assert archive.stat().st_size == changed[3]["result"]["bytes"]
+        assert not (game / "modules/Harbor.dat").exists()
+        reopened = subprocess.check_output(
+            [world, "--game", modules.parent, "--module", "Harbor", "--map", "Landing", "status"],
+            cwd=root, timeout=30,
+        )
+        assert json.loads(reopened)["map"] == state["map"]
         schema = run("--schema")
         replies = run("--map", "Landing", "--mcp", requests=[
             {"jsonrpc": "2.0", "id": 1, "method": "initialize",

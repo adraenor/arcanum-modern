@@ -281,7 +281,7 @@ fn start(mut opt: Options) -> Result<()> {
   --names-from DIR        include translated prototype names from another edition
   --attach SESSION        use the private copy shared by the desktop editor
   --allow-playtest        allow an isolated Renaissance game in stateful sessions
-  --output-root DIR       allow new patch and house packages under DIR
+  --output-root DIR       allow new modules, patches, houses and resources under DIR
   render --center [x,y] --output FILE.png");
         return Ok(());
     }
@@ -398,6 +398,7 @@ fn start(mut opt: Options) -> Result<()> {
                         | "propose_changes"
                         | "refresh_attachment"
                         | "save_map"
+                        | "export_module"
                         | "export_house"
                         | "export_patch"
                 ),

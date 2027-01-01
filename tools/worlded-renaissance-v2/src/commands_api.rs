@@ -67,6 +67,16 @@ pub enum Command {
     ListChanges {},
     /// Check loaded resources, destinations, object identities, routes, terrain and campaign export compatibility. Set edited=true for modified sectors only.
     ValidateMap { edited: Option<bool> },
+    /// Launch the installed engine in an independent temporary tree. Requires --allow-playtest.
+    StartPlaytest {
+        at: Option<Tile>,
+        character: Option<u8>,
+        hour: Option<u8>,
+    },
+    /// Read preparation progress and the player's last map and tile.
+    PlaytestStatus {},
+    /// Stop this session's game and remove its temporary installation.
+    StopPlaytest {},
     /// Find a cardinal path through ground, walls and static obstacles. Padding defaults to 16. Doors default to passable. Keys and scripts require a playtest.
     CheckAccessibility {
         from: Tile,
@@ -321,6 +331,8 @@ pub struct Session {
     pub output: Option<PathBuf>,
     pub catalog: Option<PathBuf>,
     pub allow_save: bool,
+    pub allow_playtest: bool,
+    pub player: crate::playtest::Player,
 }
 
 fn image(rgb: &[u32], width: usize, height: usize) -> Result<Value> {
@@ -430,6 +442,28 @@ impl Session {
                     padding.unwrap_or(16),
                     doors_open.unwrap_or(true),
                 )?)?);
+            }
+            StartPlaytest {
+                at,
+                character,
+                hour,
+            } => {
+                ensure!(
+                    self.allow_playtest,
+                    "Start a session with --allow-playtest first"
+                );
+                self.player.start(
+                    d,
+                    at.unwrap_or((d.view.x, d.view.y)),
+                    character.unwrap_or(1),
+                    hour.unwrap_or(12),
+                )?;
+                return Ok(json!(self.player.status()));
+            }
+            PlaytestStatus {} => return Ok(json!(self.player.status())),
+            StopPlaytest {} => {
+                self.player.stop();
+                return Ok(json!(self.player.status()));
             }
             ValidateMap { edited } => {
                 let campaign = d.campaign();

@@ -12,6 +12,7 @@ pub mod document;
 pub mod history;
 pub mod map;
 pub mod palette;
+pub mod playtest;
 pub mod project_search;
 pub mod render;
 

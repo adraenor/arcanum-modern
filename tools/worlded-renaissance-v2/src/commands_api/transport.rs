@@ -153,6 +153,7 @@ fn parse(args: Vec<String>) -> Result<Options> {
             "--output-root" => opt.session.output = Some(next()?.into()),
             "--catalog" => opt.session.catalog = Some(next()?.into()),
             "--write" => opt.session.allow_save = true,
+            "--allow-playtest" => opt.session.allow_playtest = true,
             "--save" => opt.save = true,
             "--output" => opt.output = Some(next()?.into()),
             "--input" => opt.input = Some(next()?.into()),
@@ -213,6 +214,7 @@ fn start(mut opt: Options) -> Result<()> {
   --mcp | --jsonl         stateful standard input/output sessions
   batch --input FILE      run a JSON array atomically in memory
   --write --save          explicitly persist pending module changes
+  --allow-playtest        allow an isolated Renaissance game in stateful sessions
   --output-root DIR       allow new patch and house packages under DIR
   render --center [x,y] --output FILE.png");
         return Ok(());
@@ -263,6 +265,10 @@ fn start(mut opt: Options) -> Result<()> {
             .map(|m| m.name.clone());
         d.load(resolved.as_deref().unwrap_or(name))?;
     }
+    ensure!(
+        !opt.session.allow_playtest || matches!(opt.mode.as_str(), "jsonl" | "mcp"),
+        "Use --allow-playtest with --jsonl or --mcp"
+    );
     let session = &mut opt.session;
     if opt.mode == "mcp" || opt.mode == "jsonl" {
         ensure!(
@@ -411,6 +417,23 @@ mod tests {
             assert!(tool["description"].is_string(), "{name}");
         }
         assert!(names.contains("set_script"));
+    }
+    #[test]
+    fn playtest_requires_explicit_session_permission() {
+        let (_root, mut d) = fixture();
+        let mut session = Session::default();
+        for name in ["start_playtest", "playtest_status", "stop_playtest"] {
+            assert!(tools().iter().any(|t| t["name"] == name));
+        }
+        let start = || json!({"op":"start_playtest","at":[1,2],"hour":10});
+        let err = call(&mut session, &mut d, start()).unwrap_err();
+        assert!(err.to_string().contains("--allow-playtest"));
+        session.allow_playtest = true;
+        assert!(call(&mut session, &mut d, start())
+            .unwrap_err()
+            .to_string()
+            .contains("Register"));
+        assert!(!session.player.running());
     }
     #[test]
     fn mcp_notifications_errors_and_revision_guards() {

@@ -26,6 +26,8 @@ pub(super) struct Preferences {
     pub edge: f32,
     pub azerty: bool,
     pub brush: u8,
+    test_pc: u8,
+    test_hour: u8,
     dark: bool,
     scale: f32,
     library: bool,
@@ -48,6 +50,8 @@ impl Default for Preferences {
             edge: 0.,
             azerty: false,
             brush: 1,
+            test_pc: 1,
+            test_hour: 12,
             dark: true,
             scale: 1.,
             library: true,
@@ -90,12 +94,16 @@ pub(super) struct Workspace {
     checks: problems::Checks,
     quick: quick::Quick,
     pub room: construction::Construction,
+    test: crate::playtest::Player,
+    testing: bool,
 }
 impl Workspace {
     pub fn open(&self, name: &str) -> bool {
         self.tabs.keys().any(|key| key.eq_ignore_ascii_case(name))
     }
     pub fn clear_module(&mut self) {
+        self.test.stop();
+        self.testing = false;
         self.drafts.discard_session();
         self.review = Default::default();
         self.quick = Default::default();
@@ -271,7 +279,93 @@ impl Editor {
         }
     }
 
+    fn test_menu(&mut self, ui: &mut Ui) {
+        if self.studio.testing {
+            if ui.button("Stop test    Shift+F5").clicked() {
+                self.studio.test.stop();
+                ui.close_menu();
+            }
+        } else {
+            if ui.button("Test at centre    F5").clicked() {
+                self.play(false);
+                ui.close_menu();
+            }
+            if ui.button("Test at cursor    Ctrl+F5").clicked() {
+                self.play(true);
+                ui.close_menu();
+            }
+            ui.menu_button("Test settings",|ui|{
+                                    ui.add(egui::Slider::new(&mut self.studio.prefs.test_pc,1..=8).text("Preset character"));
+                                    ui.add(egui::Slider::new(&mut self.studio.prefs.test_hour,0..=23).text("Start hour"));
+                                    ui.label("The active map and its edits run in a temporary game copy. Saves stay separate.");
+                                });
+        }
+        ui.separator();
+    }
+
+    fn play(&mut self, at_cursor: bool) {
+        let at = if at_cursor {
+            self.location
+        } else {
+            (self.d.view.x, self.d.view.y)
+        };
+        let w = &mut self.studio;
+        if w.room.draft.is_some() || w.review.original() {
+            self.status = "Return to the edited map and finish the preview first.".into();
+            return;
+        }
+        match w
+            .test
+            .start(&self.d, at, w.prefs.test_pc, w.prefs.test_hour)
+        {
+            Ok(()) => {
+                w.testing = true;
+                self.status = format!("Preparing a test copy at {}, {}", at.0, at.1);
+            }
+            Err(e) => self.status = format!("{e:#}"),
+        }
+    }
+
+    fn poll_test(&mut self, ctx: &Ctx) {
+        if !self.studio.testing {
+            return;
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        if self.studio.test.running() || self.d.history.in_transaction() {
+            return;
+        }
+        self.studio.testing = false;
+        let s = self.studio.test.status();
+        if let Some(error) = s.error {
+            self.status = error;
+            return;
+        }
+        self.status = "Test stopped.".into();
+        if let Some([id, x, y]) = s.position {
+            if let Some(name) = self
+                .d
+                .maps
+                .iter()
+                .find(|m| m.id == id)
+                .map(|m| m.name.clone())
+            {
+                self.studio.cam.remember(&self.d);
+                if let Err(e) = self.switch_map(&name) {
+                    self.status = e.to_string();
+                    return;
+                }
+                self.d.center(x, y);
+                self.dirty = true;
+                self.status = format!("Last player position on {name} at {x}, {y}");
+            }
+        }
+    }
+
     pub(super) fn workspace(&mut self, ctx: &Ctx) {
+        self.poll_test(ctx);
+        if self.studio.testing && ctx.input(|i| i.modifiers.shift && i.key_pressed(Key::F5)) {
+            self.studio.test.stop();
+        }
         if self.studio.review.original() && ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.studio.review.working();
             self.dirty = true;
@@ -321,6 +415,9 @@ impl Editor {
                 let key = |key| ctx.input(|i| i.key_pressed(key));
                 if key(Key::P) && mods.command {
                     self.studio.quick.show(mods.shift);
+                }
+                if key(Key::F5) && !mods.shift && !self.studio.testing {
+                    self.play(mods.command);
                 }
                 if key(Key::F7) {
                     self.validate_map();
@@ -554,6 +651,29 @@ impl Editor {
                             self.d.view.shift = (0, 0);
                             self.dirty = true;
                         }
+                        if self.studio.testing {
+                            let s = self.studio.test.status();
+                            let label = if s.phase == "Copying" {
+                                format!("Copying {}  ·  Stop", s.files)
+                            } else {
+                                format!("{}  ·  Stop", s.phase)
+                            };
+                            if ui
+                                .button(label)
+                                .on_hover_text("Stop test    Shift+F5")
+                                .clicked()
+                            {
+                                self.studio.test.stop();
+                            }
+                        } else if ui
+                            .button("Test")
+                            .on_hover_text(
+                                "F5 at view centre · Ctrl+F5 at cursor · Project for options",
+                            )
+                            .clicked()
+                        {
+                            self.play(false);
+                        }
                         if ui.selectable_label(self.d.view.grid, "Grid").clicked() {
                             self.d.view.grid ^= true;
                             self.dirty = true;
@@ -785,6 +905,7 @@ impl Editor {
                             }
                         }
                         5 => {
+                            self.test_menu(ui);
                             if ui.button("Check map    F7").clicked() {
                                 self.validate_map();
                                 ui.close_menu();

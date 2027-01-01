@@ -44,7 +44,7 @@ fn read_menu(data: &mut &[u8]) -> Result<Vec<Entry>> {
 }
 #[derive(Default)]
 pub(super) struct Controls {
-    entries: Vec<Entry>,
+    pub(super) entries: Vec<Entry>,
     pub(super) data: Vec<u8>,
     pub(super) menus: BTreeMap<u32, Vec<Entry>>,
     files: BTreeMap<u32, String>,
@@ -188,6 +188,11 @@ pub(super) fn tree(
             } else {
                 name
             };
+            let key = if editor.modern && !matches!(id, 40003..=40005) {
+                ""
+            } else {
+                key
+            };
             let response = ui
                 .add_enabled_ui(enabled, |ui| {
                     let state = if id == 40178 {
@@ -268,7 +273,7 @@ impl Editor {
             self.execute(ctx, id, String::new());
         }
     }
-    fn execute(&mut self, ctx: &Ctx, id: u32, title: String) {
+    pub(super) fn execute(&mut self, ctx: &Ctx, id: u32, title: String) {
         if let Err(e) = self.command(ctx, id, title) {
             self.status = format!("{e:#}");
         }
@@ -931,6 +936,21 @@ impl Editor {
             return;
         }
         if delete {
+            if self.modern {
+                if self.studio.open(&control.name) {
+                    self.status = "Close the map tab before deleting it".into();
+                    return;
+                }
+                if rfd::MessageDialog::new()
+                    .set_title("Delete map")
+                    .set_description(format!("Delete {} and its map files?", control.name))
+                    .set_buttons(rfd::MessageButtons::YesNo)
+                    .show()
+                    != rfd::MessageDialogResult::Yes
+                {
+                    return;
+                }
+            }
             match self.d.delete_map(&control.name) {
                 Ok(()) => control.init_name = true,
                 Err(e) => self.status = e.to_string(),

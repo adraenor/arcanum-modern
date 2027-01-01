@@ -783,58 +783,62 @@ impl Editor {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.previous_title = title;
         }
-        egui::TopBottomPanel::top("menu")
-            .exact_height(20.)
-            .frame(
-                egui::Frame::NONE
-                    .fill(WHITE)
-                    .inner_margin(egui::Margin::symmetric(4, 1)),
-            )
-            .show(ctx, |ui| {
-                ui.spacing_mut().item_spacing.x = 6.;
-                self.menu(ui);
-            });
-        egui::SidePanel::left("tools")
-            .exact_width(168.)
-            .resizable(false)
-            .show_separator_line(false)
-            .frame(egui::Frame::NONE.fill(FACE))
-            .show(ctx, |ui| {
-                egui::ScrollArea::vertical()
-                    .auto_shrink([false, false])
-                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                    .show(ui, |ui| self.side(ui));
-            });
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
-            .show(ctx, |ui| {
-                let o = ui.cursor().min;
-                self.viewport(ui);
-                let r = rect(o, 0, 0, 56, 56);
-                // The native default button has a sunken client edge and a
-                // one-pixel outline around the raised button.
-                edge(ui, r, SHADOW, WHITE);
-                edge(ui, r.shrink(1.), DARK_SHADOW, LIGHT);
-                fill(ui, r.shrink(2.), Color32::from_gray(100));
-                let save = button(ui, r.shrink(3.), "", changed, false);
-                let shift = if save.is_pointer_button_down_on() {
-                    1.
-                } else {
-                    0.
-                };
-                for (offset, c) in [(1., WHITE), (0., if changed { INK } else { DIM })] {
-                    ui.painter().text(
-                        r.center() + vec2(offset + shift, offset + shift),
-                        Align2::CENTER_CENTER,
-                        "Save",
-                        FontId::proportional(14.),
-                        c,
-                    );
-                }
-                if save.clicked() {
-                    self.save();
-                }
-            });
+        if self.modern {
+            self.studio_panels(ctx);
+        } else {
+            egui::TopBottomPanel::top("menu")
+                .exact_height(20.)
+                .frame(
+                    egui::Frame::NONE
+                        .fill(WHITE)
+                        .inner_margin(egui::Margin::symmetric(4, 1)),
+                )
+                .show(ctx, |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.;
+                    self.menu(ui);
+                });
+            egui::SidePanel::left("tools")
+                .exact_width(168.)
+                .resizable(false)
+                .show_separator_line(false)
+                .frame(egui::Frame::NONE.fill(FACE))
+                .show(ctx, |ui| {
+                    egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
+                        .show(ui, |ui| self.side(ui));
+                });
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ctx, |ui| {
+                    let o = ui.cursor().min;
+                    self.viewport(ui);
+                    let r = rect(o, 0, 0, 56, 56);
+                    // The native default button has a sunken client edge and a
+                    // one-pixel outline around the raised button.
+                    edge(ui, r, SHADOW, WHITE);
+                    edge(ui, r.shrink(1.), DARK_SHADOW, LIGHT);
+                    fill(ui, r.shrink(2.), Color32::from_gray(100));
+                    let save = button(ui, r.shrink(3.), "", changed, false);
+                    let shift = if save.is_pointer_button_down_on() {
+                        1.
+                    } else {
+                        0.
+                    };
+                    for (offset, c) in [(1., WHITE), (0., if changed { INK } else { DIM })] {
+                        ui.painter().text(
+                            r.center() + vec2(offset + shift, offset + shift),
+                            Align2::CENTER_CENTER,
+                            "Save",
+                            FontId::proportional(14.),
+                            c,
+                        );
+                    }
+                    if save.clicked() {
+                        self.save();
+                    }
+                });
+        }
         if let Some(t) = &mut self.terrain {
             let mut open = true;
             t.draw(ctx, &mut self.d, &mut open, &mut self.dirty);
@@ -855,7 +859,7 @@ impl Editor {
         }
         self.inspect(ctx);
         self.options(ctx);
-        if !self.status.is_empty() {
+        if !self.modern && !self.status.is_empty() {
             egui::Window::new(TITLE)
                 .collapsible(false)
                 .resizable(false)
@@ -869,7 +873,7 @@ impl Editor {
     }
 }
 impl Palette {
-    fn preview(
+    pub(super) fn preview(
         &mut self,
         ui: &Ui,
         d: &mut Document,

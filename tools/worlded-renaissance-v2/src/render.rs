@@ -39,6 +39,7 @@ pub struct View {
     pub game_window: bool,
     pub crosshair: bool,
     pub hover: Option<(i32, i32)>,
+    pub(crate) terrain_preview: Option<crate::map::ground::Plan>,
     pub placement: Option<crate::map::Placement>,
     pub hidden: Option<Selection>,
     pub preview: Option<Selection>,
@@ -76,6 +77,7 @@ impl Default for View {
             game_window: false,
             crosshair: false,
             hover: None,
+            terrain_preview: None,
             placement: None,
             hidden: None,
             preview: None,
@@ -1093,7 +1095,10 @@ impl Renderer {
                     .as_ref()
                     .zip(view.hover)
                     .and_then(|(f, center)| f.tile(center, x, y));
-                let Some(id) = overlay.or_else(|| map.tile(assets, x, y)) else {
+                let Some(id) = overlay
+                    .or_else(|| view.terrain_preview.as_ref()?.tiles.get(&(x, y)).copied())
+                    .or_else(|| map.tile(assets, x, y))
+                else {
                     continue;
                 };
                 if view.tiles

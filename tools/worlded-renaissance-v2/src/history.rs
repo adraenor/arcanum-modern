@@ -64,6 +64,7 @@ impl Document {
         self.map = Some(map);
         self.renderer = Default::default();
         self.view.placement = None;
+        self.view.terrain_preview = None;
         self.view.hidden = None;
         self.view.preview = None;
         self.view.facade = None;

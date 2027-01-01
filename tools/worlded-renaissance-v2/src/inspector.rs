@@ -45,7 +45,13 @@ impl ContextState {
     pub(super) fn busy(&self) -> bool {
         self.sheet.is_some() || self.lamp.is_some()
     }
-    pub(super) fn pointer(&mut self, r: &Response, p: Option<Tile>, d: &mut Document) {
+    pub(super) fn pointer(
+        &mut self,
+        r: &Response,
+        p: Option<Tile>,
+        d: &mut Document,
+        read_only: bool,
+    ) {
         if !r.secondary_clicked() {
             return;
         }
@@ -87,7 +93,7 @@ impl ContextState {
         };
         let pos = obj.map_or((x, y), |o| (o.x, o.y));
         m.selected = obj;
-        let object = obj.and_then(|_| m.menu_instance(a, pos.0, pos.1, campaign).ok());
+        let object = obj.and_then(|_| m.menu_instance(a, pos.0, pos.1, campaign || read_only).ok());
         self.patrol_shown = object.as_ref().is_some_and(|o| m.patrols.shown(o));
         self.has_patrol = object
             .as_ref()

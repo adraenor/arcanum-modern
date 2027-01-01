@@ -18,7 +18,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-mod paint;
+pub(crate) mod paint;
 mod transport;
 pub use paint::Shape;
 pub use transport::run;
@@ -129,6 +129,7 @@ pub enum Command {
         to: Option<Tile>,
         points: Option<Vec<Tile>>,
         radius: Option<u32>,
+        diameter: Option<u8>,
         manual: Option<bool>,
     },
     /// Set a tile using an exact ground art identifier without affecting its neighbours.
@@ -635,6 +636,7 @@ impl Session {
                 to,
                 points,
                 radius,
+                diameter,
                 manual,
                 ..
             } => {
@@ -663,9 +665,18 @@ impl Session {
                     points.unwrap_or_default(),
                     radius.unwrap_or_default(),
                 )?;
-                for pos in cells {
-                    g.paint_id(m, a, pos, art, manual.unwrap_or(false))?;
-                }
+                ensure!(
+                    diameter.is_none() || radius.is_none(),
+                    "Use diameter or radius"
+                );
+                let cells = paint::widen(m, cells, diameter.unwrap_or(1))?;
+                g.plan(
+                    m,
+                    a,
+                    cells.into_iter().map(|pos| (pos, art)),
+                    manual.unwrap_or(false),
+                )?
+                .apply(m, a, g)?;
             }
             SetTile { art, .. } => {
                 ensure!(art >> 28 == 0, "Invalid tile art");

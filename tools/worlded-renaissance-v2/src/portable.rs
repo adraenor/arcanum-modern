@@ -189,12 +189,18 @@ struct Stroke {
     block: bool,
     pan: Option<Tile>,
 }
+#[path = "camera.rs"]
+mod camera;
 #[path = "light_sheet.rs"]
 mod light_sheet;
 #[path = "map_forms.rs"]
 mod map_forms;
 #[path = "script_field.rs"]
 mod script_field;
+#[path = "studio.rs"]
+mod studio;
+#[path = "terrain_tool.rs"]
+mod terrain_tool;
 use light_sheet::LightSheet;
 enum Marker {
     Jump(document::JumpDialog),
@@ -221,6 +227,7 @@ enum Action {
 mod estate;
 struct Editor {
     modern: bool,
+    studio: studio::Workspace,
     links: script_field::Links,
     d: Document,
     house: bool,
@@ -321,6 +328,9 @@ pub(super) fn run(opts: Options) -> Result<()> {
         native,
         Box::new(move |cc| {
             editor.setup(&cc.egui_ctx, reference.as_deref());
+            if editor.modern {
+                editor.start_studio(&cc.egui_ctx);
+            }
             Ok(Box::new(editor))
         }),
     )
@@ -331,6 +341,7 @@ impl Editor {
         let location = (d.view.x, d.view.y);
         Self {
             modern: false,
+            studio: Default::default(),
             links: Default::default(),
             d,
             modules,
@@ -367,6 +378,7 @@ impl Editor {
         v.hidden = None;
         v.preview = None;
         v.placement = None;
+        v.terrain_preview = None;
         v.facade = None;
         self.dirty = true;
     }
@@ -499,7 +511,14 @@ impl Editor {
                 m.drag_to(a, mv.sel, target, off, mv.copy)?;
             }
         } else if let Some(brush) = &mut v.placement {
-            brush.position(pos, (px - u - 40, py - w - 20));
+            brush.position(
+                pos,
+                if self.modern && self.studio.prefs.snap {
+                    (0, 0)
+                } else {
+                    (px - u - 40, py - w - 20)
+                },
+            );
             if released {
                 m.commit_brush(a, *brush)?;
             }
@@ -554,6 +573,18 @@ impl Editor {
     fn viewport(&mut self, ui: &mut Ui) {
         let size = ui.available_size().max(vec2(1., 1.)).floor();
         let (area, r) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
+        let available = self.listing.is_none()
+            && !self.context.busy()
+            && self.edit.is_none()
+            && self.pending.is_none()
+            && self.palette.page.is_none()
+            && self.studio.cam.jump.is_none();
+        let scale = if self.modern {
+            self.camera_input(ui, area, available && r.hovered())
+        } else {
+            1.
+        };
+        let size = (size / scale).ceil();
         let v = &mut self.d.view;
         if (v.width, v.height) != (size.x as usize, size.y as usize) {
             (v.width, v.height) = (size.x as usize, size.y as usize);
@@ -562,7 +593,7 @@ impl Editor {
         let (mouse, mods) = ui.input(|i| (i.pointer.clone(), i.modifiers));
         let px = mouse
             .interact_pos()
-            .map(|p| p - area.min)
+            .map(|p| (p - area.min) / scale)
             .map(|p| (p.x.floor() as i32, p.y.floor() as i32));
         let save_area = egui::Rect::from_min_size(area.min, vec2(56., 56.));
         if r.secondary_clicked() && self.d.map.as_ref().is_some_and(|m| m.patrols.placing()) {
@@ -574,16 +605,12 @@ impl Editor {
                 Ok(false) => self.status = "Waypoints Invalid".into(),
                 Err(e) => self.status = format!("{e:#}"),
             }
-        } else {
-            self.context.pointer(&r, px, &mut self.d);
+        } else if available {
+            self.context.pointer(&r, px, &mut self.d, self.modern);
         }
         let v = &mut self.d.view;
-        let active = self.listing.is_none()
-            && !self.context.busy()
-            && self.edit.is_none()
-            && !mouse.interact_pos().is_some_and(|p| save_area.contains(p))
-            && self.pending.is_none()
-            && self.palette.page.is_none();
+        let active = available
+            && (self.modern || !mouse.interact_pos().is_some_and(|p| save_area.contains(p)));
         let over = active
             && (r.hovered() || r.is_pointer_button_down_on())
             && mouse.interact_pos().is_some_and(|p| area.contains(p));
@@ -602,7 +629,15 @@ impl Editor {
             v.hover = hover;
             self.dirty = true;
         }
-        if over && v.top_down {
+        if self.modern && (!over || self.palette.tool() != 1) {
+            if v.terrain_preview.take().is_some() {
+                self.dirty = true;
+            }
+            if !mouse.primary_down() {
+                self.studio.terrain.cancel_drag();
+            }
+        }
+        if !self.modern && over && v.top_down {
             let wheel = ui.input(|i| i.raw_scroll_delta.y);
             if wheel != 0. {
                 v.zoom = (v.zoom + wheel.signum() as i32 * 2).clamp(12, 64);
@@ -610,9 +645,29 @@ impl Editor {
             }
         }
         if let Some(p) = px.filter(|_| over) {
-            if mouse.middle_down() || (mouse.primary_down() && self.stroke.pan.is_some()) {
+            if mouse.middle_down()
+                || (mouse.primary_down()
+                    && (self.stroke.pan.is_some()
+                        || self.modern
+                            && ui.input(|i| i.key_down(egui::Key::Space))
+                            && self.stroke.start.is_none()))
+            {
+                if self.modern && self.stroke.pan.is_none() {
+                    self.studio.cam.remember(&self.d);
+                }
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                 if let Some(old) = self.stroke.pan.replace(p) {
                     self.pan((p.0 - old.0, p.1 - old.1));
+                }
+            } else if self.modern {
+                if self.palette.tool() == 1 {
+                    if let Err(e) = self.terrain_input(&mouse, mods) {
+                        self.status = format!("{e:#}");
+                        self.studio.terrain.reset();
+                        self.end_stroke(true);
+                    }
+                } else {
+                    self.studio_stroke(p, &mouse, mods);
                 }
             } else if mouse.primary_pressed() || self.stroke.start.is_some() {
                 self.dirty = true;
@@ -626,6 +681,9 @@ impl Editor {
         }
         if !active || (!mouse.middle_down() && !mouse.primary_down()) {
             self.stroke.pan = None;
+        }
+        if self.modern && self.studio.gesture && (!mouse.primary_down() || !active) {
+            self.end_stroke(!over);
         }
         if self.stroke.start.is_some() && (!mouse.primary_down() || !active) {
             self.clear_drag();
@@ -652,7 +710,7 @@ impl Editor {
     }
 
     fn has_edits(&self) -> bool {
-        self.d.map.as_ref().is_some_and(map::Map::has_edits)
+        self.d.map.as_ref().is_some_and(map::Map::has_edits) || self.studio.has_edits()
     }
     fn request(&mut self, ctx: &Ctx, action: Action) {
         if self.d.campaign() && matches!(action, Action::New | Action::Sized(..)) {
@@ -664,6 +722,12 @@ impl Editor {
                 return;
             }
             self.controls.init_name = true;
+        }
+        if self.modern && matches!(action, Action::Load(_)) && !self.d.untitled {
+            if let Err(e) = self.perform(ctx, action) {
+                self.status = format!("{e:#}");
+            }
+            return;
         }
         if self.has_edits() || matches!(action, Action::SaveAs) {
             self.pending = Some(action);
@@ -742,6 +806,11 @@ impl Editor {
                 };
                 self.house = house;
                 self.links = Default::default();
+                self.studio.clear_module();
+                if self.modern {
+                    self.d.view.blockers = false;
+                    self.d.view.sectors = false;
+                }
                 self.controls.reset_document();
                 self.light = [255; 3];
                 self.gold = 50;
@@ -751,6 +820,7 @@ impl Editor {
                 self.canvas = None;
                 self.mini = None;
             }
+            Action::Load(name) if self.modern => self.switch_map(&name)?,
             Action::Load(name) => self.d.load(&name)?,
             Action::New => self.edit = Some(40003),
             Action::Sized(w, h, terrain) => {
@@ -791,6 +861,13 @@ impl Editor {
             Action::Marker((x, y), marker) => {
                 let m = self.d.map.as_mut().context("No map")?;
                 match marker {
+                    Marker::Jump(jump) if self.modern => {
+                        let dest = jump.destination()?;
+                        self.d
+                            .edit_map("Jump point", |m, _, _| m.set_jump(x, y, Some(dest)))?;
+                        self.d.remembered = Some(dest);
+                        self.dirty = true;
+                    }
                     Marker::Jump(jump) => {
                         self.d
                             .finish_jump((x, y), jump.placing, Some(jump.destination()?))?
@@ -1144,8 +1221,12 @@ impl Editor {
         if self.modern {
             self.poll_links(ctx);
         }
-        self.keys(ctx);
-        self.classic(ctx);
+        if self.modern {
+            self.workspace(ctx);
+        } else {
+            self.keys(ctx);
+            self.classic(ctx);
+        }
         self.dialog(ctx);
         self.draw_listing(ctx);
         if let Some(job) = &mut self.exporting {
@@ -1168,6 +1249,9 @@ fn update_texture(ui: &Ui, tex: &mut Option<TextureHandle>, name: &str, image: e
     }
 }
 impl eframe::App for Editor {
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.studio.persist();
+    }
     fn update(&mut self, ctx: &Ctx, _frame: &mut eframe::Frame) {
         self.draw(ctx);
         if let Some(path) = &self.shot {
@@ -1230,6 +1314,46 @@ mod tests {
                 }],
             );
         }
+    }
+    #[test]
+    fn studio_pans_during_key_holds_and_stops_on_release_or_dialog() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut d = Document::open(temp.path(), "")?;
+        d.blank()?;
+        let mut e = Editor::new(d, vec![]);
+        e.modern = true;
+        let ctx = Ctx::default();
+        for _ in 0..3 {
+            frame(&mut e, &ctx, vec![]);
+        }
+        let key = |key, pressed| Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        let camera = |e: &Editor| (e.d.view.x, e.d.view.y, e.d.view.shift);
+        for k in [egui::Key::W, egui::Key::Num8, egui::Key::Num3] {
+            let original = camera(&e);
+            frame(&mut e, &ctx, vec![key(k, true)]);
+            let first = camera(&e);
+            for _ in 0..4 {
+                frame(&mut e, &ctx, vec![]);
+            }
+            assert_ne!(original, first);
+            assert_ne!(first, camera(&e));
+            frame(&mut e, &ctx, vec![key(k, false)]);
+            let end = camera(&e);
+            frame(&mut e, &ctx, vec![]);
+            assert_eq!(end, camera(&e));
+            e.studio.cam.jump = Some((1, 1));
+            frame(&mut e, &ctx, vec![key(k, true)]);
+            frame(&mut e, &ctx, vec![key(k, false)]);
+            assert_eq!(end, camera(&e));
+            e.studio.cam.jump = None;
+        }
+        Ok(())
     }
     #[test]
     fn minimap_hover_selection_and_location_are_separate() -> Result<()> {

@@ -153,3 +153,61 @@ pub(crate) fn cells(
     }
     Ok(cells)
 }
+
+/// Even brush widths straddle the lower-right corner of the cursor tile.
+pub(crate) fn widen(m: &Map, centers: Vec<Tile>, diameter: u8) -> Result<Vec<Tile>> {
+    ensure!((1..=64).contains(&diameter), "Diameter must be 1..64");
+    if diameter == 1 {
+        return Ok(centers);
+    }
+    let n = i32::from(diameter);
+    let mut out = vec![];
+    let mut seen = BTreeSet::new();
+    ensure!(
+        centers.len() * (n * n) as usize <= 32_000_000,
+        "Brush area too large"
+    );
+    for (x, y) in centers {
+        for j in 0..n {
+            for i in 0..n {
+                let (dx, dy) = (2 * i - n + 1, 2 * j - n + 1);
+                if dx * dx + dy * dy > n * n {
+                    continue;
+                }
+                let p = (x + i - (n - 1) / 2, y + j - (n - 1) / 2);
+                if m.inside(p.0, p.1) && seen.insert(p) {
+                    ensure!(out.len() < MAX_CELLS, "Too many tiles");
+                    out.push(p);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn exact_even_and_odd_widths_and_clipped_edges() -> Result<()> {
+        let m = Map::new(
+            map::MapInfo {
+                id: 1,
+                name: "paint".into(),
+                x: 64,
+                y: 64,
+            },
+            128,
+            128,
+            0,
+        )?;
+        for width in 1..=64 {
+            let area = widen(&m, vec![(64, 64)], width)?;
+            let xs: BTreeSet<_> = area.iter().map(|p| p.0).collect();
+            assert_eq!(xs.len(), width as usize);
+        }
+        let edge = widen(&m, vec![(127, 127)], 2)?;
+        assert_eq!(edge, [(127, 127)]);
+        Ok(())
+    }
+}

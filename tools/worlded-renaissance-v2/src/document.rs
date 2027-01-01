@@ -107,6 +107,7 @@ impl Document {
         };
         self.view.hover = None;
         self.view.placement = None;
+        self.view.terrain_preview = None;
         self.view.hidden = None;
         self.view.preview = None;
         self.view.facade = None;

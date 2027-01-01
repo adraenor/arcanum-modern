@@ -58,6 +58,21 @@ fn compose(mut first: i32, mut second: i32, mut mask: u32, palette: u32) -> u32 
         | u32::from(raw != mask)
 }
 
+#[derive(Debug, Default, Clone)]
+pub(crate) struct Plan {
+    pub tiles: HashMap<Point, u32>,
+    seed: u32,
+}
+impl Plan {
+    pub fn apply(self, m: &mut Map, a: &mut Assets, g: &mut Ground) -> Result<usize> {
+        let count = self.tiles.len();
+        for ((x, y), art) in self.tiles {
+            m.set_tile(a, x, y, art)?;
+        }
+        g.seed = self.seed;
+        Ok(count)
+    }
+}
 pub struct Ground {
     pub choices: Vec<(u32, String)>,
     pub selected: usize,
@@ -206,10 +221,36 @@ impl Ground {
         id: u32,
         single: bool,
     ) -> Result<usize> {
+        self.plan(m, a, [(point, id)], single)?.apply(m, a, self)
+    }
+    pub(crate) fn plan(
+        &mut self,
+        m: &mut Map,
+        a: &mut Assets,
+        brush: impl IntoIterator<Item = (Point, u32)>,
+        single: bool,
+    ) -> Result<Plan> {
+        let mut tiles = HashMap::new();
+        let initial = self.seed;
+        let result = brush
+            .into_iter()
+            .try_for_each(|(point, id)| self.extend(m, a, point, id, single, &mut tiles));
+        let seed = std::mem::replace(&mut self.seed, initial);
+        result?;
+        Ok(Plan { tiles, seed })
+    }
+    fn extend(
+        &mut self,
+        m: &mut Map,
+        a: &mut Assets,
+        point: Point,
+        id: u32,
+        single: bool,
+        changes: &mut HashMap<Point, u32>,
+    ) -> Result<()> {
         ensure!(m.inside(point.0, point.1), "outside map");
         // 00458700 (Ctrl) writes only the central tile. Floors never grow
         // a transition border, and neighbouring facades remain intact.
-        let mut changes = HashMap::<Point, u32>::new();
         let mut jobs = vec![(point, id, false)];
         let mut operations = 0;
         // Use an explicit stack instead of the recursive calls of 00457FA0.
@@ -280,11 +321,7 @@ impl Ground {
                 jobs.extend(deferred.into_iter().rev().map(|p| (p, center, true)));
             }
         }
-        let count = changes.len();
-        for ((x, y), art) in changes {
-            m.set_tile(a, x, y, art)?;
-        }
-        Ok(count)
+        Ok(())
     }
 }
 
@@ -357,7 +394,16 @@ mod tests {
         ] {
             g.selected = brush;
             for &point in stroke {
+                let seed = g.seed;
+                let id = g.choices[brush].0;
+                let old = m.tile(&mut a, point.0, point.1);
+                let preview = g.plan(&mut m, &mut a, [(point, id)], false)?;
+                assert_eq!(seed, g.seed);
+                assert_eq!(old, m.tile(&mut a, point.0, point.1));
                 g.paint(&mut m, &mut a, point, false)?;
+                for ((x, y), art) in preview.tiles {
+                    assert_eq!(Some(art), m.tile(&mut a, x, y));
+                }
             }
             let mut digest = Sha256::new();
             for y in 55..=73 {

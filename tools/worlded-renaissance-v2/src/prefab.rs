@@ -151,6 +151,27 @@ impl Prefab {
         Ok(group)
     }
     pub fn paste(&self, m: &mut Map, a: &mut Assets, at: Tile) -> Result<Vec<Object>> {
+        self.paste_at(m, a, at, (0, 0), None)
+    }
+    /// Keep the sampled instance's scripts and owned records, but place the
+    /// root with the exact art and offsets displayed by the editor brush.
+    pub(crate) fn paste_sample(
+        &self,
+        m: &mut Map,
+        a: &mut Assets,
+        pose: Object,
+    ) -> Result<Vec<Object>> {
+        ensure!(self.count() == 1, "Expected a single sampled object");
+        self.paste_at(m, a, (pose.x, pose.y), (0, 0), Some(pose))
+    }
+    pub(crate) fn paste_at(
+        &self,
+        m: &mut Map,
+        a: &mut Assets,
+        at: Tile,
+        delta: Tile,
+        pose: Option<Object>,
+    ) -> Result<Vec<Object>> {
         let (dx, dy) = (
             at.0.checked_sub(self.origin.0).context("Invalid origin")?,
             at.1.checked_sub(self.origin.1).context("Invalid origin")?,
@@ -237,6 +258,17 @@ impl Prefab {
                 }
             }
             let mut edit = Instance::from_bytes(record.encode(), a)?;
+            if !carried {
+                if let Some(obj) = pose {
+                    ensure!(obj.proto == edit.obj.proto, "Mismatched brush");
+                    edit.set(1, obj.art as i32)?;
+                    edit.set(3, obj.offset_x)?;
+                    edit.set(4, obj.offset_y)?;
+                } else if delta != (0, 0) && !matches!(edit.obj.kind, 15..=17) {
+                    edit.set(3, edit.obj.offset_x.saturating_add(delta.0))?;
+                    edit.set(4, edit.obj.offset_y.saturating_add(delta.1))?;
+                }
+            }
             if edit.obj.kind == 16 {
                 let route = edit
                     .waypoints(false)?
@@ -391,6 +423,18 @@ mod tests {
         let other = m.inventory(&mut a, 66, 65)?[0];
         assert_ne!(item.id, other.id);
         assert_eq!(item.proto, other.proto);
+        let sample = Prefab::selection(&mut m, &mut a, &added)?;
+        let mut pose = added[0];
+        (pose.x, pose.y) = (68, 70);
+        pose.art = 0x50001000;
+        pose.offset_x = 9;
+        pose.offset_y = -4;
+        sample.paste_sample(&mut m, &mut a, pose)?;
+        let after = m.instance(&mut a, 68, 70)?;
+        assert_eq!(after.obj.art, pose.art);
+        assert_eq!((after.obj.offset_x, after.obj.offset_y), (9, -4));
+        assert_eq!(after.get(57), 12);
+        assert_eq!(m.inventory(&mut a, 68, 70)?[0].proto, item.proto);
         Ok(())
     }
 }

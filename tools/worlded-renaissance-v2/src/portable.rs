@@ -744,6 +744,9 @@ impl Editor {
         if !active || (!mouse.middle_down() && !mouse.primary_down()) {
             self.stroke.pan = None;
         }
+        if self.modern && (!mouse.primary_down() || !active) {
+            self.cancel_selection_drag();
+        }
         if self.modern && self.studio.gesture && (!mouse.primary_down() || !active) {
             self.end_stroke(!over);
         }

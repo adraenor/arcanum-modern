@@ -271,7 +271,10 @@ impl Editor {
             "Blocked tile. Hold Alt to place here."
         );
         if let Some(group) = &sel.remembered {
-            d.edit_map("Place sampled object", |m, a, _| group.paste(m, a, pos))?;
+            let pose = *obj;
+            d.edit_map("Place sampled object", |m, a, _| {
+                group.paste_sample(m, a, pose)
+            })?;
         } else {
             d.edit_map(format!("Place #{}", proto.id), |m, a, _| {
                 m.commit_brush(a, brush)
@@ -280,6 +283,14 @@ impl Editor {
         self.studio.tile = Some(pos);
         self.dirty = true;
         Ok(())
+    }
+
+    pub(in crate::portable) fn cancel_selection_drag(&mut self) {
+        let s = &mut self.studio.selection;
+        if s.drag.take().is_some() || s.marquee.is_some() {
+            s.marquee = None;
+            self.clear_drag();
+        }
     }
 
     pub(super) fn select_input(
@@ -293,6 +304,8 @@ impl Editor {
         let sel = &mut self.studio.selection;
         let m = self.d.map.as_mut().context("No map")?;
         if mouse.primary_pressed() {
+            sel.drag = None;
+            sel.marquee = None;
             self.studio.tile = Some(pos);
             sel.bounds = None;
             if mods.alt {
@@ -357,20 +370,73 @@ impl Editor {
             return Ok(true);
         }
         if let Some((start, origin, copy)) = sel.drag {
+            let Some(&o) = sel.objects.first() else {
+                sel.drag = None;
+                return Ok(true);
+            };
+            let (target, off) = if !self.studio.prefs.snap && !self.d.view.top_down {
+                Move::new(Selection::Object(o), start, copy).dest(&self.d.view, p.0, p.1)
+            } else {
+                (
+                    (o.x + pos.0 - origin.0, o.y + pos.1 - origin.1),
+                    (o.offset_x, o.offset_y),
+                )
+            };
+
+            let moved = (point(start) - point(p)).length() > 3.;
+            if !mouse.primary_released() && moved && sel.objects.len() == 1 {
+                let v = &mut self.d.view;
+                if let Selection::Object(mut pose) = Selection::Object(o).at(target, off) {
+                    pose.blit_flags = 0x100;
+                    pose.blit_alpha = 148;
+                    v.hidden = (!copy).then_some(Selection::Object(o));
+                    if !matches!(v.placement,Some(Placement::Object(old,_))if old==pose) {
+                        self.dirty = true;
+                    }
+                    v.placement = Some(Placement::Object(pose, None));
+                }
+            }
             if mouse.primary_released() {
+                self.d.view.hidden = None;
+                self.d.view.placement = None;
+                self.dirty = true;
                 sel.drag = None;
                 if mouse.button_double_clicked(egui::PointerButton::Primary) {
                     if let Some(o) = hit {
                         self.open_object_sheet(o)?;
                     }
-                } else if (point(start) - point(p)).length() > 3. {
-                    let delta = (pos.0 - origin.0, pos.1 - origin.1);
+                } else if moved {
+                    if sel.objects.len() == 1 && (5..=14).contains(&o.kind) {
+                        if let Some(owner) = self
+                            .d
+                            .renderer
+                            .hit_except(&self.d.view, p.0, p.1, Some(o.kind))
+                            .filter(|other| matches!(other.kind, 2 | 16))
+                        {
+                            self.d.edit_map("Drop item into inventory", |m, a, _| {
+                                ensure!(
+                                    m.transfer_at(a, o, owner, (target, off), copy, mods.shift)?,
+                                    "Owner cannot accept the item"
+                                );
+                                Ok(())
+                            })?;
+                            self.select_group(vec![owner]);
+                            return Ok(true);
+                        }
+                    }
+                    let delta = (target.0 - o.x, target.1 - o.y);
+                    let pixel = (
+                        off.0.saturating_sub(o.offset_x),
+                        off.1.saturating_sub(o.offset_y),
+                    );
                     if copy {
-                        let o = sel.objects[0];
                         let group = self.copy_group()?;
-                        self.paste_group(&group, (o.x + delta.0, o.y + delta.1))?;
-                    } else {
-                        self.edit_group(Edit::Move(delta, (0, 0)))?;
+                        let added = self.d.edit_map("Duplicate selection", |m, a, _| {
+                            group.paste_at(m, a, target, pixel, None)
+                        })?;
+                        self.select_group(added);
+                    } else if delta != (0, 0) || pixel != (0, 0) {
+                        self.edit_group(Edit::Move(delta, pixel))?;
                     }
                 }
             }
@@ -663,4 +729,84 @@ impl Editor {
 }
 fn point((x, y): Tile) -> Pos2 {
     egui::pos2(x as f32, y as f32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "requires WORLDED_GAME"]
+    fn installed_selection_drag_into_chest_preserves_undo() -> Result<()> {
+        let root = PathBuf::from(std::env::var("WORLDED_GAME")?);
+        let mut d = Document::open(&root, "Arcanum")?;
+        d.blank()?;
+        let prototypes = palette::objects(&mut d.assets);
+        for (x, y, kind) in [(2046, 2050, 5), (2048, 2048, 2)] {
+            let p = prototypes
+                .iter()
+                .find(|p| p.kind == kind && (kind != 2 || p.id == 3044))
+                .context("Missing prototype")?;
+            d.map
+                .as_mut()
+                .unwrap()
+                .place(&mut d.assets, x, y, p.id, p.art)?;
+        }
+        let mut e = Editor::new(d, vec![]);
+        e.modern = true;
+        e.d.view.logical = true;
+        e.d.view.roofs = false;
+        e.d.view.width = 640;
+        e.d.view.height = 480;
+        e.d.center(2048, 2048);
+        let draw = |d: &mut Document| {
+            d.renderer
+                .draw(d.map.as_mut().unwrap(), &mut d.assets, &d.view);
+        };
+        draw(&mut e.d);
+        let locate = |kind| {
+            (0..480)
+                .flat_map(|y| (0..640).map(move |x| (x, y)))
+                .find(|&(x, y)| {
+                    e.d.renderer
+                        .hit(&e.d.view, x, y)
+                        .is_some_and(|o| o.kind == kind)
+                })
+        };
+        let from = locate(5).context("No item pixels")?;
+        let to = locate(2).context("No container pixels")?;
+        let ctx = Ctx::default();
+        for (pos, press) in [(from, Some(true)), (to, None), (to, Some(false))] {
+            let mut input = egui::RawInput::default();
+            input.events.push(egui::Event::PointerMoved(point(pos)));
+            if let Some(pressed) = press {
+                input.events.push(egui::Event::PointerButton {
+                    pos: point(pos),
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                });
+            }
+            let _ = ctx.run(input, |_| {});
+            let pointer = ctx.input(|i| i.pointer.clone());
+            assert!(e.select_input(pos, &pointer, Modifiers::default())?);
+            if press.is_none() {
+                assert!(e.d.view.placement.is_some());
+            }
+            draw(&mut e.d);
+        }
+        let count = |d: &mut Document| -> Result<usize> {
+            Ok(d.map
+                .as_mut()
+                .unwrap()
+                .inventory(&mut d.assets, 2048, 2048)?
+                .len())
+        };
+        assert_eq!(count(&mut e.d)?, 1);
+        assert!(e.d.view.hidden.is_none() && e.d.view.placement.is_none());
+        e.d.undo()?;
+        assert_eq!(count(&mut e.d)?, 0);
+        e.d.redo()?;
+        assert_eq!(count(&mut e.d)?, 1);
+        Ok(())
+    }
 }

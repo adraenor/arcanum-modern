@@ -34,8 +34,9 @@ the one of the module). Each module has its own numbers, so a picture for one ca
 never appears in another. Images may be up to 2,048 pixels on a side; square ones fill
 the frame.
 
-The picture appears large beside the reply in dialogues, and when you barter or
-open the character sheet. With the folder present, speakers who already have a portrait in the
+The picture appears large beside the reply in dialogues, when you barter or open the
+character sheet, and in the bottom panel when you point at the NPC. There the usual race or
+creature icon stays in its corner. With the folder present, speakers who already have a portrait in the
 original game are shown at the same size. A file that is missing or cannot
 be read leaves the original display, and so does **Options → Graphics → Replacement
 media → Originals only**. The **Transparent** dialogue background shows no portrait.

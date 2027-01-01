@@ -1682,7 +1682,9 @@ static void draw_world_hover(void)
     float x=(canvas_w-width)/2,y=canvas_h-136-height;
     world_hover_rect=(SDL_FRect){x,y,width,height};
     hud_panel(world_hover_rect);
-    if(detail->portrait>=0)draw_portrait(detail->portrait,(SDL_FRect){x+10,y+10,56,65});
+    int face=npc_portrait(detail->critter);
+    if(face)draw_hover_face(detail,face,(SDL_FRect){x+10,y+10,60,60});
+    else if(detail->portrait>=0)draw_portrait(detail->portrait,(SDL_FRect){x+10,y+10,56,65});
     else if(detail->icon>=0)draw_art(detail->icon,(SDL_FRect){x+10,y+10,56,56},true);
     float tx=x+78,ty=y+10;
     menu_paragraph(game_text(detail->title),(SDL_FRect){tx,ty,text_width,title_rows*text_line_height()},0,GOLD);ty+=title_rows*text_line_height();

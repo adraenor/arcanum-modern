@@ -165,6 +165,18 @@ static SDL_FRect bottom_hover_overflow(SDL_FRect content,const ModernDetails* de
     return (SDL_FRect){content.x-12,content.y-10,content.w+24,content.h+20};
 }
 
+/* The optional picture of the character pointed at. The race or creature icon it
+ * covers stays readable in the corner. */
+static void draw_hover_face(const ModernDetails* detail,int face,SDL_FRect rect)
+{
+    draw_portrait(face,rect);
+    if(detail->portrait>=0 || detail->icon<0)return;
+    float side=floorf(fmaxf(20,rect.w*0.3f));
+    SDL_FRect badge={rect.x+rect.w-side-3,rect.y+rect.h-side-3,side,side};
+    fill(badge,(SDL_Color){17,12,9,215});
+    draw_art(detail->icon,badge,true);
+}
+
 static bool draw_bottom_hover(SDL_FRect content)
 {
     const ModernDetails* detail=bottom_hover_detail();if(!detail)return false;
@@ -179,9 +191,12 @@ static bool draw_bottom_hover(SDL_FRect content)
         content=(SDL_FRect){overflow.x+12,overflow.y+10,overflow.w-24,overflow.h-20};
     }
     bool picture=detail->portrait>=0 || detail->icon>=0;
-    if(detail->portrait>=0)draw_portrait(detail->portrait,(SDL_FRect){content.x,content.y+2,48,fminf(57,content.h-2)});
+    int face=npc_portrait(detail->critter);
+    float side=face?fmaxf(48,fminf(content.h,92)):48;
+    if(face)draw_hover_face(detail,face,(SDL_FRect){content.x,content.y,side,fminf(side,content.h)});
+    else if(detail->portrait>=0)draw_portrait(detail->portrait,(SDL_FRect){content.x,content.y+2,48,fminf(57,content.h-2)});
     else if(detail->icon>=0)draw_art(detail->icon,(SDL_FRect){content.x,content.y+2,48,48},true);
-    if(picture){content.x+=58;content.w-=58;}
+    if(picture || face){content.x+=side+10;content.w-=side+10;}
     char description[40100]="";size_t used=0;
     for(int i=0;i<detail->count;i++) {
         if(!strcmp(detail->lines[i],detail->title))continue;

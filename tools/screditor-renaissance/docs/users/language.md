@@ -2,7 +2,7 @@
 
 Use this guide to create a reward, connect a conversation to a script and
 inspect the compiled resources. The [operation tables](operations.md) list
-every script event, condition and action. The [editor guide](../README.md)
+every script event, condition and action. The [editor guide](../../README.md)
 covers installation and opening a resource from WorldEd.
 
 ## Choose a document
@@ -27,6 +27,36 @@ output outside the project. Build discovery walks subfolders, skips symbolic
 links and `.git`, and compares stems without regard to case. A source takes
 precedence over a native file of the same kind and stem. Duplicate sources
 and ambiguous native-only copies cause a build error.
+
+## Read a compiled script
+
+Open a `.scr` and choose **Structured** beside **Native**. ScrEditor
+reconstructs the current instructions, including unsaved edits, in a
+read-only view. The left gutter gives native instruction numbers. Click a
+number or double-click a regular statement to edit that instruction in
+**Native**. **Copy code** copies the displayed text without the gutter.
+
+Conditions appear as `if` blocks with their actions. Direct jumps use
+labels such as `row_12`. Computed jumps retain their operand. Compiled
+files do not store source comments, variable names or the original loop
+structure. Treat the reconstruction as a reading aid. Recompiling copied
+code can change instruction numbers referenced by dialogues and other
+scripts. Keep the original SCR for exact round trips.
+
+### Follow a dialogue call
+
+Open script 1009 in the campaign. In **Native**, double-click
+`dialog(3:1)` or select the action and use **Open dialogue · line 1** or
+**F12**. In **Structured**, click the underlined `dialog(1);`. Both
+open the matching dialogue at line ID 1. The native prefix `3` means a
+constant numeric operand. The dialogue file number comes from the script.
+
+In a `.wscript`, place the caret on the call and press **F12**. The source
+must compile. Put different dialogue calls on separate lines. ScrEditor
+prefers matching project sources, reuses open documents and clears the
+dialogue search filter to reveal the line. A computed line opens the
+dialogue with a runtime notice. Missing files and line IDs produce a
+status message. Following a call never creates a new file.
 
 ## Create a chest that pays once
 
@@ -140,7 +170,7 @@ the program without variables to read afterward.
 
 ## Connect a conversation to a reward
 
-Open the [sample project](../../../examples/scripts). The NPC script starts
+Open the [sample project](../../../../examples/scripts). The NPC script starts
 a dialogue at line 1. Choosing the first reply resumes the script at
 `reward`. Choosing the other reply ends the conversation.
 
@@ -236,43 +266,6 @@ existing destination supplies its header and is then replaced. Validating
 a WDLG source alone checks its source structure. Build the project to catch
 missing script labels and validate the resulting native dialogue. Read any
 warnings even when the process exits successfully.
-
-## Automate compilation and testing
-
-Start a [WorldEd JSONL session](../../worlded-renaissance-v2/docs/agents.md).
-Use `search_scripts` to find existing resources and `script_references`
-to find attachments before allocating an ID. For an existing script,
-`read_script` shows native instructions and defaults. `read_dialogue` returns
-the native bytes as base64 in `dlg` and, for complete records, an editable
-`source` string. If `source` is null, inspect `warnings` and open the
-original in ScrEditor. The reader may have recovered a missing brace or
-final field. Preserve the native bytes while reviewing the record. Adding
-or deleting dialogue rows requires re-encoding and can lose comments.
-
-```jsonl
-{"op":"compile_script","source":"dialog(1); return; label reward: adjust_gold(player, 50); return;"}
-```
-
-Read `result.labels.reward`. When sending `compile_dialogue`, supply the
-entire label map from that compilation and the JSON source as a string.
-For the short program above the reward starts at instruction 2.
-
-```jsonl
-{"op":"compile_dialogue","labels":{"reward":2},"source":"{\"format\":\"renaissance-dialogue-source\",\"version\":1,\"lines\":[[\"1\",\"Ready?\",\"Ready?\",\"\",\"\",\"0\",\"\"],[\"2\",\"Yes.\",\"\",\"1\",\"\",\"@reward\",\"\"]]}"}
-```
-
-These requests compile in memory. Inspect `warnings`, the script’s source
-line map and the base64 `scr` or `dlg` payload. To export, start with
-`--output-root OUT` and supply a positive `id` and `export: true` in the
-request. The output names use a minimum of five digits, such as `49001.scr`.
-Choose a fresh destination. Supplying an existing game script ID also
-loads its header defaults.
-
-To debug a module, use **Find uses** or `script_references` to locate the
-attachment, then run a playtest. Inspect `script_trace` for the branch and
-counter values. Use `reload_script` with the ID and optional source to try a
-change in that session. Check the trace for acceptance before repeating the
-event. Stop the playtest and save the intended project changes separately.
 
 ## Shortcut reference
 

@@ -2,7 +2,7 @@
 
 See [the language guide](language.md) for expressions, control flow and examples.
 These tables use the same operation names and operand masks as the editors.
-Use [event indexes](#events) with WorldEd’s `set_script`. Use [conditions](#conditions)
+Choose an [event](#events) on the object in WorldEd. Use [conditions](#conditions)
 in a test and [actions](#actions) as statements. The numeric codes belong to separate tables.
 
 In signatures, `object` is an object focus and `number` is a numeric operand.

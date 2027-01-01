@@ -4,12 +4,10 @@ ScrEditor is a native Rust editor for Arcanum scripts and dialogues on
 Windows, Linux and macOS. Open a native `.scr` or `.dlg` file, a `.wscript`
 or `.wdlg` source file, or a project directory.
 
-- [Language guide](docs/language.md) covers writing scripts and dialogues.
-- [Operation reference](docs/operations.md) lists conditions and actions.
-- [Example project](../../examples/scripts) pairs a script with a dialogue.
-- [WorldEd](../worlded-renaissance-v2/README.md) connects scripts to a map.
-- [Agent guide](../worlded-renaissance-v2/docs/agents.md) covers headless
-  inspection, compilation, references and playtesting.
+## Documentation
+
+- **[User guide](docs/users/README.md)** — scripts, dialogue editing and native operations.
+- **[LLM agent guide](docs/agents/README.md)** — compilation, resource inspection and automated checks.
 
 ## Build and launch
 
@@ -38,6 +36,19 @@ Find the `reward` label in the script and the `@reward` target in the
 dialogue. Compile the project together so the compiler can resolve the
 target to a native instruction number. Validate the output before using
 it in a module.
+
+## Follow a dialogue or read structured code
+
+In a native script, double-click a `dialog(...)` action, or select it and
+choose **Open dialogue** or **F12**. The first number in `dialog(3:1)` is
+the operand type for a constant. The value is line ID 1 in the dialogue
+with the script's number. In a `.wscript`, put the caret on the call and
+press **F12**.
+
+Choose **Structured** above a native script to read its conditions,
+branches and actions. Click an underlined dialogue call to follow it.
+**Native** returns to the instruction editor. See the [view and navigation
+guide](docs/users/language.md#read-a-compiled-script) for details.
 
 ## Work with WorldEd
 

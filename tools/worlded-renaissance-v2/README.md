@@ -4,13 +4,10 @@ WorldEd edits Arcanum maps, objects, scripts and terrain. Start with a module
 for a standalone adventure, **Arcanum campaign** for a conditional update to
 the main story, or **Edwin Harrow** for a property that players can buy.
 
-- [Workspace guide](docs/workspace.md) covers editing tools and shortcuts.
-- [Scenarios](docs/scenarios.md) walks through complete projects.
-- [Distribution](docs/distribution.md) covers DAT files, mod ZIPs and pull requests.
-- [Campaign atlas](docs/atlas.md) covers world map navigation.
-- [Agent guide](docs/agents.md) explains the CLI, JSON Lines and MCP.
-- [Command reference](docs/reference.md) lists operations and arguments.
-- [ScrEditor](../screditor-renaissance/README.md) edits scripts and dialogues.
+## Documentation
+
+- **[User guide](docs/users/README.md)** — workspace controls, the atlas, projects and distribution.
+- **[LLM agent guide](docs/agents/README.md)** — CLI, JSONL, MCP, transactions and unattended workflows.
 
 ## Build and launch
 
@@ -213,7 +210,7 @@ The package starts at revision one. Ground, roof and blocking changes are
 conditional. Supported changes include adding objects, hiding scenery,
 moving a chest or mobile scenery within its sector, and editing selected
 fields. Incompatible changes prevent export. Reserve each published ID for its original package.
-Follow the [distribution guide](docs/distribution.md#campaign-change) to
+Follow the [distribution guide](docs/users/distribution.md#campaign-change) to
 prepare a mod ZIP and a matching pull request directory.
 
 ### Edwin Harrow properties

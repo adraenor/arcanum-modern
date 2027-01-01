@@ -55,7 +55,7 @@ NOTES = {
     "paint_ground": "Choose a radius of 0–64 or a diameter of 1–64. A polygon needs 2–255 vertices after the first.",
     "scatter_scenery": "Choose 1–256 scenery prototypes and 1–512 path points. One stroke places up to 2048 objects.",
     "set_light": "Each pixel offset is between −32767 and 32767. Copy light art from `list_materials`.",
-    "set_script": "Use the [event index](../../screditor-renaissance/docs/operations.md#events) for objects. Omit it for a tile.",
+    "set_script": "Use the [event index](../../../screditor-renaissance/docs/agents/operations.jsonl) for objects. Omit it for a tile.",
     "read_dialogue": "Preserve the base64 `dlg` bytes. If `source` is null, review `warnings` and inspect the original in ScrEditor.",
     "compile_script": "The reply includes base64 `scr`, `labels`, source line mappings and warnings. Export needs a positive ID.",
     "compile_dialogue": "Pass WDLG as a string and use the label map from the matching script build. Check `warnings` and `dlg`.",
@@ -97,9 +97,14 @@ def fields(schema):
 
 
 def check_guides(tools):
-    """Keep human instructions and example requests in step with the schema."""
+    """Check agent coverage and keep machine requests out of user guides."""
     seen = set()
-    for path in [*DOCS.glob("*.md"), *SCRIPT_DOCS.glob("*.md")]:
+    for root in (DOCS, SCRIPT_DOCS):
+        for path in (root / "users").glob("*.md"):
+            text = path.read_text(encoding="utf-8")
+            if re.search(r'^```jsonl|--(?:mcp|jsonl)\b|"op"\s*:', text, re.M):
+                raise SystemExit(f"Move automation examples out of {path}")
+    for path in [*(DOCS / "agents").glob("*.md"), *(SCRIPT_DOCS / "agents").glob("*.md")]:
         if path.name in ("reference.md", "operations.md"):
             continue
         text = path.read_text(encoding="utf-8")
@@ -143,8 +148,8 @@ def commands(binary):
         raise SystemExit(f"Review notes for {sorted(NOTES.keys() - names)}")
     check_guides(tools)
     out = ["# WorldEd command reference", "",
-           f"The editor exposes {len(tools)} operations. See [session setup](agents.md),",
-           "[worked examples](scenarios.md) and [editing rules](workspace.md).", "",
+           f"The editor exposes {len(tools)} operations. See [session setup](README.md),",
+           "[worked examples](scenarios.md) and [editing rules](editing.md).", "",
            "Use the operation name as `op` in JSONL or as the MCP tool name.",
            "For example, `{\"op\":\"status\"}` returns the state of the current session.",
            "The argument lists below describe types. Send standard JSON with quoted keys.", "",
@@ -332,7 +337,7 @@ def operations():
     out = ["# Script events, conditions and actions", "",
            "See [the language guide](language.md) for expressions, control flow and examples.",
            "These tables use the same operation names and operand masks as the editors.",
-           "Use [event indexes](#events) with WorldEd’s `set_script`. Use [conditions](#conditions)",
+           "Choose an [event](#events) on the object in WorldEd. Use [conditions](#conditions)",
            "in a test and [actions](#actions) as statements. The numeric codes belong to separate tables.", "",
            "In signatures, `object` is an object focus and `number` is a numeric operand.",
            "Arguments follow the occupied native slots from left to right. The last column",
@@ -345,7 +350,9 @@ def operations():
            "- An `event` is an index in the table below. Script instruction numbers can",
            "  change after compilation. Check them before using a timed call.", "",
            "## Events", "", "| Index | Attachment |", "| ---: | --- |"]
+    records = []
     for index, name in enumerate(values("attachmentNames")):
+        records.append({"kind": "event", "code": index, "name": name})
         out.append(f"| {index} | `{name}` |")
     known = set()
     for kind in ("condition", "action"):
@@ -373,19 +380,32 @@ def operations():
             labels = ROLES.get(name, "").split()
             if labels and len(labels) != len(args):
                 raise ValueError(f"Check argument roles for {name}")
+            records.append({
+                "kind": kind, "code": code, "name": name, "syntax": call.replace("`", ""),
+                "arguments": [
+                    {"type": arg, "role": labels[i] if labels else arg}
+                    for i, arg in enumerate(args)
+                ],
+            })
             roles = ", ".join(labels) or "—"
             out.append(f"| {code} | `{name}` | {call} | {roles} |")
     if ROLES.keys() - known:
         raise ValueError(f"Unknown operation roles: {sorted(ROLES.keys() - known)}")
-    return "\n".join(out) + "\n"
+    catalog = "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in records)
+    return "\n".join(out) + "\n", catalog
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, default=TOOLS.parent / "target/release" / EXE)
-    parser.add_argument("--write", action="store_true", help="Update the two generated Markdown files")
+    parser.add_argument("--write", action="store_true", help="Update the user tables, agent catalog and command reference")
     args = parser.parse_args()
-    outputs = {SCRIPT_DOCS / "operations.md": operations(), DOCS / "reference.md": commands(args.binary.resolve())}
+    tables, catalog = operations()
+    outputs = {
+        SCRIPT_DOCS / "users/operations.md": tables,
+        SCRIPT_DOCS / "agents/operations.jsonl": catalog,
+        DOCS / "agents/reference.md": commands(args.binary.resolve()),
+    }
     stale = False
     for path, content in outputs.items():
         if path.exists() and path.read_text(encoding="utf-8") == content:

@@ -31,9 +31,8 @@ loose resources as well as entries from any previously installed DAT.
 ## Campaign change
 
 In campaign mode, review **Changes**, select the intended edits and export
-to a new folder. Use a unique lowercase ID such as `tarant.docks`. See the
-[agent example](agents.md#campaign-housing-and-playtests) for the equivalent
-commands. The export contains revision 1. Use a new destination for each
+to a new folder. Use a unique lowercase ID such as `tarant.docks`. The export contains revision 1.
+Use a new destination for each
 build. The source and runtime must describe the same operations.
 
 ```sh
@@ -69,7 +68,7 @@ Unvisited sectors can remain pending.
 **A save may require an installed package.** Keep published operations and
 resources immutable. Add new operations at a higher revision and retain
 earlier history. Removing files alone cannot undo a saved change. See
-[world update recovery](../../../docs/world-updates.md#what-happens-to-a-saved-game)
+[world update recovery](../../../../docs/world-updates.md#what-happens-to-a-saved-game)
 before changing installed versions.
 
 ### Pull request
@@ -114,5 +113,5 @@ set. A `housing.*` world update by itself cannot add an offer to the seller.
 Independent house packs would need catalog merging and validation of slot,
 sector and resource conflicts before the game loads the seller.
 
-See the [housing guide](../../../docs/housing.md) and
-[package ABI](../../world-updates/FORMAT.md) for runtime details.
+See the [housing guide](../../../../docs/housing.md) and
+[package ABI](../../../world-updates/FORMAT.md) for runtime details.

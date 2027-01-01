@@ -1,11 +1,20 @@
-# WorldEd for agents and automation
+# WorldEd for LLM agents
 
-WorldEd accepts one-shot commands, JSON Lines and MCP over standard input
-and output. All three expose the same operations. Run `--schema` to discover
-tool names, arguments and types for the installed build. See the
-[command reference](reference.md) for all operations, the
-[workspace guide](workspace.md) for the corresponding UI and
-[scenarios](scenarios.md) for complete projects.
+Use the local executable over CLI, JSON Lines or MCP. Start with `--schema`
+to discover the installed build’s operations and input types.
+
+| Need | Reference |
+| --- | --- |
+| Connect a client | [JSONL](#keep-a-session-open) or [MCP handshake](scenarios.md#connect-an-mcp-client) |
+| Look up a tool and its fields | [Command reference](reference.md) |
+| Inspect terrain, objects and layer locks | [Editing rules](editing.md) |
+| Resolve a campaign location | [Landmarks](atlas.md) |
+| Create a module, mod, house or proposal | [Workflows](scenarios.md) |
+| Compile scripts or resolve dialogue labels | [ScrEditor for agents](../../../screditor-renaissance/docs/agents/README.md) |
+
+Use a private session for previews. Begin a transaction for related edits.
+Check the revision and inspect the diff before committing in memory. Persist
+only the intended files. For an attached session, submit a proposal instead.
 
 ## Explore a map
 
@@ -169,7 +178,8 @@ to verify the resulting effective values.
 
 ## Work with scripts and dialogues
 
-- `read_script` returns the script instructions and defaults. Use
+- `read_script` returns the script instructions and defaults. Each row has
+  a read-only `structured` rendering alongside the native `parts`. Use
   `script_references` to find attachments across maps.
 - `compile_script` accepts a WScript source string. Pass an existing `id`
   to inherit its header. The reply includes `labels` and base64 `scr` bytes.
@@ -184,28 +194,13 @@ to verify the resulting effective values.
   to true and launch with `--output-root DIR`. Use a separate output
   directory outside game data. Existing files are protected.
 
-See the [ScrEditor language guide](../../screditor-renaissance/docs/language.md)
-and [operation reference](../../screditor-renaissance/docs/operations.md).
-
 ## Propose changes to an open map
 
-1. In WorldEd, choose **Project → Agent proposals… → Share this map**.
-   The snapshot includes pending edits and layer locks.
-2. On the same computer and user account, run
-   `& $we @project --attach live-CODE --jsonl`. Replace `live-CODE` with
-   the displayed session ID. Use the same game and module.
-3. Check `status`, edit the private copy and inspect `list_changes` and
-   `render_difference`. Send
-   `{"op":"propose_changes","title":"Chest on the dock"}`.
-4. In **Agents**, compare versions and choose **Apply** or **Decline**.
-   An accepted proposal becomes one undoable operation. Use `status` to read
-   the decision from the client.
-
-Changing the map or its locks invalidates a pending proposal. To discard
-your private edits and reload the shared map, send
-`{"op":"refresh_attachment","discard":true}`. **Stop sharing** or switching
-maps ends sharing. An attached session cannot write project files, export
-packages or launch the game.
+Use the [shared map workflow](scenarios.md#submit-a-change-for-review).
+An attached session inherits the shared snapshot and its layer locks.
+It cannot write project files, export packages or launch the game.
+If the snapshot is stale, review local work before discarding it with
+`{"op":"refresh_attachment","discard":true}`.
 
 ## Campaign, housing and playtests
 
@@ -227,7 +222,7 @@ the report's `revision` and the selected row `keys`. `revert_patch` accepts the
 same selection for an in-memory reversal. Session exports require
 `--output-root DIR`. After export, run
 `python tools/world-updates/package.py prepare tarant.docks ready` to build
-both [distribution formats](distribution.md#campaign-change).
+both [distribution formats](scenarios.md#create-a-campaign-mod).
 
 For an Edwin Harrow property, start with `--house` and
 `--catalog resources/house/catalog.json`. Set the sector with

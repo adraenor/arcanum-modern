@@ -1,7 +1,7 @@
 # WorldEd command reference
 
-The editor exposes 77 operations. See [session setup](agents.md),
-[worked examples](scenarios.md) and [editing rules](workspace.md).
+The editor exposes 77 operations. See [session setup](README.md),
+[worked examples](scenarios.md) and [editing rules](editing.md).
 
 Use the operation name as `op` in JSONL or as the MCP tool name.
 For example, `{"op":"status"}` returns the state of the current session.
@@ -583,7 +583,7 @@ Pass WDLG as a string and use the label map from the matching script build. Chec
 
 Attach a script to a tile or to an object event. Zero detaches. Preserve instance counters unless reset is true.
 
-Use the [event index](../../screditor-renaissance/docs/operations.md#events) for objects. Omit it for a tile.
+Use the [event index](../../../screditor-renaissance/docs/agents/operations.jsonl) for objects. Omit it for a tile.
 
 - `counters?: [uint8 × 4]`
 - `event?: uint`

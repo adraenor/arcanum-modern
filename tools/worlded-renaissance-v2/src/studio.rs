@@ -21,6 +21,8 @@ mod quick;
 mod review;
 #[path = "selection.rs"]
 mod selection;
+#[path = "toolbar.rs"]
+mod toolbar;
 use camera::{Camera, Places};
 use egui::Key;
 use serde::{Deserialize, Serialize};
@@ -93,6 +95,7 @@ pub(super) struct Workspace {
     pub cam: Camera,
     path: Option<PathBuf>,
     hidden: bool,
+    narrow: Option<(bool, bool)>,
     tabs: BTreeMap<String, Tab>,
     bottom: usize,
     query: String,
@@ -129,6 +132,7 @@ impl Workspace {
         self.host = None;
         self.listing_draft = None;
         self.plot = Default::default();
+        self.narrow = None;
         self.test = Default::default();
         self.testing = false;
         self.paused = None;
@@ -214,6 +218,32 @@ impl Editor {
     }
 }
 impl Workspace {
+    fn visible_sides(&self, wide: bool, house: bool) -> (bool, bool) {
+        let p = &self.prefs;
+        if self.hidden {
+            return (false, false);
+        }
+        if wide {
+            return (p.library, p.inspector);
+        }
+        self.narrow.unwrap_or({
+            if house && p.inspector {
+                (false, true)
+            } else {
+                (p.library, p.inspector && !p.library)
+            }
+        })
+    }
+    fn show_side(&mut self, inspector: bool, wide: bool, show: bool) {
+        self.hidden = false;
+        if !wide {
+            self.narrow = Some((show && !inspector, show && inspector));
+        } else if inspector {
+            self.prefs.inspector = show;
+        } else {
+            self.prefs.library = show;
+        }
+    }
     pub fn is_dark(&self) -> bool {
         self.prefs.dark
     }
@@ -481,6 +511,7 @@ impl Editor {
         self.studio.tile = Some((x, y));
         self.studio.hidden = false;
         self.studio.prefs.inspector = true;
+        self.studio.narrow = Some((false, true));
         self.studio.layer_tab = false;
         self.dirty = true;
         self.status = format!("Script reference · {x}, {y}");
@@ -721,6 +752,9 @@ impl Editor {
     pub(super) fn studio_panels(&mut self, ctx: &Ctx) {
         let wide = ctx.screen_rect().width() > 910.;
         let compact = ctx.screen_rect().width() < 740.;
+        if wide {
+            self.studio.narrow = None;
+        }
         egui::TopBottomPanel::top("workspace").show(ctx, |ui| {
             if self.studio.review.original() {
                 ui.horizontal(|ui| {
@@ -738,13 +772,23 @@ impl Editor {
                 return;
             }
             ui.separator();
+            use toolbar::Icon;
+            let width = ui.available_width();
+            let labels = width >= if self.d.campaign() { 1210. } else { 1110. };
+            let actions = width >= 790.;
             egui::ScrollArea::horizontal()
                 .id_salt("actions")
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        if ui
-                            .button(if self.d.campaign() { "Export" } else { "Save" })
-                            .on_hover_text("Ctrl+S")
+                        ui.spacing_mut().item_spacing.x = 3.;
+                        let (icon, title) = if self.d.campaign() {
+                            (Icon::Export, "Export")
+                        } else {
+                            (Icon::Save, "Save")
+                        };
+                        if icon
+                            .button(ui, title, actions, false, true)
+                            .on_hover_text(format!("{title}    Ctrl+S"))
                             .clicked()
                         {
                             self.save();
@@ -756,38 +800,75 @@ impl Editor {
                             .next_back()
                             .map(|(s, _)| s.to_owned());
                         let next = self.d.history.next_redo().map(str::to_owned);
-                        for (redo, name, label) in [(false, "Undo", last), (true, "Redo", next)] {
-                            if ui
-                                .add_enabled(label.is_some(), egui::Button::new(name))
-                                .on_hover_text(label.unwrap_or_default())
+                        for (redo, icon, name, key, label) in [
+                            (false, Icon::Undo, "Undo", "Ctrl+Z", last),
+                            (true, Icon::Redo, "Redo", "Ctrl+Y", next),
+                        ] {
+                            if icon
+                                .button(ui, name, labels, false, label.is_some())
+                                .on_hover_text(format!(
+                                    "{name}    {key}\n{}",
+                                    label.unwrap_or_default()
+                                ))
                                 .clicked()
                             {
                                 self.history_action(redo);
                             }
                         }
                         ui.separator();
-                        for (t, name) in [
-                            (0, "Select"),
-                            (1, "Terrain"),
-                            (4, "Build"),
-                            (2, "Scenery"),
-                            (9, "Objects"),
-                            (8, "NPCs"),
-                            (6, "Lights"),
-                            (21, "Scripts"),
-                            (3, "Erase"),
+                        for (t, icon, name, hint) in [
+                            (
+                                0,
+                                Icon::Select,
+                                "Select",
+                                "Click to select · Shift adds · Alt lists stacked objects",
+                            ),
+                            (
+                                1,
+                                Icon::Ground,
+                                "Terrain",
+                                "Paint ground · Ctrl+wheel changes brush size",
+                            ),
+                            (
+                                4,
+                                Icon::Build,
+                                "Build",
+                                "Drag to draw a room · Shift for a wall",
+                            ),
+                            (
+                                2,
+                                Icon::Tree,
+                                "Scenery",
+                                "Place scenery or paint a collection",
+                            ),
+                            (
+                                9,
+                                Icon::Chest,
+                                "Objects",
+                                "Place containers · R rotates · Esc returns to selection",
+                            ),
+                            (8, Icon::Actor, "NPCs", "Place a character"),
+                            (6, Icon::Light, "Lights", "Choose a light and its colour"),
+                            (
+                                21,
+                                Icon::Script,
+                                "Scripts",
+                                "Attach or inspect a tile script",
+                            ),
+                            (3, Icon::Erase, "Erase", "Remove objects"),
                         ] {
-                            if ui
-                                .selectable_label(self.palette.tool() == t, name)
-                                .on_hover_text(NAMES[t])
+                            if icon
+                                .button(ui, name, labels, self.palette.tool() == t, true)
+                                .on_hover_text(format!("{name} · {hint}"))
                                 .clicked()
                             {
                                 self.tool(t);
                             }
                         }
                         ui.separator();
-                        if ui
-                            .selectable_label(self.d.view.top_down, "Top down")
+                        if Icon::Plan
+                            .button(ui, "Top down", actions, self.d.view.top_down, true)
+                            .on_hover_text("Switch between isometric and top-down views")
                             .clicked()
                         {
                             self.studio.cam.remember(&self.d);
@@ -813,8 +894,8 @@ impl Editor {
                             {
                                 self.studio.test.stop();
                             }
-                        } else if ui
-                            .button("Test")
+                        } else if Icon::Play
+                            .button(ui, "Test", actions, false, true)
                             .on_hover_text(
                                 "F5 at view centre · Ctrl+F5 at cursor · Project for options",
                             )
@@ -823,14 +904,18 @@ impl Editor {
                             self.play(false);
                         }
                         if self.d.campaign()
-                            && ui
-                                .button("World map")
+                            && Icon::World
+                                .button(ui, "World map", actions, false, true)
                                 .on_hover_text("Browse landmarks    Ctrl+M")
                                 .clicked()
                         {
                             self.open_atlas();
                         }
-                        if ui.selectable_label(self.d.view.grid, "Grid").clicked() {
+                        if Icon::Grid
+                            .button(ui, "Grid", labels, self.d.view.grid, true)
+                            .on_hover_text("Toggle tile grid")
+                            .clicked()
+                        {
                             self.d.view.grid ^= true;
                             self.dirty = true;
                         }
@@ -884,14 +969,13 @@ impl Editor {
                     }
                 }
                 self.problem_button(ui);
-                ui.toggle_value(&mut self.studio.prefs.library, "Library");
-                if ui
-                    .toggle_value(&mut self.studio.prefs.inspector, "Inspector")
-                    .clicked()
-                    && !wide
-                    && self.studio.prefs.inspector
+                let (lib, inspect) = self.studio.visible_sides(wide, self.house);
+                for (inspector, label, visible) in
+                    [(false, "Library", lib), (true, "Inspector", inspect)]
                 {
-                    self.studio.prefs.library = false;
+                    if ui.selectable_label(visible, label).clicked() {
+                        self.studio.show_side(inspector, wide, !visible);
+                    }
                 }
                 if ui
                     .add(
@@ -919,9 +1003,9 @@ impl Editor {
             self.studio.prefs.height = panel.response.rect.height();
         }
         if !self.studio.hidden {
-            let p = &self.studio.prefs;
-            let (lib, inspect, swap) = (p.library, p.inspector, p.swap);
-            for (index, show) in [(0, lib), (1, inspect && (wide || !lib))] {
+            let swap = self.studio.prefs.swap;
+            let (lib, inspect) = self.studio.visible_sides(wide, self.house);
+            for (index, show) in [(0, lib), (1, inspect)] {
                 if !show {
                     continue;
                 }
@@ -1036,9 +1120,16 @@ impl Editor {
                             }
                             ui.separator();
                             ui.menu_button("Workspace", |ui| {
+                                let wide = ui.ctx().screen_rect().width() > 910.;
+                                let (mut lib, mut inspect) =
+                                    self.studio.visible_sides(wide, self.house);
+                                if ui.checkbox(&mut lib, "Library").changed() {
+                                    self.studio.show_side(false, wide, lib);
+                                }
+                                if ui.checkbox(&mut inspect, "Inspector").changed() {
+                                    self.studio.show_side(true, wide, inspect);
+                                }
                                 let p = &mut self.studio.prefs;
-                                ui.checkbox(&mut p.library, "Library");
-                                ui.checkbox(&mut p.inspector, "Inspector");
                                 ui.checkbox(&mut p.bottom, "Activity");
                                 ui.checkbox(&mut p.swap, "Swap side panels");
                                 if ui
@@ -1550,6 +1641,18 @@ impl Editor {
 #[cfg(test)]
 mod theme_tests {
     use super::*;
+    #[test]
+    fn narrow_panel_switches_in_one_click_and_preserves_wide_layout() {
+        let mut ws = Workspace::default();
+        assert_eq!(ws.visible_sides(false, true), (false, true));
+        assert_eq!(ws.visible_sides(false, false), (true, false));
+        ws.show_side(true, false, true);
+        assert_eq!(ws.visible_sides(false, false), (false, true));
+        ws.show_side(false, false, true);
+        assert_eq!(ws.visible_sides(false, true), (true, false));
+        assert_eq!(ws.visible_sides(true, true), (true, true));
+    }
+
     #[test]
     fn chosen_theme_survives_restart_and_opposite_system_theme() -> Result<()> {
         let temp = tempfile::tempdir()?;

@@ -147,7 +147,8 @@ impl Editor {
                 Target::Prototype { id } => {
                     self.choose_prototype(id)?;
                     self.studio.query = id.to_string();
-                    self.studio.prefs.library = true;
+                    self.studio
+                        .show_side(false, ctx.screen_rect().width() > 910., true);
                     self.studio.hidden = false;
                 }
             },
@@ -170,7 +171,8 @@ impl Editor {
                 "Toggle layers" => {
                     self.studio.layer_tab ^= true;
                     self.studio.hidden = false;
-                    self.studio.prefs.inspector = true;
+                    self.studio
+                        .show_side(true, ctx.screen_rect().width() > 910., true);
                 }
                 "Switch projection" => self.d.view.top_down ^= true,
                 "Hide panels" => self.studio.hidden ^= true,

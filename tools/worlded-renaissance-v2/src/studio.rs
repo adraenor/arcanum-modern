@@ -3,6 +3,8 @@
 use super::*;
 #[path = "autosave.rs"]
 mod autosave;
+#[path = "review.rs"]
+mod review;
 #[path = "selection.rs"]
 mod selection;
 use camera::{Camera, Places};
@@ -78,6 +80,7 @@ pub(super) struct Workspace {
     wide_map: bool,
     layer_tab: bool,
     drafts: autosave::Copies,
+    pub review: review::Review,
 }
 impl Workspace {
     pub fn open(&self, name: &str) -> bool {
@@ -85,6 +88,7 @@ impl Workspace {
     }
     pub fn clear_module(&mut self) {
         self.drafts.discard_session();
+        self.review = Default::default();
         self.tabs.clear();
         self.selection = Default::default();
         self.terrain = Default::default();
@@ -141,6 +145,7 @@ impl Editor {
             s.spacing.button_padding = vec2(7., 4.);
         });
         self.theme(ctx);
+        self.d.view.logical = true;
         self.d.view.blockers = false;
         self.d.view.sectors = false;
         if self.d.map.is_some() && self.shot.is_none() {
@@ -214,6 +219,7 @@ impl Editor {
                 },
             );
         }
+        self.studio.review = Default::default();
         d.view = next.view;
         d.select(next.map, false);
         d.history = next.history;
@@ -242,6 +248,10 @@ impl Editor {
     }
 
     pub(super) fn workspace(&mut self, ctx: &Ctx) {
+        if self.studio.review.original() && ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.studio.review.working();
+            self.dirty = true;
+        }
         let old = (self.d.view.x, self.d.view.y);
         self.studio
             .cam
@@ -281,28 +291,32 @@ impl Editor {
             if !self.studio.gesture && !self.d.history.in_transaction() {
                 let mods = ctx.input(|i| i.modifiers);
                 let key = |key| ctx.input(|i| i.key_pressed(key));
-                if mods.command {
-                    if key(Key::Z) || key(Key::Y) {
-                        self.history_action(mods.shift || key(Key::Y));
-                    }
-                    if key(Key::S) {
-                        self.save();
-                    }
-                    if key(Key::O) {
-                        self.execute(ctx, 40004, String::new());
-                    }
-                    if key(Key::N) {
-                        self.request(ctx, Action::New);
-                    }
-                }
-                if let Err(e) = self.selection_keys(ctx) {
-                    self.status = format!("{e:#}");
-                }
-                if !(mods.alt
-                    && !self.studio.selection.objects.is_empty()
-                    && (key(Key::ArrowLeft) || key(Key::ArrowRight)))
-                {
+                if self.studio.review.original() {
                     self.camera_keys(ctx);
+                } else {
+                    if mods.command {
+                        if key(Key::Z) || key(Key::Y) {
+                            self.history_action(mods.shift || key(Key::Y));
+                        }
+                        if key(Key::S) {
+                            self.save();
+                        }
+                        if key(Key::O) {
+                            self.execute(ctx, 40004, String::new());
+                        }
+                        if key(Key::N) {
+                            self.request(ctx, Action::New);
+                        }
+                    }
+                    if let Err(e) = self.selection_keys(ctx) {
+                        self.status = format!("{e:#}");
+                    }
+                    if !(mods.alt
+                        && !self.studio.selection.objects.is_empty()
+                        && (key(Key::ArrowLeft) || key(Key::ArrowRight)))
+                    {
+                        self.camera_keys(ctx);
+                    }
                 }
             }
         }
@@ -429,7 +443,18 @@ impl Editor {
         let wide = ctx.screen_rect().width() > 910.;
         let compact = ctx.screen_rect().width() < 740.;
         egui::TopBottomPanel::top("workspace").show(ctx, |ui| {
-            self.top_menu(ui);
+            if self.studio.review.original() {
+                ui.horizontal(|ui| {
+                    ui.heading("Original map");
+                    if ui.button("Return to edited map   Esc").clicked() {
+                        self.studio.review.working();
+                        self.dirty = true;
+                    }
+                });
+                ui.disable();
+            } else {
+                self.top_menu(ui);
+            }
             if self.d.map.is_none() {
                 return;
             }
@@ -590,6 +615,9 @@ impl Editor {
                     .width_range(174.0..=440.)
                     .resizable(true)
                     .show(ctx, |ui| {
+                        if self.studio.review.original() {
+                            ui.disable();
+                        }
                         if index == 0 {
                             self.library(ui);
                         } else {
@@ -710,6 +738,12 @@ impl Editor {
                             }
                         }
                         5 => {
+                            if ui.button("Compare changes…").clicked() {
+                                self.studio.bottom = 1;
+                                self.studio.prefs.bottom = true;
+                                self.studio.hidden = false;
+                                ui.close_menu();
+                            }
                             if ui.button("Module…").clicked() {
                                 chosen = Some((40179, String::new()));
                                 ui.close_menu();
@@ -1058,21 +1092,62 @@ impl Editor {
             .show(ui, |ui| {
                 if self.studio.layer_tab {
                     let v = &mut self.d.view;
-                    for (name, on) in [
-                        ("Terrain", &mut v.tiles),
-                        ("Walls", &mut v.walls),
-                        ("Portals", &mut v.portals),
-                        ("Roofs", &mut v.roofs),
-                        ("Scenery", &mut v.scenery),
-                        ("Objects", &mut v.items),
-                        ("Critters", &mut v.critters),
-                        ("Lights", &mut v.lights),
-                        ("Scripts", &mut v.scripts),
-                        ("Jumps", &mut v.jumps),
-                        ("Collision", &mut v.blockers),
-                        ("Sectors", &mut v.sectors),
-                    ] {
-                        self.dirty |= ui.checkbox(on, name).changed();
+                    use map::layers::Layer;
+                    ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .selectable_label(v.focus.is_none(), "All")
+                            .on_hover_text("Leave single-layer view")
+                            .clicked()
+                        {
+                            v.focus = None;
+                            self.dirty = true;
+                        }
+                        self.dirty |= ui
+                            .checkbox(&mut v.dim, "Dim others")
+                            .on_hover_text(
+                                "Keep other layers faintly visible while focusing a layer",
+                            )
+                            .changed();
+                    });
+                    ui.separator();
+                    egui::Grid::new("layer-access")
+                        .num_columns(3)
+                        .spacing(vec2(8., 4.))
+                        .show(ui, |ui| {
+                            ui.weak("Show");
+                            ui.weak("Lock");
+                            ui.weak("Focus");
+                            ui.end_row();
+                            for l in Layer::ALL {
+                                self.dirty |= ui
+                                    .checkbox(v.layer(l), "")
+                                    .on_hover_text(format!("Show {}", l.name()))
+                                    .changed();
+                                let mut locked = v.locks.has(l);
+                                if ui
+                                    .checkbox(&mut locked, "")
+                                    .on_hover_text(format!("Protect {} from edits", l.name()))
+                                    .changed()
+                                {
+                                    v.locks.set(l, locked);
+                                }
+                                if ui
+                                    .selectable_label(v.focus == Some(l), l.name())
+                                    .on_hover_text("Click to isolate or return to all layers")
+                                    .clicked()
+                                {
+                                    v.focus = (v.focus != Some(l)).then_some(l);
+                                    self.dirty = true;
+                                }
+                                ui.end_row();
+                            }
+                        });
+                    ui.separator();
+                    if ui.button("Unlock all").clicked() {
+                        v.locks = Default::default();
+                    }
+                    if v.focus.is_some() {
+                        ui.weak("Click the active layer again to restore the previous view.");
                     }
                 } else {
                     let p = &mut self.palette;
@@ -1200,13 +1275,7 @@ impl Editor {
                     ));
                 }
             }
-            1 => {
-                if let Some(m) = &self.d.map {
-                    for file in m.pending_files() {
-                        ui.monospace(file);
-                    }
-                }
-            }
+            1 => self.review_panel(ui),
             _ => {
                 if ui.button("Open ScrEditor").clicked() {
                     if let Err(e) = self.d.launch_scripts() {

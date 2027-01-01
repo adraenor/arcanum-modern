@@ -223,7 +223,7 @@ impl Editor {
                         continue;
                     }
                     if !self.d.map.as_ref().is_some_and(|m| m.info.name == map) {
-                        if self.has_edits() {
+                        if self.d.untitled && self.d.map.as_ref().is_some_and(map::Map::has_edits) {
                             self.status = format!("Save before visiting {map} ({x}, {y})");
                             continue;
                         }
@@ -232,6 +232,7 @@ impl Editor {
                             continue;
                         }
                     }
+                    self.studio.cam.remember(&self.d);
                     self.d.center(x, y);
                     self.location = (self.d.view.x, self.d.view.y);
                     self.dirty = true;

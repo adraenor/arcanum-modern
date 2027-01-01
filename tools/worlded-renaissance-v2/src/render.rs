@@ -1,5 +1,6 @@
 //! WorldEd viewport. Coordinates refer to the drawable client area, in pixels.
 use crate::assets::{Assets, Sprite};
+use crate::map::layers::{Layer, LayerMask};
 use crate::map::{drag::Selection, lighting::Light, Map, Object};
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
@@ -8,6 +9,10 @@ use std::path::Path;
 
 #[derive(Clone, Debug)]
 pub struct View {
+    pub locks: LayerMask,
+    pub focus: Option<Layer>,
+    pub dim: bool,
+    pub logical: bool,
     pub width: usize,
     pub height: usize,
     pub x: i32,
@@ -49,6 +54,10 @@ pub struct View {
 impl Default for View {
     fn default() -> Self {
         Self {
+            locks: LayerMask::default(),
+            focus: None,
+            dim: false,
+            logical: false,
             width: 0,
             height: 0,
             x: 0,
@@ -126,6 +135,41 @@ impl View {
         (self.x.saturating_add(x), self.y.saturating_add(y))
     }
 
+    pub fn layer(&mut self, layer: Layer) -> &mut bool {
+        use Layer::*;
+        match layer {
+            Terrain => &mut self.tiles,
+            Walls => &mut self.walls,
+            Portals => &mut self.portals,
+            Roofs => &mut self.roofs,
+            Scenery => &mut self.scenery,
+            Objects => &mut self.items,
+            Critters => &mut self.critters,
+            Lights => &mut self.lights,
+            Scripts => &mut self.scripts,
+            Jumps => &mut self.jumps,
+            Collision => &mut self.blockers,
+            Sectors => &mut self.sectors,
+        }
+    }
+    fn dimmed(&self, l: Layer) -> bool {
+        self.dim && self.focus.is_some_and(|f| f != l)
+    }
+    pub(crate) fn visible_object(&self, o: &Object) -> bool {
+        if !self.logical {
+            return self.visible(o.art);
+        }
+        let layer = Layer::object(o.kind);
+        self.objects
+            && (self.focus.is_none_or(|f| f == layer) || self.dim)
+            && match layer {
+                Layer::Walls => self.walls,
+                Layer::Portals => self.portals,
+                Layer::Objects => self.items,
+                Layer::Critters => self.critters,
+                _ => self.scenery,
+            }
+    }
     fn visible(&self, art: u32) -> bool {
         self.objects
             && match art >> 28 {
@@ -719,7 +763,30 @@ impl Bounds {
     }
 }
 
+pub(crate) struct Difference {
+    pub pixels: Vec<u32>,
+    pub changed: usize,
+}
 impl Renderer {
+    pub(crate) fn difference(
+        &mut self,
+        before: &mut Map,
+        after: &mut Map,
+        a: &mut Assets,
+        v: &View,
+    ) -> Difference {
+        let mut pixels = self.draw(before, a, v).to_vec();
+        let mut changed = 0;
+        for (old, &new) in pixels.iter_mut().zip(self.draw(after, a, v)) {
+            *old = if *old == new {
+                Blend::Tint(0x505050).pixel(new, 0)
+            } else {
+                changed += 1;
+                Blend::Alpha(105).pixel(0xffaf18, new)
+            };
+        }
+        Difference { pixels, changed }
+    }
     // 0045D340 uses the object bounds even when its anchor lies beneath
     // a roof. Only the roof pixel at the cursor can intercept the click.
     pub(crate) fn visible_objects(&self) -> &[Object] {
@@ -734,7 +801,7 @@ impl Renderer {
         if v.top_down {
             return None;
         }
-        if v.roofs {
+        if v.roofs && v.focus.is_none_or(|f| f == Layer::Roofs) {
             let (x, y) = v.pick(px, py + 120);
             if let Some(&id) = self.roof_ids.get(&(x & !3, y & !3)) {
                 if self.roof_pixel(v, (x, y), id, px, py) {
@@ -743,53 +810,74 @@ impl Renderer {
             }
         }
         let mut cleared_tile = None;
-        self.pickable.iter().rev().find_map(|o| {
-            if excluded == Some(o.kind) || cleared_tile == Some((o.x, o.y)) {
-                return None;
-            }
-            let sprite = self.art.frames.get(&o.art)?.as_ref()?;
-            let (x, y) = v.origin(o.x, o.y);
-            let scale = |p: i32| scale_size(o, p);
-            let (w, h) = (scale(sprite.width as i32), scale(sprite.height as i32));
-            let u = px.checked_sub(
-                (x + 40)
-                    .saturating_add(o.offset_x)
-                    .saturating_sub(scale(sprite.center_x)),
-            )?;
-            let t = py.checked_sub(
-                (y + 20)
-                    .saturating_add(o.offset_y)
-                    .saturating_add(wading(o))
-                    .saturating_sub(scale(sprite.center_y)),
-            )?;
-            if !(0..w).contains(&u) || !(0..h).contains(&t) {
-                return None;
-            }
-            // 0045D340 divides by the original percentage, even if the
-            // bounding rectangle rounded to a different aspect ratio.
-            let percent = if o.flags & 0x80 != 0 {
-                o.scale >> 1
-            } else {
-                o.scale
-            };
-            if percent <= 0 {
-                return None;
-            }
-            let unscale = |n: i32| (n as f32 / (percent as f32 * 0.01)).round_ties_even() as usize;
-            let (u, t) = (unscale(u), unscale(t));
-            if u >= sprite.width
-                || t >= sprite.height
-                || !self.art.opaque(o.art, sprite, t * sprite.width + u)
+        self.pickable.iter().rev().copied().find(|o| {
+            if v.dimmed(Layer::object(o.kind))
+                || excluded == Some(o.kind)
+                || cleared_tile == Some((o.x, o.y))
+                || !self.hit_pixel(v, px, py, o)
             {
-                return None;
+                return false;
             }
-            // A transition wall clears earlier candidates on its own tile.
             if o.kind == 0 && o.type_flags & 6 != 0 {
                 cleared_tile = Some((o.x, o.y));
-                return None;
+                return false;
             }
-            Some(*o)
+            true
         })
+    }
+
+    pub(crate) fn stack(&self, v: &View, px: i32, py: i32) -> Vec<Object> {
+        if v.top_down {
+            return vec![];
+        }
+        self.pickable
+            .iter()
+            .rev()
+            .filter(|o| self.hit_pixel(v, px, py, o))
+            .copied()
+            .collect()
+    }
+    fn hit_pixel(&self, v: &View, px: i32, py: i32, o: &Object) -> bool {
+        self.opaque_pixel(v, px, py, o).is_some()
+    }
+    fn opaque_pixel(&self, v: &View, px: i32, py: i32, o: &Object) -> Option<()> {
+        let sprite = self.art.frames.get(&o.art)?.as_ref()?;
+        let (x, y) = v.origin(o.x, o.y);
+        let scale = |p: i32| scale_size(o, p);
+        let (w, h) = (scale(sprite.width as i32), scale(sprite.height as i32));
+        let u = px.checked_sub(
+            (x + 40)
+                .saturating_add(o.offset_x)
+                .saturating_sub(scale(sprite.center_x)),
+        )?;
+        let t = py.checked_sub(
+            (y + 20)
+                .saturating_add(o.offset_y)
+                .saturating_add(wading(o))
+                .saturating_sub(scale(sprite.center_y)),
+        )?;
+        if !(0..w).contains(&u) || !(0..h).contains(&t) {
+            return None;
+        }
+        // 0045D340 divides by the original percentage, even if the
+        // bounding rectangle rounded to a different aspect ratio.
+        let percent = if o.flags & 0x80 != 0 {
+            o.scale >> 1
+        } else {
+            o.scale
+        };
+        if percent <= 0 {
+            return None;
+        }
+        let unscale = |n: i32| (n as f32 / (percent as f32 * 0.01)).round_ties_even() as usize;
+        let (u, t) = (unscale(u), unscale(t));
+        if u >= sprite.width
+            || t >= sprite.height
+            || !self.art.opaque(o.art, sprite, t * sprite.width + u)
+        {
+            return None;
+        }
+        Some(())
     }
 
     // 00473AD0 tests the actual light shape, including off-center sources.
@@ -841,6 +929,26 @@ impl Renderer {
     }
 
     pub fn draw(&mut self, map: &mut Map, assets: &mut Assets, view: &View) -> &[u32] {
+        if let Some(focus) = view.focus {
+            let mut v = view.clone();
+            for layer in Layer::ALL {
+                if layer == focus {
+                    *v.layer(layer) = true;
+                } else if !v.dim {
+                    *v.layer(layer) = false;
+                }
+            }
+            if focus != Layer::Critters {
+                v.waypoints = false;
+            }
+            if v.dim && focus != Layer::Roofs {
+                v.roofs = false;
+            }
+            if v.dim && focus != Layer::Collision {
+                v.blockers = false;
+            }
+            return self.draw_layers(map, assets, &v, false);
+        }
         self.draw_layers(map, assets, view, false)
     }
 
@@ -932,7 +1040,7 @@ impl Renderer {
                 if view.blockers && obj.blocking {
                     blocking.insert((obj.x, obj.y));
                 }
-                if view.visible(obj.art)
+                if view.visible_object(&obj)
                     && obj.flags & 0x200 == 0
                     && (!view.top_down || obj.art >> 28 == 1)
                 {
@@ -969,7 +1077,7 @@ impl Renderer {
                     if view.blockers && obj.blocking {
                         blocking.insert((obj.x, obj.y));
                     }
-                    if view.visible(obj.art) {
+                    if view.visible_object(&obj) {
                         brush = Some(obj);
                     }
                 }
@@ -1109,10 +1217,30 @@ impl Renderer {
                 {
                     if let Some(tile) = self.art.get(assets, id) {
                         if view.top_down {
-                            self.frame.blit(tile, px, py, tw, th, Blend::Copy);
+                            self.frame.blit(
+                                tile,
+                                px,
+                                py,
+                                tw,
+                                th,
+                                if view.dimmed(Layer::Terrain) {
+                                    Blend::Tint(0x606060)
+                                } else {
+                                    Blend::Copy
+                                },
+                            );
                         } else {
-                            self.lighting
-                                .tile(&mut self.frame, tile, px, py, view.tint(id));
+                            self.lighting.tile(
+                                &mut self.frame,
+                                tile,
+                                px,
+                                py,
+                                if view.dimmed(Layer::Terrain) {
+                                    Blend::Tint(0x606060)
+                                } else {
+                                    view.tint(id)
+                                },
+                            );
                         }
                     }
                 }
@@ -1235,7 +1363,11 @@ impl Renderer {
                     continue;
                 }
             }
-            let mut blend = Blend::object(&obj);
+            let mut blend = if view.dimmed(Layer::object(obj.kind)) {
+                Blend::Alpha(68)
+            } else {
+                Blend::object(&obj)
+            };
             let mut columns = None;
             if blend == Blend::Copy
                 && obj.flags & 0x100000 == 0

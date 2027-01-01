@@ -469,6 +469,33 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn layer_locks_reject_composite_edits_and_leave_other_layers_editable() -> Result<()> {
+        use crate::map::layers::Layer;
+        let (_root, mut d) = setup()?;
+        d.view.locks.set(Layer::Scripts, true);
+        assert!(edit(&mut d).unwrap_err().to_string().contains("Scripts"));
+        assert!(!d.map.as_ref().unwrap().has_edits());
+        d.edit_map("Tile", |m, a, _| m.set_tile(a, 1, 1, 234))?;
+        let changes = d.changes()?;
+        assert_eq!(changes.len(), 1);
+        assert_eq!(
+            (changes[0].layer, changes[0].x, changes[0].y),
+            (Layer::Terrain, 1, 1)
+        );
+        d.begin_transaction("Composite")?;
+        edit(&mut d)?;
+        assert!(d.commit_transaction().is_err());
+        assert_eq!(d.map.as_mut().unwrap().tile(&mut d.assets, 1, 1), Some(234));
+        d.view.locks.set(Layer::Critters, true);
+        assert!(d
+            .edit_map("NPC", |m, a, _| m.place(a, 66, 67, 17087, 0x20002000))
+            .is_err());
+        assert_eq!(d.history.actions().count(), 1);
+        d.undo()?;
+        assert!(d.changes()?.is_empty());
+        Ok(())
+    }
+    #[test]
     fn changed_backing_store_blocks_save_and_restore() -> Result<()> {
         let (root, mut d) = setup()?;
         edit(&mut d)?;

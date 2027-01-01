@@ -229,7 +229,11 @@ fn start(mut opt: Options) -> Result<()> {
         "--save requires --write"
     );
     ensure!(
-        opt.output.is_none() || matches!(opt.mode.as_str(), "render_region" | "get_sprite"),
+        opt.output.is_none()
+            || matches!(
+                opt.mode.as_str(),
+                "render_region" | "render_difference" | "get_sprite"
+            ),
         "Unexpected --output"
     );
     let mut d = Document::open(&game, &opt.module)?;
@@ -299,7 +303,7 @@ fn start(mut opt: Options) -> Result<()> {
     if let Some(output) = opt.output {
         ensure!(
             result["mimeType"] == "image/png",
-            "Use --output with render_region or get_sprite"
+            "Use --output with render_region, render_difference or get_sprite"
         );
         let parent = output
             .parent()

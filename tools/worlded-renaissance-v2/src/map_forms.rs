@@ -374,13 +374,15 @@ impl Editor {
             }
             40184 => {
                 ensure!(!campaign, "Campaign resources are read-only");
-                m.reset_sector(a, x, y)?;
+                d.edit_map("Reset sector", |m, a, _| m.reset_sector(a, x, y))?;
                 return Ok(());
             }
             1083 => ensure!(!campaign, "Campaign resources are read-only"),
             _ => {}
         }
-        m.set_sector_properties(a, x, y, p)?;
+        d.edit_map("Sector properties", |m, a, _| {
+            m.set_sector_properties(a, x, y, p)
+        })?;
         if cmd == 1083 {
             self.start_townmaps(Some((x, y)), true)?;
         }

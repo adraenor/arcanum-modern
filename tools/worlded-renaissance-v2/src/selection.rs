@@ -317,16 +317,13 @@ impl Editor {
             self.studio.tile = Some(pos);
             sel.bounds = None;
             if mods.alt {
-                let mut choices = vec![];
-                if let Some(o) = hit {
-                    choices.push(o);
+                let mut choices = self.d.renderer.stack(&self.d.view, p.0, p.1);
+                for &o in m.checked_objects(&mut self.d.assets, pos.0 >> 6, pos.1 >> 6)? {
+                    if (o.x, o.y) == pos && self.d.view.visible_object(&o) && !choices.contains(&o)
+                    {
+                        choices.push(o);
+                    }
                 }
-                choices.extend(
-                    m.checked_objects(&mut self.d.assets, pos.0 >> 6, pos.1 >> 6)?
-                        .iter()
-                        .copied()
-                        .filter(|o| (o.x, o.y) == pos && Some(*o) != hit),
-                );
                 sel.stack = Some((pos, choices));
                 return Ok(true);
             }

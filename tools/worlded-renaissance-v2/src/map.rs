@@ -23,6 +23,8 @@ pub mod eraser;
 pub mod ground;
 #[path = "instances.rs"]
 pub mod instances;
+#[path = "layers.rs"]
+pub mod layers;
 #[path = "levels.rs"]
 pub mod levels;
 #[path = "lighting.rs"]
@@ -138,13 +140,19 @@ fn index(x: i32, y: i32) -> usize {
     ((y & 63) * SIDE + (x & 63)) as usize
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 struct Terrain {
     base: u32,
     cells: Vec<u16>,
     names: BTreeMap<i32, String>,
 }
 
+// The lazily read template names do not belong to terrain.tdf.
+impl PartialEq for Terrain {
+    fn eq(&self, other: &Self) -> bool {
+        self.base == other.base && self.cells == other.cells
+    }
+}
 impl Terrain {
     fn decode(&mut self, mut data: &[u8], width: i32, height: i32) -> Result<()> {
         ensure!(

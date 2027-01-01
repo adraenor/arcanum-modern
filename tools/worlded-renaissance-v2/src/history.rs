@@ -97,8 +97,26 @@ impl Document {
         Ok(())
     }
 
+    fn check_locks(&mut self, entry: &mut Entry) -> Result<()> {
+        let locks = self.view.locks;
+        if locks.any() {
+            let changes = self
+                .map
+                .as_mut()
+                .context("No active map")?
+                .changes_since(&mut entry.map, &mut self.assets)?;
+            if let Some(c) = changes.iter().find(|c| locks.has(c.layer)) {
+                anyhow::bail!("{} is locked. No changes were applied.", c.layer.name());
+            }
+        }
+        Ok(())
+    }
     pub fn commit_transaction(&mut self) -> Result<()> {
-        let entry = self.history.transaction.take().context("No transaction")?;
+        let mut entry = self.history.transaction.take().context("No transaction")?;
+        if let Err(e) = self.check_locks(&mut entry) {
+            self.restore(entry.map);
+            return Err(e);
+        }
         self.history.push(entry);
         Ok(())
     }
@@ -120,7 +138,7 @@ impl Document {
             &mut crate::map::ground::Ground,
         ) -> Result<T>,
     ) -> Result<T> {
-        let before = self.before(label.into())?;
+        let mut before = self.before(label.into())?;
         match edit(
             self.map.as_mut().unwrap(),
             &mut self.assets,
@@ -128,6 +146,10 @@ impl Document {
         ) {
             Ok(value) => {
                 if !self.history.in_transaction() {
+                    if let Err(error) = self.check_locks(&mut before) {
+                        self.restore(before.map);
+                        return Err(error);
+                    }
                     self.history.push(before);
                 } else {
                     self.history.revision += 1;

@@ -230,6 +230,28 @@ impl Document {
             }
         }
     }
+    pub(crate) fn saved_version(&mut self) -> Result<Map> {
+        let m = self.map.as_ref().context("Open a saved map first")?;
+        ensure!(
+            !self.untitled && !m.is_fresh(),
+            "Save the new map before comparing changes"
+        );
+        m.check_disk(&self.root.join("modules").join(&self.module))?;
+        let info = self
+            .maps
+            .iter()
+            .find(|i| i.name.eq_ignore_ascii_case(&m.info.name))
+            .cloned()
+            .unwrap_or_else(|| m.info.clone());
+        Map::open(&mut self.assets, info)
+    }
+    pub(crate) fn changes(&mut self) -> Result<Vec<map::layers::Change>> {
+        let mut before = self.saved_version()?;
+        self.map
+            .as_mut()
+            .unwrap()
+            .changes_since(&mut before, &mut self.assets)
+    }
     pub fn center(&mut self, x: i32, y: i32) {
         if let Some(map) = &self.map {
             self.view.shift = (0, 0);

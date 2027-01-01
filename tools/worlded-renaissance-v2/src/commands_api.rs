@@ -57,6 +57,21 @@ pub enum Command {
     OpenMap { name: String },
     /// Show active map, revision, undo history, transaction and pending map files.
     Status {},
+    /// Compare the working map with its saved version, grouped by layer and file.
+    ListChanges {},
+    /// Replace the protected layer set. A composite edit touching any locked layer fails atomically.
+    LockLayers { layers: Vec<map::layers::Layer> },
+    /// Compare the rendered map with its saved version. Unchanged pixels are dimmed, changed pixels are highlighted.
+    RenderDifference {
+        center: Tile,
+        width: Option<usize>,
+        height: Option<usize>,
+        roofs: Option<bool>,
+        hour: Option<i32>,
+        top_down: Option<bool>,
+        show_collision: Option<bool>,
+        grid: Option<bool>,
+    },
     /// Find scripts by filename or number, including shadowed resources.
     SearchScripts {
         query: Option<String>,
@@ -364,11 +379,24 @@ impl Session {
 
     pub fn execute(&mut self, d: &mut Document, command: Command) -> Result<Value> {
         use Command::*;
+        let difference = matches!(command, RenderDifference { .. });
         match command {
+            ListChanges {} => return Ok(serde_json::to_value(d.changes()?)?),
+            LockLayers { layers } => {
+                ensure!(
+                    !d.history.in_transaction(),
+                    "Finish the transaction before changing locks"
+                );
+                d.view.locks = Default::default();
+                for layer in layers {
+                    d.view.locks.set(layer, true);
+                }
+                return Ok(json!({"locked":d.view.locks.list().collect::<Vec<_>>()}));
+            }
             Status {} => {
                 return Ok(
                     json!({"module":d.module,"map":d.map.as_ref().map(|m|&m.info),
-                "revision":d.history.revision(),"in_transaction":d.history.in_transaction(),
+                "revision":d.history.revision(),"in_transaction":d.history.in_transaction(), "locked":d.view.locks.list().collect::<Vec<_>>(),
                 "history":d.history.actions().map(|(label,_)|label).collect::<Vec<_>>(),
                 "redo":d.history.next_redo(),"pending_files":d.map.as_ref().map(Map::pending_files),
                 "size":d.map.as_ref().map(|m|[m.width,m.height]),"pending_pack":d.pending_pack}),
@@ -533,7 +561,17 @@ impl Session {
                 preview::thumbnail(&mut d.assets, art, &mut pixels, size, size);
                 return image(&pixels, size, size);
             }
-            RenderRegion {
+            RenderDifference {
+                center,
+                width,
+                height,
+                roofs,
+                hour,
+                top_down,
+                show_collision,
+                grid,
+            }
+            | RenderRegion {
                 center,
                 width,
                 height,
@@ -543,6 +581,7 @@ impl Session {
                 show_collision,
                 grid,
             } => {
+                let saved = difference.then(|| d.saved_version()).transpose()?;
                 let m = d.map.as_mut().context("Open a map")?;
                 check(m, center)?;
                 let (width, height) = (width.unwrap_or(1024), height.unwrap_or(768));
@@ -568,11 +607,14 @@ impl Session {
                     (v.indoor, v.outdoor) =
                         lighting::map_scheme(&mut d.assets, &m.info.name, 0, h)?;
                 }
-                return image(
-                    Renderer::default().draw(m, &mut d.assets, &v),
-                    width,
-                    height,
-                );
+                let mut renderer = Renderer::default();
+                if let Some(mut before) = saved {
+                    let delta = renderer.difference(&mut before, m, &mut d.assets, &v);
+                    let mut result = image(&delta.pixels, width, height)?;
+                    result["changed_pixels"] = json!(delta.changed);
+                    return Ok(result);
+                }
+                return image(renderer.draw(m, &mut d.assets, &v), width, height);
             }
             InspectRegion {
                 x,

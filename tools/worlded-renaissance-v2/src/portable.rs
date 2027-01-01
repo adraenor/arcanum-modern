@@ -613,7 +613,7 @@ impl Editor {
                     Err(e) => self.status = format!("{e:#}"),
                 }
             }
-        } else if available {
+        } else if available && !self.studio.review.original() {
             self.context.pointer(&r, px, &mut self.d, self.modern);
         }
         let v = &mut self.d.view;
@@ -667,6 +667,8 @@ impl Editor {
                 if let Some(old) = self.stroke.pan.replace(p) {
                     self.pan((p.0 - old.0, p.1 - old.1));
                 }
+            } else if self.studio.review.original() {
+                // Comparison is read-only. Navigation is handled above.
             } else if self.modern {
                 if self.d.map.as_ref().is_some_and(|m| m.patrols.placing()) {
                     if mouse.primary_released() {
@@ -721,12 +723,9 @@ impl Editor {
         }
         if self.dirty {
             let d = &mut self.d;
-            if let Some(m) = &mut d.map {
-                let image = pixels(
-                    d.view.width,
-                    d.view.height,
-                    d.renderer.draw(m, &mut d.assets, &d.view),
-                );
+            if d.map.is_some() {
+                let image = self.studio.review.draw(d);
+                let m = d.map.as_mut().unwrap();
                 update_texture(ui, &mut self.canvas, "map", image);
                 let mini = d.renderer.minimap(m, &mut d.assets, &d.view, 156, 153);
                 update_texture(ui, &mut self.mini, "overview", pixels(156, 153, &mini));
@@ -737,7 +736,7 @@ impl Editor {
         if let Some(canvas) = &self.canvas {
             show_texture(ui, canvas, area);
         }
-        if self.modern {
+        if self.modern && !self.studio.review.original() {
             self.selection_overlay(ui, area, scale);
         }
         self.context_menu(&r);
@@ -842,6 +841,7 @@ impl Editor {
                 self.links = Default::default();
                 self.studio.clear_module();
                 if self.modern {
+                    self.d.view.logical = true;
                     self.d.view.blockers = false;
                     self.d.view.sectors = false;
                 }
@@ -858,6 +858,7 @@ impl Editor {
             Action::Load(name) => self.d.load(&name)?,
             Action::New => self.edit = Some(40003),
             Action::Sized(w, h, terrain) => {
+                self.studio.review = Default::default();
                 let info = map::MapInfo {
                     id: 0,
                     name: "untitled".into(),
@@ -892,6 +893,7 @@ impl Editor {
             Action::SaveAs => {
                 let previous = self.d.map.as_ref().context("No map")?.info.name.clone();
                 self.d.save(Some(&self.save_name))?;
+                self.studio.review = Default::default();
                 self.studio.forget_draft(&previous);
                 self.save_name.clear();
             }
@@ -1082,6 +1084,7 @@ impl Editor {
         } else if let Err(e) = self.d.save(None) {
             self.status = format!("{e:#}");
         } else if let Some(m) = &self.d.map {
+            self.studio.review = Default::default();
             self.studio.forget_draft(&m.info.name);
         }
     }

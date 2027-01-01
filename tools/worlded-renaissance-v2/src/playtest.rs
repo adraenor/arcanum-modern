@@ -4,6 +4,7 @@ use crate::{
     document::Document,
     map::{self, Map},
 };
+mod trace;
 use anyhow::{bail, ensure, Context, Result};
 use std::{
     fs,
@@ -16,6 +17,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+pub use trace::{Event, Trace};
 
 #[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct Status {
@@ -27,6 +29,7 @@ pub struct Status {
 #[derive(Default)]
 struct Shared {
     status: Mutex<Status>,
+    bridge: Mutex<trace::Bridge>,
     stop: AtomicBool,
 }
 impl Shared {
@@ -293,6 +296,7 @@ fn run(root: &Path, module: &str, map: &mut Map, config: &str, state: &Shared) -
     let mut entered = false;
     let start = Instant::now();
     loop {
+        state.bridge.lock().unwrap().exchange(dir);
         if let Some(p) = position(dir) {
             let mut s = state.status.lock().unwrap();
             s.position = Some(p);

@@ -94,7 +94,11 @@ pub(super) struct Workspace {
     checks: problems::Checks,
     quick: quick::Quick,
     pub room: construction::Construction,
-    test: crate::playtest::Player,
+    pub(super) test: crate::playtest::Player,
+    watch_global: usize,
+    watch_flag: usize,
+    watch_script: i32,
+    paused: Option<std::sync::Arc<crate::playtest::Trace>>,
     testing: bool,
 }
 impl Workspace {
@@ -102,8 +106,9 @@ impl Workspace {
         self.tabs.keys().any(|key| key.eq_ignore_ascii_case(name))
     }
     pub fn clear_module(&mut self) {
-        self.test.stop();
+        self.test = Default::default();
         self.testing = false;
+        self.paused = None;
         self.drafts.discard_session();
         self.review = Default::default();
         self.quick = Default::default();
@@ -320,6 +325,7 @@ impl Editor {
         {
             Ok(()) => {
                 w.testing = true;
+                w.paused = None;
                 self.status = format!("Preparing a test copy at {}, {}", at.0, at.1);
             }
             Err(e) => self.status = format!("{e:#}"),
@@ -1458,33 +1464,148 @@ impl Editor {
         }
     }
     fn activity(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            for (i, label) in ["History", "Changes", "Scripts", "Problems", "Access"]
-                .iter()
-                .enumerate()
+        ui.set_min_height(ui.available_height());
+        ui.horizontal_wrapped(|ui| {
+            for (i, label) in [
+                "History",
+                "Changes",
+                "Scripts",
+                "Problems",
+                "Access",
+                "Script trace",
+            ]
+            .iter()
+            .enumerate()
             {
                 ui.selectable_value(&mut self.studio.bottom, i, *label);
             }
         });
-        egui::ScrollArea::vertical().show(ui, |ui| match self.studio.bottom {
-            0 => {
-                for (label, time) in self.d.history.actions().rev() {
-                    ui.label(format!(
-                        "{label}    •    {} s ago",
-                        time.elapsed().unwrap_or_default().as_secs()
-                    ));
-                }
-            }
-            1 => self.review_panel(ui),
-            3 => self.problems(ui),
-            4 => self.path_panel(ui),
-            _ => {
-                if ui.button("Open ScrEditor").clicked() {
-                    if let Err(e) = self.d.launch_scripts() {
-                        self.status = e.to_string();
+        egui::ScrollArea::vertical()
+            .id_salt(("activity", self.studio.bottom))
+            .auto_shrink([false, false])
+            .show(ui, |ui| match self.studio.bottom {
+                0 => {
+                    for (label, time) in self.d.history.actions().rev() {
+                        ui.label(format!(
+                            "{label}    •    {} s ago",
+                            time.elapsed().unwrap_or_default().as_secs()
+                        ));
                     }
                 }
+                1 => self.review_panel(ui),
+                3 => self.problems(ui),
+                4 => self.path_panel(ui),
+                5 => self.trace_panel(ui),
+                _ => {
+                    if ui.button("Open ScrEditor").clicked() {
+                        if let Err(e) = self.d.launch_scripts() {
+                            self.status = e.to_string();
+                        }
+                    }
+                }
+            });
+    }
+}
+
+impl Editor {
+    fn trace_panel(&mut self, ui: &mut Ui) {
+        let s = &mut self.studio;
+        let trace = match s.test.trace() {
+            Ok(Some(t)) => s.paused.clone().unwrap_or(t),
+            Ok(None) => {
+                ui.label("Start a test with F5 to inspect script execution.");
+                return;
+            }
+            Err(e) => {
+                ui.label(e.to_string());
+                return;
+            }
+        };
+        ui.horizontal_wrapped(|ui| {
+            if s.paused.is_some() {
+                if ui.button("Resume trace").clicked() {
+                    s.paused = None;
+                }
+            } else if ui
+                .button("Freeze trace")
+                .on_hover_text("Hold this snapshot while the game continues")
+                .clicked()
+            {
+                s.paused = Some(trace.clone());
+            }
+            ui.label("Global");
+            ui.add(egui::DragValue::new(&mut s.watch_global).range(0..=1999));
+            ui.monospace(format!(
+                "= {}",
+                trace.global(s.watch_global).unwrap_or_default()
+            ));
+            ui.label("Flag");
+            ui.add(egui::DragValue::new(&mut s.watch_flag).range(0..=3199));
+            ui.monospace(format!(
+                "= {}",
+                trace.flag(s.watch_flag).unwrap_or_default()
+            ));
+            ui.label("Script");
+            ui.add(egui::DragValue::new(&mut s.watch_script).range(0..=99999))
+                .on_hover_text("0 shows every script");
+            if ui
+                .add_enabled(
+                    s.test.running() && s.watch_script > 0,
+                    egui::Button::new("Reload"),
+                )
+                .clicked()
+            {
+                self.status = match s.test.reload(&mut self.d, s.watch_script, None) {
+                    Ok(()) => format!("Queued script #{}", s.watch_script),
+                    Err(e) => e.to_string(),
+                };
+            }
+            if trace.reload > 0 {
+                ui.label(format!("Reloaded #{} (v{})", trace.reload, trace.revision));
+            } else if trace.reload < 0 {
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    format!("Reload rejected for #{}", -trace.reload),
+                );
             }
         });
+        ui.separator();
+        let mut shown = false;
+        for e in trace
+            .events
+            .iter()
+            .rev()
+            .filter(|e| s.watch_script == 0 || e.id == s.watch_script)
+        {
+            shown = true;
+            let name = crate::operations::ATTACHMENTS
+                .get(e.attachment as usize)
+                .copied()
+                .unwrap_or("Script");
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .link(format!("#{}", e.id))
+                    .on_hover_text("Open in ScrEditor")
+                    .clicked()
+                {
+                    if let Err(err) = self.d.launch_resource(Some((e.id, false))) {
+                        self.status = err.to_string();
+                    }
+                }
+                ui.label(format!("{name} · line {}", e.line + 1));
+                ui.label(crate::scripts::operation_name(0, e.condition));
+                ui.strong(if e.passed { "then" } else { "else" });
+                ui.label(crate::scripts::operation_name(1, e.action));
+                ui.monospace(format!(
+                    "Flags {:#010x}   Counters {:?}",
+                    e.flags,
+                    e.counters.to_le_bytes()
+                ))
+                .on_hover_text(format!("Local variables before the action  {:?}", e.locals));
+            });
+        }
+        if !shown {
+            ui.label("Waiting for matching script events…");
+        }
     }
 }

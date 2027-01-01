@@ -42,6 +42,7 @@ static bool worlded_read_preview(void)
 
 static bool worlded_enter_preview(void)
 {
+    script_preview_begin();
     FILE* refresh = fopen(".worlded-mobiles", "rb");
     if (refresh) {
         fclose(refresh);
@@ -81,6 +82,7 @@ static bool worlded_preview_tick(void)
     Uint64 now = SDL_GetTicks();
     if (now < next) return true;
     next = now + 200;
+    script_preview_tick();
     int64_t pc = player_get_local_pc_obj();
     if (pc != OBJ_HANDLE_NULL) {
         int map = map_current_map();

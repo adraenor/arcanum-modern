@@ -75,6 +75,10 @@ pub enum Command {
     },
     /// Read preparation progress and the player's last map and tile.
     PlaytestStatus {},
+    /// Latest 96 evaluated script branches with local counters, global variables and packed global flags.
+    ScriptTrace {},
+    /// Queue a compiled resource or compile source for this test alone. Trace reports the last accepted ID or its negative on rejection.
+    ReloadScript { id: i32, source: Option<String> },
     /// Stop this session's game and remove its temporary installation.
     StopPlaytest {},
     /// Find a cardinal path through ground, walls and static obstacles. Padding defaults to 16. Doors default to passable. Keys and scripts require a playtest.
@@ -459,6 +463,11 @@ impl Session {
                     hour.unwrap_or(12),
                 )?;
                 return Ok(json!(self.player.status()));
+            }
+            ScriptTrace {} => return Ok(serde_json::to_value(self.player.trace()?.as_deref())?),
+            ReloadScript { id, source } => {
+                self.player.reload(d, id, source.as_deref())?;
+                return Ok(json!({"queued":id}));
             }
             PlaytestStatus {} => return Ok(json!(self.player.status())),
             StopPlaytest {} => {

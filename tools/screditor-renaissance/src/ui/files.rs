@@ -327,8 +327,8 @@ impl Editor {
             _ => doc.script_bytes()?,
         };
         write_file(&path, &bytes)?;
-        if let Some((target, binary)) = companion {
-            write_file(&target, &binary)?;
+        if let Some((target, binary)) = &companion {
+            write_file(target, binary)?;
         }
         if !export {
             let doc = &mut self.docs[self.active];
@@ -344,6 +344,16 @@ impl Editor {
             (&self.inbox, worlded_renaissance_v2::scripts::number(&path))
         {
             let _ = inbox.send(&Navigation::Refresh(id));
+            let code = companion
+                .as_ref()
+                .map(|(_, b)| b)
+                .or_else(|| (chosen == "scr").then_some(&bytes));
+            if let Some(code) = code {
+                if let Err(e) = inbox.compiled(id, code) {
+                    self.status = format!("Saved {}. Live reload failed: {e}", path.display());
+                    return Ok(true);
+                }
+            }
         }
         self.status = format!("Saved {}", path.display());
         Ok(true)

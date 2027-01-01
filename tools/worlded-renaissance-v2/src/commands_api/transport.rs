@@ -173,7 +173,11 @@ fn parse(args: Vec<String>) -> Result<Options> {
                     && !(key == "id"
                         && matches!(
                             opt.mode.as_str(),
-                            "set_script" | "read_script" | "compile_script" | "script_references"
+                            "set_script"
+                                | "read_script"
+                                | "compile_script"
+                                | "script_references"
+                                | "reload_script"
                         )) {
                     Value::String(raw)
                 } else {

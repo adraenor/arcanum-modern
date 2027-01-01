@@ -202,7 +202,7 @@ impl Editor {
         if self.links.inbox.is_none() {
             self.links.inbox = Inbox::new(&self.d.root, &self.d.module).ok();
         }
-        let Some(inbox) = &self.links.inbox else {
+        let Some(inbox) = self.links.inbox.clone() else {
             return;
         };
         for request in inbox.receive(false) {
@@ -240,6 +240,17 @@ impl Editor {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }
                 _ => {}
+            }
+        }
+        if self.studio.test.running() {
+            inbox.testing();
+        }
+        for (id, code) in inbox.reloads() {
+            if self.studio.test.running() {
+                self.status = match self.studio.test.reload_bytes(id, code) {
+                    Ok(()) => format!("Queued script #{id} for the current test"),
+                    Err(e) => e.to_string(),
+                };
             }
         }
     }

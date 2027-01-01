@@ -224,6 +224,68 @@ impl Inbox {
         Ok(Self(dir))
     }
 
+    // Only a live test needs the compiled bytes. A project can be outside
+    // the installation, so never assume that the mounted copy was updated.
+    pub(crate) fn testing(&self) {
+        let marker = self.0.join("testing");
+        if !self.recent(&marker, 2) {
+            if let Ok(file) = tempfile::NamedTempFile::new_in(&self.0) {
+                let _ = file.persist(marker);
+            }
+        }
+    }
+    fn recent(&self, path: &Path, seconds: u64) -> bool {
+        path.symlink_metadata().is_ok_and(|m| {
+            m.is_file()
+                && m.modified()
+                    .ok()
+                    .and_then(|t| t.elapsed().ok())
+                    .is_some_and(|age| age.as_secs() < seconds)
+        })
+    }
+    pub fn compiled(&self, id: i32, bytes: &[u8]) -> Result<()> {
+        use std::io::Write;
+        if !self.recent(&self.0.join("testing"), 5) {
+            return Ok(());
+        }
+        ensure!(
+            (1..=99999).contains(&id) && native::inspect_script(bytes)?.lines <= 65536,
+            "Invalid script for live reload"
+        );
+        let mut file = tempfile::NamedTempFile::new_in(&self.0)?;
+        file.write_all(bytes)?;
+        file.persist(self.0.join(format!("{id}.reload")))?;
+        Ok(())
+    }
+    pub(crate) fn reloads(&self) -> Vec<(i32, Vec<u8>)> {
+        let mut pending = Vec::new();
+        for entry in std::fs::read_dir(&self.0).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("reload") {
+                continue;
+            }
+            let Some(id) = number(&path) else { continue };
+            let Ok(file) = tempfile::NamedTempFile::new_in(&self.0) else {
+                continue;
+            };
+            let claim = file.into_temp_path();
+            if std::fs::rename(&path, &claim).is_err() {
+                continue;
+            }
+            if self.recent(&claim, 10)
+                && claim.metadata().is_ok_and(|m| m.len() <= 64 + 132 * 65536)
+            {
+                if let Ok(data) = std::fs::read(&claim) {
+                    pending.push((id, data));
+                }
+            }
+            if pending.len() >= 2 {
+                break;
+            }
+        }
+        pending
+    }
+
     pub fn send(&self, msg: &Navigation) -> Result<std::path::PathBuf> {
         let mut file = tempfile::NamedTempFile::new_in(&self.0)?;
         serde_json::to_writer(&mut file, msg)?;
@@ -283,6 +345,22 @@ impl Inbox {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_live_test_receives_the_latest_compilation() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let a = Inbox(dir.path().into());
+        let mut code = crate::native::empty_script();
+        a.compiled(321, &code)?;
+        assert!(a.reloads().is_empty());
+        a.testing();
+        a.compiled(321, &code)?;
+        code[0] = 7;
+        a.compiled(321, &code)?;
+        assert_eq!(a.reloads(), [(321, code)]);
+        assert!(a.reloads().is_empty());
+        Ok(())
+    }
+
     #[test]
     fn directed_requests_have_a_single_consumer() -> Result<()> {
         let dir = tempfile::tempdir()?;

@@ -7,6 +7,9 @@ use super::{
 use serde_json::{json, Value};
 #[path = "housing.rs"]
 pub mod housing;
+#[path = "patch_selection.rs"]
+mod selection;
+pub use selection::PatchRow;
 use sha2::{Digest, Sha256};
 
 pub(super) fn digest(b: &[u8]) -> [u8; 32] {
@@ -53,6 +56,10 @@ fn guid(e: &Instance) -> Result<String> {
 }
 #[derive(Clone, Default)]
 struct Target {
+    // Working-copy addresses for review. These are never serialized to ABI 1.
+    mobile: Option<String>,
+    slot: Option<usize>,
+    at: (i32, i32),
     guid: String,
     ordinal: Option<u32>,
     prototype: u32,
@@ -66,6 +73,7 @@ impl Target {
             obj.proto > 0 && obj.kind <= 17 && obj.kind != 15,
             "Invalid object identity"
         );
+        self.at = (obj.x, obj.y);
         self.prototype = obj.proto;
         self.kind = obj.kind;
         Ok(self)
@@ -353,6 +361,7 @@ impl Map {
                 "Deleting a mobile is not migration-safe"
             );
             let path = format!("maps/{map}/{file}").to_ascii_lowercase();
+            let start = u.operations.len();
             let edit = Instance::from_bytes(data.clone(), a)?;
             let id = sector_of(edit.obj)?;
             if let Some(hash) = self.mobile_digests.get(&path) {
@@ -371,6 +380,10 @@ impl Map {
             } else {
                 ensure!(!a.contains(&path), "Mobile name collision");
                 u.add(a, id, data)?;
+            }
+            for op in &mut u.operations[start..] {
+                op.target.mobile = Some(file.clone());
+                op.target.at = (edit.obj.x, edit.obj.y);
             }
         }
         ensure!(!u.operations.is_empty(), "No exportable changes");
@@ -414,6 +427,7 @@ impl Update {
                         a,
                         id,
                         Target {
+                            slot: Some(i),
                             ordinal,
                             ..base.clone()
                         },
@@ -436,6 +450,7 @@ impl Update {
                 location.extend(pos(s.objects[i])[0].to_le_bytes());
                 record.set(2, location)?;
                 self.add(a, id, &record.encode())?;
+                self.operations.last_mut().unwrap().target.slot = Some(i);
             }
         }
         for (ordinal, i) in left {
@@ -725,6 +740,30 @@ mod tests {
         assert_eq!(
             m.campaign_update(&mut a, "test.garden")?.encode()?,
             (manifest, runtime)
+        );
+        let rows = u.rows();
+        assert_eq!(rows.len(), 7);
+        let all: std::collections::BTreeSet<_> = rows.iter().map(|r| r.key.clone()).collect();
+        for row in &rows {
+            let key = [row.key.clone()].into_iter().collect();
+            let part = m.campaign_update(&mut a, "test.garden")?.selected(&key)?;
+            assert_eq!(part.operations.len(), row.changes.len());
+            assert_eq!(part.files.len(), usize::from(row.key.starts_with("new:")));
+            let mut left = m.without_patch_rows(&mut a, &key)?;
+            let remaining = left.campaign_update(&mut a, "test.garden")?;
+            assert_eq!(remaining.operations.len() + part.operations.len(), 8);
+            assert!(remaining.rows().iter().all(|r| r.key != row.key));
+            let keep = all.difference(&key).cloned().collect();
+            let mut only = m.without_patch_rows(&mut a, &keep)?;
+            let one = only.campaign_update(&mut a, "test.garden")?;
+            assert_eq!(one.operations.len(), part.operations.len());
+            assert_eq!(one.rows()[0].changes, row.changes);
+        }
+        let restored = m.without_patch_rows(&mut a, &all)?;
+        assert!(restored.pending_files().is_empty());
+        assert_eq!(
+            m.campaign_update(&mut a, "test.garden")?.operations.len(),
+            8
         );
         let folder = root.join("test.garden");
         u.export(&folder)?;

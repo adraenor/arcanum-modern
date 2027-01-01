@@ -585,6 +585,12 @@ impl ScriptDialog {
 }
 
 pub(crate) fn export_update(d: &mut Document) -> Result<Option<PathBuf>> {
+    export_selection(d, None)
+}
+pub(crate) fn export_selection(
+    d: &mut Document,
+    selection: Option<&std::collections::BTreeSet<String>>,
+) -> Result<Option<PathBuf>> {
     use rfd::{MessageButtons, MessageDialog, MessageDialogResult};
 
     let m = d.map.as_mut().context("No active map")?;
@@ -608,6 +614,11 @@ pub(crate) fn export_update(d: &mut Document) -> Result<Option<PathBuf>> {
         "Export outside the installed module and game data"
     );
     let u = m.campaign_update(&mut d.assets, id)?;
+    let u = if let Some(keys) = selection {
+        u.selected(keys)?
+    } else {
+        u
+    };
     if MessageDialog::new()
         .set_title("Export Renaissance update")
         .set_description(format!(

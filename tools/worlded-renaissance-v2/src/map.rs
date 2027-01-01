@@ -944,7 +944,7 @@ impl Sector {
     fn insert_record(&mut self, obj: Object, record: &[u8]) {
         self.insert_ordered(obj, record, &obj);
     }
-    fn insert_ordered(&mut self, obj: Object, record: &[u8], initial: &Object) {
+    fn insert_ordered(&mut self, obj: Object, record: &[u8], initial: &Object) -> usize {
         let tile = index(obj.x, obj.y);
         let objects = &self.objects[..self.records.len()];
         let start = objects
@@ -969,6 +969,7 @@ impl Sector {
         self.objects.insert(pos, obj);
         let trailer = self.bytes.len() - 4;
         self.put(trailer, self.value(trailer) + 1);
+        pos
     }
 
     fn remove_object(&mut self, pos: usize) -> Result<()> {

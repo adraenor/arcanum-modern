@@ -195,9 +195,17 @@ pub enum Command {
     /// Save a module map. Campaign maps are always read-only.
     SaveMap {},
     /// Validate campaign update compatibility and show operation counts.
-    ValidatePatch { id: String },
+    ValidatePatch {
+        id: String,
+        selection: Option<PatchSelection>,
+    },
+    /// Discard selected campaign changes in memory as one undoable edit. Use keys and revision from validate_patch.
+    RevertPatch { selection: PatchSelection },
     /// Write a Renaissance campaign patch in a new directory under the output root.
-    ExportPatch { id: String },
+    ExportPatch {
+        id: String,
+        selection: Option<PatchSelection>,
+    },
     /// Prepare a listing and list available guards for the current house.
     SuggestHouse {},
     /// Write a house and its catalogue for review in a new output directory.
@@ -350,6 +358,12 @@ pub struct InventoryRow {
     slot: Option<i32>,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PatchSelection {
+    pub revision: u64,
+    pub keys: std::collections::BTreeSet<String>,
+}
 #[derive(Default)]
 pub struct Session {
     prototypes: Option<Vec<Proto>>,
@@ -718,13 +732,41 @@ impl Session {
                 ensure!(map::valid_name(&d.module), "Missing module");
                 d.save(None)?;
             }
-            ValidatePatch { ref id } | ExportPatch { ref id } => {
+            RevertPatch { selection } => {
+                ensure!(
+                    d.campaign() && !d.history.in_transaction(),
+                    "Review a campaign outside an active transaction"
+                );
+                ensure!(
+                    selection.revision == d.history.revision(),
+                    "Refresh campaign changes"
+                );
+                d.edit_map("Revert campaign changes", |m, a, _| {
+                    *m = m.without_patch_rows(a, &selection.keys)?;
+                    Ok(())
+                })?;
+            }
+            ValidatePatch {
+                ref id,
+                ref selection,
+            }
+            | ExportPatch {
+                ref id,
+                ref selection,
+            } => {
                 ensure!(d.campaign(), "Open the Arcanum campaign");
                 let update = d
                     .map
                     .as_mut()
                     .context("No map")?
                     .campaign_update(&mut d.assets, id)?;
+                let revision = d.history.revision();
+                let update = if let Some(selection) = selection {
+                    ensure!(selection.revision == revision, "Refresh campaign changes");
+                    update.selected(&selection.keys)?
+                } else {
+                    update
+                };
                 let dest = if matches!(command, ExportPatch { .. }) {
                     ensure!(
                         !d.history.in_transaction(),
@@ -737,7 +779,7 @@ impl Session {
                     None
                 };
                 return Ok(
-                    json!({"summary":update.summary(),"path":dest,"manifest":update.manifest()?}),
+                    json!({"summary":update.summary(),"path":dest,"manifest":update.manifest()?,"revision":revision,"rows":update.rows()}),
                 );
             }
             SuggestHouse {} | ExportHouse { .. } => {

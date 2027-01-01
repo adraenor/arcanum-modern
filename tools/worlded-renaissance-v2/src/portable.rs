@@ -1114,6 +1114,8 @@ impl Editor {
             if let Err(e) = self.open_listing() {
                 self.status = format!("{e:#}");
             }
+        } else if self.d.campaign() && self.modern {
+            self.review_campaign();
         } else if self.d.campaign() {
             match document::export_update(&mut self.d) {
                 Ok(Some(folder)) => {

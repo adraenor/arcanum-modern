@@ -186,6 +186,8 @@ pub(super) struct Links {
     inbox: Option<Inbox>,
     last: Option<Instant>,
     pub generation: u64,
+    deferred: Option<Navigation>,
+    search: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Editor {
@@ -205,8 +207,37 @@ impl Editor {
         let Some(inbox) = self.links.inbox.clone() else {
             return;
         };
-        for request in inbox.receive(false) {
+        let mut requests = self.links.deferred.take().into_iter().collect::<Vec<_>>();
+        requests.extend(inbox.receive(false));
+        for request in requests {
             match request {
+                Navigation::Uses { id, token } => {
+                    if !inbox.valid_search(&token) || id <= 0 {
+                        continue;
+                    }
+                    if self
+                        .links
+                        .search
+                        .as_ref()
+                        .is_some_and(|job| !job.is_finished())
+                        || self.d.history.in_transaction()
+                    {
+                        inbox.answer(
+                            &token,
+                            Err(anyhow::anyhow!(
+                                "WorldEd is busy. Finish the current edit or search and try again."
+                            )),
+                        );
+                        continue;
+                    }
+                    let (root, module) = (self.d.root.clone(), self.d.module.clone());
+                    let maps = self.studio.open_maps(&self.d);
+                    let bridge = inbox.clone();
+                    self.links.search = Some(std::thread::spawn(move || {
+                        let report = scripts::open_references(&root, &module, maps, id);
+                        bridge.answer(&token, report);
+                    }));
+                }
                 Navigation::Refresh(id) => {
                     match self.d.assets.refresh_scripts(&self.d.root, &self.d.module) {
                         Ok(()) => {
@@ -217,9 +248,22 @@ impl Editor {
                         Err(e) => self.status = format!("{e:#}"),
                     }
                 }
-                Navigation::Locate { map, x, y } => {
-                    if self.pending.is_some() || self.context.busy() || self.edit.is_some() {
+                Navigation::Locate {
+                    map,
+                    x,
+                    y,
+                    proto,
+                    index,
+                } => {
+                    if self.navigation_busy() {
                         self.status = format!("Finish editing to visit {map} ({x}, {y})");
+                        self.links.deferred = Some(Navigation::Locate {
+                            map,
+                            x,
+                            y,
+                            proto,
+                            index,
+                        });
                         continue;
                     }
                     if !self.d.map.as_ref().is_some_and(|m| m.info.name == map) {
@@ -232,10 +276,9 @@ impl Editor {
                             continue;
                         }
                     }
-                    self.studio.cam.remember(&self.d);
-                    self.d.center(x, y);
-                    self.location = (self.d.view.x, self.d.view.y);
-                    self.dirty = true;
+                    if let Err(e) = self.focus_reference(x, y, proto, index) {
+                        self.status = format!("{e:#}");
+                    }
                     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
                     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                 }

@@ -9,7 +9,7 @@ use worlded_renaissance_v2::{
 pub(super) struct Usages {
     id: i32,
     result: Option<References>,
-    worker: Option<std::sync::mpsc::Receiver<Result<References>>>,
+    worker: Option<std::sync::mpsc::Receiver<(bool, Result<References>)>>,
 }
 
 impl Editor {
@@ -112,16 +112,21 @@ impl Editor {
         };
         if ui
             .add_enabled(self.usages.worker.is_none(), egui::Button::new("Find uses"))
-            .on_hover_text("Search saved maps in the active module")
+            .on_hover_text("Search open WorldEd tabs first, then the remaining saved maps")
             .clicked()
         {
             let (tx, rx) = std::sync::mpsc::channel();
             let module = self.module.clone();
+            let bridge = self.inbox.clone();
             let ctx = ui.ctx().clone();
             std::thread::spawn(move || {
-                let report = World::open(&root, &module)
-                    .and_then(|mut d| scripts::references(&mut d, id, true));
-                let _ = tx.send(report);
+                let report = World::open(&root, &module).and_then(|mut d| {
+                    scripts::project_references(&mut d, id, bridge.as_ref(), |open| {
+                        let _ = tx.send((false, Ok(open.clone())));
+                        ctx.request_repaint();
+                    })
+                });
+                let _ = tx.send((true, report));
                 ctx.request_repaint();
             });
             self.usages = Usages {
@@ -138,14 +143,18 @@ impl Editor {
         }
         if let Some(rx) = &self.usages.worker {
             match rx.try_recv() {
-                Ok(Ok(report)) => {
-                    self.usages.worker = None;
+                Ok((done, Ok(report))) => {
+                    if done {
+                        self.usages.worker = None;
+                    } else {
+                        ctx.request_repaint();
+                    }
                     self.usages.result = Some(report);
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {}
                 result => {
                     self.status = match result {
-                        Ok(Err(e)) => format!("{e:#}"),
+                        Ok((_, Err(e))) => format!("{e:#}"),
                         _ => "Search interrupted".into(),
                     };
                     self.usages = Default::default();
@@ -156,6 +165,7 @@ impl Editor {
         let mut close = false;
         egui::SidePanel::right("usages")
             .default_width(260.)
+            .min_width(218.)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.heading(format!("Script #{}", self.usages.id));
@@ -165,7 +175,22 @@ impl Editor {
                     ui.spinner();
                     return;
                 };
-                ui.label(format!("{} saved references", report.results.len()));
+                let count = report.results.len();
+                ui.label(if count == 1 {
+                    "1 reference".into()
+                } else {
+                    format!("{count} references")
+                });
+                if !report.open_maps.is_empty() {
+                    ui.label(format!("WorldEd tabs · {}", report.open_maps.len()))
+                        .on_hover_text(report.open_maps.join("\n"));
+                }
+                if self.usages.worker.is_some() {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Searching saved maps…");
+                    });
+                }
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     for err in &report.errors {
                         ui.colored_label(ui.visuals().error_fg_color, err);
@@ -176,7 +201,12 @@ impl Editor {
                             .and_then(|event| ATTACHMENTS.get(event))
                             .copied()
                             .unwrap_or(&r.kind);
-                        let label = format!("{} • {}\n({}, {})", r.map, detail, r.x, r.y);
+                        let prefix = if report.open_maps.contains(&r.map) {
+                            "Open · "
+                        } else {
+                            ""
+                        };
+                        let label = format!("{prefix}{} • {}\n({}, {})", r.map, detail, r.x, r.y);
                         if ui
                             .button(label)
                             .on_hover_text("Locate in the running World Editor")
@@ -186,6 +216,8 @@ impl Editor {
                                 map: r.map.clone(),
                                 x: r.x,
                                 y: r.y,
+                                proto: r.proto,
+                                index: r.index,
                             };
                             self.status = match self
                                 .inbox

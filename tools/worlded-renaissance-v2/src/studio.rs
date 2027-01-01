@@ -147,6 +147,13 @@ impl Workspace {
         self.shelf = Default::default();
         self.decor = Default::default();
     }
+    pub fn open_maps(&self, d: &Document) -> Vec<map::Map> {
+        d.map
+            .iter()
+            .chain(self.tabs.values().map(|t| &t.map))
+            .map(map::Map::checkpoint)
+            .collect()
+    }
     pub fn has_edits(&self) -> bool {
         self.tabs.values().any(|t| t.map.has_edits())
     }
@@ -439,6 +446,54 @@ impl Editor {
         }
     }
 
+    fn workspace_busy(&self) -> bool {
+        self.studio.quick.open
+            || self.studio.atlas.open
+            || self.studio.drafts.showing()
+            || self.studio.selection.stack.is_some()
+            || self.context.busy()
+            || self.listing.is_some()
+            || self.edit.is_some()
+            || self.pending.is_some()
+            || self.palette.page.is_some()
+            || self.studio.cam.jump.is_some()
+            || self.terrain.is_some()
+    }
+    pub(super) fn navigation_busy(&self) -> bool {
+        self.workspace_busy() || self.d.history.in_transaction() || self.studio.room.draft.is_some()
+    }
+    pub(super) fn focus_reference(
+        &mut self,
+        x: i32,
+        y: i32,
+        proto: Option<u32>,
+        index: Option<usize>,
+    ) -> Result<()> {
+        ensure!(
+            self.d.map.as_ref().is_some_and(|m| m.inside(x, y)),
+            "Script reference outside the map"
+        );
+        self.studio.review.working();
+        self.studio.cam.remember(&self.d);
+        self.tool(0);
+        self.d.center(x, y);
+        self.location = (x, y);
+        self.studio.tile = Some((x, y));
+        self.studio.hidden = false;
+        self.studio.prefs.inspector = true;
+        self.studio.layer_tab = false;
+        self.dirty = true;
+        self.status = format!("Script reference · {x}, {y}");
+        if let (Some(proto), Some(slot)) = (proto, index) {
+            let m = self.d.map.as_mut().unwrap();
+            let object =
+                crate::commands_api::target(m, &mut self.d.assets, (x, y), Some(proto), Some(slot))
+                    .context("The referenced object changed. Run Find uses again.")?;
+            self.studio.selection.objects = vec![object];
+            m.selected = Some(object);
+        }
+        Ok(())
+    }
     pub(super) fn workspace(&mut self, ctx: &Ctx) {
         self.poll_test(ctx);
         self.poll_host(ctx);
@@ -459,17 +514,7 @@ impl Editor {
         self.recovery_tick(ctx);
         self.poll_checks(ctx);
         self.preload_library(ctx);
-        let busy = self.studio.quick.open
-            || self.studio.atlas.open
-            || self.studio.drafts.showing()
-            || self.studio.selection.stack.is_some()
-            || self.context.busy()
-            || self.listing.is_some()
-            || self.edit.is_some()
-            || self.pending.is_some()
-            || self.palette.page.is_some()
-            || self.studio.cam.jump.is_some()
-            || self.terrain.is_some();
+        let busy = self.workspace_busy();
         self.check_room(ctx, busy || ctx.wants_keyboard_input());
         if !busy && !ctx.wants_keyboard_input() {
             if ctx.input(|i| i.key_pressed(Key::Escape)) {

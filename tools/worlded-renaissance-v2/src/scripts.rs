@@ -122,19 +122,27 @@ pub fn scan(m: &mut Map, a: &mut Assets, wanted: Option<i32>) -> Result<Vec<Usag
     Ok(out)
 }
 
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 pub struct References {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open_maps: Vec<String>,
     pub results: Vec<Usage>,
     pub errors: Vec<String>,
 }
 pub fn references(d: &mut Document, id: i32, all: bool) -> Result<References> {
     ensure!(id > 0, "Expected a positive script number");
-    let mut report = References::default();
+    search_maps(d, id, all, References::default())
+}
+fn search_maps(d: &mut Document, id: i32, all: bool, mut report: References) -> Result<References> {
     let mut record = |name: &str, result: Result<Vec<Usage>>| match result {
         Ok(rows) => report.results.extend(rows),
         Err(e) => report.errors.push(format!("{name}: {e:#}")),
     };
-    if let Some(m) = &mut d.map {
+    if let Some(m) = d
+        .map
+        .as_mut()
+        .filter(|m| !report.open_maps.contains(&m.info.name))
+    {
         let name = m.info.name.clone();
         record(&name, scan(m, &mut d.assets, Some(id)));
     } else {
@@ -142,7 +150,12 @@ pub fn references(d: &mut Document, id: i32, all: bool) -> Result<References> {
     }
     if all {
         for info in &d.maps {
-            if d.map.as_ref().is_some_and(|m| m.info.name == info.name) {
+            if d.map.as_ref().is_some_and(|m| m.info.name == info.name)
+                || report
+                    .open_maps
+                    .iter()
+                    .any(|name| name.eq_ignore_ascii_case(&info.name))
+            {
                 continue;
             }
             record(
@@ -190,9 +203,19 @@ pub fn preview(a: &mut Assets, id: i32, offset: usize, limit: usize) -> Result<s
 pub struct Inbox(pub(crate) std::path::PathBuf);
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Navigation {
+    Uses {
+        id: i32,
+        token: String,
+    },
     Script(i32),
     Dialogue(i32),
-    Locate { map: String, x: i32, y: i32 },
+    Locate {
+        map: String,
+        x: i32,
+        y: i32,
+        proto: Option<u32>,
+        index: Option<usize>,
+    },
     Refresh(i32),
 }
 impl Navigation {
@@ -342,9 +365,148 @@ impl Inbox {
     }
 }
 
+// Only matching attachment metadata crosses the editor boundary. A unique
+// reply directory belongs to ScrEditor and is removed when the query ends.
+pub(crate) fn open_references(
+    root: &Path,
+    module: &str,
+    maps: Vec<Map>,
+    id: i32,
+) -> Result<References> {
+    let mut assets = Assets::open(root, module)?;
+    let mut report = References::default();
+    for mut map in maps {
+        let name = map.info.name.clone();
+        match scan(&mut map, &mut assets, Some(id)) {
+            Ok(rows) => report.results.extend(rows),
+            Err(e) => report.errors.push(format!("{name}: {e:#}")),
+        }
+        report.open_maps.push(name);
+    }
+    Ok(report)
+}
+
+impl Inbox {
+    pub(crate) fn valid_search(&self, token: &str) -> bool {
+        token
+            .strip_prefix("uses-")
+            .is_some_and(|s| s.len() == 16 && s.bytes().all(|c| c.is_ascii_alphanumeric()))
+            && self
+                .0
+                .join(token)
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_dir() && !m.is_symlink())
+    }
+
+    pub(crate) fn answer(&self, token: &str, report: Result<References>) {
+        if !self.valid_search(token) {
+            return;
+        }
+        let dir = self.0.join(token);
+        let mut file = match tempfile::NamedTempFile::new_in(&dir) {
+            Ok(f) => f,
+            Err(_) => return,
+        };
+        if serde_json::to_writer(&mut file, &report.map_err(|e| format!("{e:#}"))).is_ok() {
+            let _ = file.persist_noclobber(dir.join("results.json"));
+        }
+    }
+
+    fn query_editor(&self, id: i32) -> Result<References> {
+        let dir = tempfile::Builder::new()
+            .prefix("uses-")
+            .rand_bytes(16)
+            .tempdir_in(&self.0)?;
+        let token = dir
+            .path()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        if !self.forward(&Navigation::Uses { id, token })? {
+            return Ok(References::default());
+        }
+        let result = dir.path().join("results.json");
+        for _ in 0..1200 {
+            if result.try_exists()? {
+                let info = result.symlink_metadata()?;
+                ensure!(
+                    info.is_file() && info.len() <= 64 * 1024 * 1024,
+                    "Invalid reference report"
+                );
+                let report: std::result::Result<References, String> =
+                    serde_json::from_slice(&std::fs::read(result)?)?;
+                return report.map_err(anyhow::Error::msg);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        anyhow::bail!("WorldEd did not finish the search within two minutes")
+    }
+}
+
+/// Show open tabs first and skip their saved copies in the module scan.
+pub fn project_references(
+    d: &mut Document,
+    id: i32,
+    bridge: Option<&Inbox>,
+    partial: impl FnOnce(&References),
+) -> Result<References> {
+    ensure!(id > 0, "Expected a positive script number");
+    let mut report = References::default();
+    if let Some(bridge) = bridge {
+        match bridge.query_editor(id) {
+            Ok(open) => report = open,
+            Err(e) => report.errors.push(format!("Using saved maps only. {e:#}")),
+        }
+    }
+    if !report.open_maps.is_empty() {
+        partial(&report);
+    }
+    search_maps(d, id, true, report)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn report_from_worlded_overrides_saved_map_and_expires() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let dir = tempfile::tempdir()?;
+        let inbox = Inbox(dir.path().into());
+        let bridge = inbox.clone();
+        let data = root.path().join("modules/Fixture/terrain");
+        std::fs::create_dir_all(&data)?;
+        std::fs::write(data.join("terrain.mes"), b"{0}{grass}")?;
+        let mut d = Document::open(root.path(), "Fixture")?;
+        d.blank()?;
+        let mut session = crate::commands_api::Session::default();
+        let cmd =
+            serde_json::from_value(serde_json::json!({"op":"set_script","id":125,"x":5,"y":7}))?;
+        session.execute(&mut d, cmd)?;
+        let map = d.map.as_ref().unwrap().checkpoint();
+        d.undo()?;
+        let path = root.path().to_owned();
+        let worker = std::thread::spawn(move || {
+            for _ in 0..100 {
+                if let Some(Navigation::Uses { id, token }) = bridge.receive(false).pop() {
+                    bridge.answer(&token, open_references(&path, "Fixture", vec![map], id));
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        });
+        let mut partial = false;
+        let refs = project_references(&mut d, 125, Some(&inbox), |_| partial = true)?;
+        worker.join().unwrap();
+        assert!(partial);
+        assert!(refs.errors.is_empty(), "{:?}", refs.errors);
+        assert_eq!(refs.results.len(), 1);
+        assert_eq!((refs.results[0].x, refs.results[0].y), (5, 7));
+        assert_eq!(dir.path().read_dir()?.count(), 0);
+        assert!(!inbox.valid_search("uses-../not-a-query"));
+        Ok(())
+    }
+
     #[test]
     fn only_a_live_test_receives_the_latest_compilation() -> Result<()> {
         let dir = tempfile::tempdir()?;

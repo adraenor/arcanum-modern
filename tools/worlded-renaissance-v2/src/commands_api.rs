@@ -405,7 +405,7 @@ fn check(m: &Map, (x, y): Tile) -> Result<()> {
     ensure!(m.inside(x, y), "Outside map at ({x}, {y})");
     Ok(())
 }
-fn target(
+pub(crate) fn target(
     m: &mut Map,
     a: &mut Assets,
     (x, y): Tile,

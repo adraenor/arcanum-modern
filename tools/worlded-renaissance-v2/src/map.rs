@@ -33,6 +33,8 @@ mod mobile;
 mod patrol;
 #[path = "prefab.rs"]
 pub mod prefab;
+#[path = "recovery.rs"]
+pub(crate) mod recovery;
 #[path = "registry.rs"]
 pub mod registry;
 #[path = "townmaps.rs"]
@@ -48,7 +50,7 @@ const CACHE_SIZE: usize = 256;
 const VERSION: u32 = 0xaa0004;
 const FALLBACK: u32 = (7 << 22) | (7 << 16) | (15 << 12);
 
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct MapInfo {
     pub id: i32,
     pub name: String,
@@ -136,7 +138,7 @@ fn index(x: i32, y: i32) -> usize {
     ((y & 63) * SIDE + (x & 63)) as usize
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 struct Terrain {
     base: u32,
     cells: Vec<u16>,
@@ -1034,7 +1036,7 @@ pub struct Jump {
 }
 
 // Keep entry order and both padding words, including when a destination changes.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 struct JumpEntry {
     source: (i32, i32),
     dest: Jump,
@@ -1111,6 +1113,7 @@ pub struct Map {
     explicit: HashSet<u64>,
     reset_sectors: HashSet<u64>,
     cached: VecDeque<u64>,
+    disk: Option<[u8; 32]>,
     saved_files: HashMap<u64, PathBuf>,
     sectors: HashMap<u64, Result<Sector, String>>,
     terrain_dirty: bool,
@@ -1143,6 +1146,7 @@ impl Map {
             explicit: self.explicit.clone(),
             reset_sectors: self.reset_sectors.clone(),
             cached: Default::default(),
+            disk: self.disk,
             saved_files: self.saved_files.clone(),
             sectors: self
                 .sectors
@@ -1234,6 +1238,7 @@ impl Map {
             explicit: HashSet::new(),
             reset_sectors: HashSet::new(),
             cached: VecDeque::new(),
+            disk: None,
             saved_files: HashMap::new(),
             sectors: HashMap::new(),
             terrain_dirty: false,
@@ -1330,6 +1335,9 @@ impl Map {
         }
         map.fresh = false;
         map.moved = false;
+        if let Some(dir) = &assets.module_dir {
+            map.refresh_disk(dir)?;
+        }
         Ok(map)
     }
 
@@ -2061,6 +2069,7 @@ impl Map {
         self.info.id = 0;
         self.saved_files.clear();
         self.saved(&dir);
+        self.refresh_disk(module_dir)?;
         assets.index_map(module_dir, name)
     }
 
@@ -2077,6 +2086,8 @@ impl Map {
                 if let Some(stem) = name.strip_suffix(".del") {
                     ensure!(valid_name(stem), "invalid mobile filename");
                     remove_if_present(dir.join(format!("{stem}.mob")))?;
+                } else if let Some(stem) = name.strip_suffix(".mob") {
+                    remove_if_present(dir.join(format!("{stem}.del")))?;
                 }
             }
             // Only mask sectors on Save, never while editing or on Save As.
@@ -2094,7 +2105,7 @@ impl Map {
             }
         }
         self.saved(&dir);
-        Ok(())
+        self.refresh_disk(module_dir)
     }
 
     fn saved(&mut self, dir: &Path) {

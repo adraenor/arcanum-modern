@@ -31,6 +31,9 @@ impl Patrols {
         self.active.is_some()
     }
 
+    pub(crate) fn has_destination(&mut self) -> bool {
+        self.active_points().is_ok_and(|points| points.len() > 1)
+    }
     fn active_points(&mut self) -> Result<&mut Vec<Tile>> {
         let name = self.active.as_deref().context("No NPC")?;
         self.visible
@@ -177,6 +180,39 @@ mod tests {
         let mut m = Map::new(info, 128, 128, 0)?;
         m.place(&mut a, 64, 64, 17087, 0x20002000)?;
         Ok((m, a))
+    }
+
+    #[test]
+    fn studio_invalid_or_cancelled_patrol_keeps_the_complete_previous_route() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let (mut m, mut a) = fixture(temp.path())?;
+        let npc = m.instance(&mut a, 64, 64)?;
+        m.begin_patrol(&mut a, npc)?;
+        m.append_waypoint(&mut a, (63, 64))?;
+        assert!(m.finish_patrol(&mut a)?);
+        let before = m.instance(&mut a, 64, 64)?.bytes()?;
+        let mut d = crate::document::Document::open(temp.path(), "demo")?;
+        d.select(m, false);
+        for action in 0..3 {
+            d.begin_transaction("Set patrol")?;
+            let m = d.map.as_mut().unwrap();
+            let npc = m.instance(&mut d.assets, 64, 64)?;
+            m.begin_patrol(&mut d.assets, npc)?;
+            match action {
+                0 => d.rollback()?,
+                1 => d.complete_route()?,
+                _ => {
+                    m.append_waypoint(&mut d.assets, (95, 95))?;
+                    m.append_waypoint(&mut d.assets, (96, 94))?;
+                    assert!(d.complete_route().is_err());
+                }
+            }
+            assert!(!d.history.in_transaction());
+            let m = d.map.as_mut().unwrap();
+            assert_eq!(m.instance(&mut d.assets, 64, 64)?.bytes()?, before);
+            assert!(!m.patrols.placing());
+        }
+        Ok(())
     }
 
     #[test]

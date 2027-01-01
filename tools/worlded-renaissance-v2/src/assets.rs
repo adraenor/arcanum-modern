@@ -60,6 +60,7 @@ mod archive;
 
 #[derive(Default)]
 pub struct Assets {
+    pub(crate) module_dir: Option<PathBuf>,
     archives: Vec<File>,
     // Only the archive writer needs to round-trip original DAT path spelling.
     archive_names: Option<HashMap<String, String>>,
@@ -71,7 +72,10 @@ pub struct Assets {
 
 impl Assets {
     pub fn open(root: &Path, module: &str) -> Result<Self> {
-        let mut assets = Self::default();
+        let mut assets = Self {
+            module_dir: (!module.is_empty()).then(|| root.join("modules").join(module)),
+            ..Default::default()
+        };
         let directory = |path: &Path| -> Result<_> {
             let mut entries = BTreeMap::new();
             if path.try_exists()? {
@@ -420,7 +424,7 @@ impl Assets {
             .range(prefix.clone()..)
             .take_while(|(path, _)| path.starts_with(&prefix))
             .filter(|(path, src)| {
-                (path.ends_with(".sec.del") || path.ends_with(".sec"))
+                (path.ends_with(".del") || path.ends_with(".sec") || path.ends_with(".mob"))
                     && matches!(src, Source::Loose(_))
             })
             .map(|(path, _)| path.clone())

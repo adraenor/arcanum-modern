@@ -160,6 +160,34 @@ impl Editor {
         self.apply_context(40099)
     }
     fn apply_context(&mut self, id: u32) -> Result<()> {
+        let label = match id {
+            40091 => "Delete",
+            40090 => "Damage",
+            40092 => "Change palette",
+            40093 => "Rotate",
+            40136 | 40085 | 40088 => "Change structure",
+            40154 | 40166 => "Update link",
+            40157 => "Drop inventory",
+            40107 => "Set patrol",
+            40108 | 40109 | 40174 => "Set location",
+            40176 => "World map blocking",
+            _ => return self.apply_context_inner(id),
+        };
+        if !self.modern {
+            return self.apply_context_inner(id);
+        }
+        self.d.begin_transaction(label)?;
+        if let Err(e) = self.apply_context_inner(id) {
+            self.d.rollback()?;
+            return Err(e);
+        }
+        if id == 40107 && self.d.map.as_ref().is_some_and(|m| m.patrols.placing()) {
+            self.status = "Click to add waypoints. Right-click to finish, Esc to cancel.".into();
+            return Ok(());
+        }
+        self.d.commit_transaction()
+    }
+    fn apply_context_inner(&mut self, id: u32) -> Result<()> {
         let c = &mut self.context;
         let (kind, pos @ (x, y), object, lamp) = c.target.take().context("Choose a target")?;
         let d = &mut self.d;
@@ -275,14 +303,12 @@ impl Editor {
                 None => self.context.lamp = Some(lamp),
                 Some(false) => {}
                 Some(true) => {
-                    if let Some(m) = self.d.map.as_mut() {
-                        if let Err(e) =
-                            m.replace_light(&mut self.d.assets, lamp.original, Some(lamp.value))
-                        {
-                            self.status = format!("{e:#}");
-                        }
-                        self.dirty = true;
+                    if let Err(e) = self.d.edit_map("Edit light", |m, a, _| {
+                        m.replace_light(a, lamp.original, Some(lamp.value))
+                    }) {
+                        self.status = format!("{e:#}");
                     }
+                    self.dirty = true;
                 }
             }
         } else if let Some(mut sheet) = self.context.sheet.take() {

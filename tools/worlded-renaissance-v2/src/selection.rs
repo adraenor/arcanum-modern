@@ -122,7 +122,14 @@ impl Editor {
     pub(super) fn selection_keys(&mut self, ctx: &Ctx) -> Result<()> {
         let mods = ctx.input(|i| i.modifiers);
         let hit = |k| ctx.input(|i| i.key_pressed(k));
-        if mods.command && hit(Key::V) {
+        let (copy, cut, paste) = ctx.input(|i| {
+            (
+                i.events.iter().any(|e| matches!(e, egui::Event::Copy)),
+                i.events.iter().any(|e| matches!(e, egui::Event::Cut)),
+                i.events.iter().any(|e| matches!(e, egui::Event::Paste(_))),
+            )
+        });
+        if paste || mods.command && hit(Key::V) {
             let clip = self
                 .studio
                 .selection
@@ -142,10 +149,10 @@ impl Editor {
         if t != 0 || self.studio.selection.objects.is_empty() {
             return Ok(());
         }
-        if mods.command {
-            if hit(Key::C) || hit(Key::X) {
+        if mods.command || copy || cut {
+            if copy || cut || hit(Key::C) || hit(Key::X) {
                 self.studio.selection.clipboard = Some(self.copy_group()?);
-                if hit(Key::X) {
+                if cut || hit(Key::X) {
                     self.edit_group(Edit::Remove)?;
                 }
             } else if hit(Key::D) {

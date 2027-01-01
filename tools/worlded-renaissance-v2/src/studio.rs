@@ -1,6 +1,8 @@
 //! Modern desktop workspace. The classic forms remain available for the
 //! original property sheets and module tools.
 use super::*;
+#[path = "autosave.rs"]
+mod autosave;
 #[path = "selection.rs"]
 mod selection;
 use camera::{Camera, Places};
@@ -75,12 +77,14 @@ pub(super) struct Workspace {
     tile: Option<Tile>,
     wide_map: bool,
     layer_tab: bool,
+    drafts: autosave::Copies,
 }
 impl Workspace {
     pub fn open(&self, name: &str) -> bool {
         self.tabs.keys().any(|key| key.eq_ignore_ascii_case(name))
     }
     pub fn clear_module(&mut self) {
+        self.drafts.discard_session();
         self.tabs.clear();
         self.selection = Default::default();
         self.terrain = Default::default();
@@ -245,7 +249,9 @@ impl Editor {
         if old != (self.d.view.x, self.d.view.y) || self.d.view.hover.is_none() {
             self.location = (self.d.view.x, self.d.view.y);
         }
-        let busy = self.studio.selection.stack.is_some()
+        self.recovery_tick(ctx);
+        let busy = self.studio.drafts.showing()
+            || self.studio.selection.stack.is_some()
             || self.context.busy()
             || self.listing.is_some()
             || self.edit.is_some()
@@ -255,6 +261,15 @@ impl Editor {
             || self.terrain.is_some();
         if !busy && !ctx.wants_keyboard_input() {
             if ctx.input(|i| i.key_pressed(Key::Escape)) {
+                if self.d.map.as_ref().is_some_and(|m| m.patrols.placing()) {
+                    self.status = self
+                        .d
+                        .rollback()
+                        .err()
+                        .map(|e| e.to_string())
+                        .unwrap_or_default();
+                    self.dirty = true;
+                }
                 if self.studio.gesture {
                     self.end_stroke(true);
                 }
@@ -263,7 +278,7 @@ impl Editor {
             if ctx.input(|i| i.key_pressed(Key::Tab)) {
                 self.studio.hidden = !self.studio.hidden;
             }
-            if !self.studio.gesture {
+            if !self.studio.gesture && !self.d.history.in_transaction() {
                 let mods = ctx.input(|i| i.modifiers);
                 let key = |key| ctx.input(|i| i.key_pressed(key));
                 if mods.command {
@@ -292,6 +307,7 @@ impl Editor {
             }
         }
         self.classic(ctx);
+        self.recovery_dialog(ctx);
         self.jump_dialog(ctx);
         self.pick_stack(ctx);
         if self.studio.wide_map {

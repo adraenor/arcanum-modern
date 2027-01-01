@@ -40,6 +40,26 @@ impl History {
     pub fn next_redo(&self) -> Option<&str> {
         self.future.last().map(|e| e.label.as_str())
     }
+    pub(crate) fn before_save(&self, m: &Map, a: &mut crate::assets::Assets) -> Result<Self> {
+        let mut convert = |e: &Entry| -> Result<Entry> {
+            Ok(Entry {
+                label: e.label.clone(),
+                time: e.time,
+                map: e.map.relative_to(m, a)?,
+            })
+        };
+        Ok(Self {
+            past: self.past.iter().map(&mut convert).collect::<Result<_>>()?,
+            future: self.future.iter().map(convert).collect::<Result<_>>()?,
+            transaction: None,
+            revision: self.revision + 1,
+        })
+    }
+    pub(crate) fn after_save(&mut self, m: &Map) {
+        for entry in self.past.iter_mut().chain(&mut self.future) {
+            entry.map.use_saved_disk(m);
+        }
+    }
     fn push(&mut self, entry: Entry) {
         self.future.clear();
         if self.past.len() == CAPACITY {

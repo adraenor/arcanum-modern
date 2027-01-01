@@ -194,16 +194,41 @@ impl Document {
         let dir = self.root.join("modules").join(&self.module);
         ensure!(!self.untitled || name.is_some(), "Missing map name");
         let name = name.filter(|s| self.untitled || !s.eq_ignore_ascii_case(&map.info.name));
+        let history = if name.is_none() && !map.is_fresh() {
+            map.check_disk(&dir)?;
+            Some(self.history.before_save(map, &mut self.assets)?)
+        } else {
+            None
+        };
         let result = map.save_registered(&mut self.assets, &dir, name);
         if !map.is_fresh() {
             self.untitled = false;
         }
         result?;
         self.pending_pack = true;
-        // Saved sectors become a new backing store for lazy reads.
-        self.history.reset();
+        if let Some(mut history) = history {
+            history.after_save(map);
+            self.history = history;
+        } else {
+            self.history.reset();
+        }
         self.maps = map::maps(&mut self.assets)?;
         Ok(())
+    }
+    pub(crate) fn complete_route(&mut self) -> Result<()> {
+        ensure!(self.history.in_transaction(), "No active route");
+        let m = self.map.as_mut().context("No active map")?;
+        if !m.patrols.has_destination() {
+            return self.rollback();
+        }
+        match m.finish_patrol(&mut self.assets) {
+            Ok(true) => self.commit_transaction(),
+            other => {
+                self.rollback()?;
+                other?;
+                anyhow::bail!("Waypoints invalid. Previous route restored.")
+            }
+        }
     }
     pub fn center(&mut self, x: i32, y: i32) {
         if let Some(map) = &self.map {

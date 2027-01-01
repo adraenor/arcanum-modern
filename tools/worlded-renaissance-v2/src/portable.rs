@@ -600,10 +600,18 @@ impl Editor {
             self.dirty = true;
             self.context.target = None;
             let d = &mut self.d;
-            match d.map.as_mut().unwrap().finish_patrol(&mut d.assets) {
-                Ok(true) => {}
-                Ok(false) => self.status = "Waypoints Invalid".into(),
-                Err(e) => self.status = format!("{e:#}"),
+            if self.modern {
+                self.status = d
+                    .complete_route()
+                    .err()
+                    .map(|e| format!("{e:#}"))
+                    .unwrap_or_default();
+            } else {
+                match d.map.as_mut().unwrap().finish_patrol(&mut d.assets) {
+                    Ok(true) => {}
+                    Ok(false) => self.status = "Waypoints Invalid".into(),
+                    Err(e) => self.status = format!("{e:#}"),
+                }
             }
         } else if available {
             self.context.pointer(&r, px, &mut self.d, self.modern);
@@ -660,7 +668,21 @@ impl Editor {
                     self.pan((p.0 - old.0, p.1 - old.1));
                 }
             } else if self.modern {
-                if ui.input(|i| i.key_down(egui::Key::I)) && !ui.ctx().wants_keyboard_input() {
+                if self.d.map.as_ref().is_some_and(|m| m.patrols.placing()) {
+                    if mouse.primary_released() {
+                        let d = &mut self.d;
+                        if let Err(e) = d
+                            .map
+                            .as_mut()
+                            .unwrap()
+                            .append_waypoint(&mut d.assets, d.view.pick(p.0, p.1))
+                        {
+                            self.status = format!("{e:#}");
+                        }
+                        self.dirty = true;
+                    }
+                } else if ui.input(|i| i.key_down(egui::Key::I)) && !ui.ctx().wants_keyboard_input()
+                {
                     if mouse.primary_pressed() {
                         if let Err(e) = self.sample_at(p) {
                             self.status = format!("{e:#}");
@@ -858,6 +880,7 @@ impl Editor {
                 return self.perform(ctx, Action::Module(name));
             }
             Action::Quit => {
+                self.studio.end_session();
                 self.allow_close = true;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
@@ -867,7 +890,9 @@ impl Editor {
             | Action::NameBeforeTownmaps
             | Action::Townmaps(_) => return Ok(()),
             Action::SaveAs => {
+                let previous = self.d.map.as_ref().context("No map")?.info.name.clone();
                 self.d.save(Some(&self.save_name))?;
+                self.studio.forget_draft(&previous);
                 self.save_name.clear();
             }
             Action::Marker((x, y), marker) => {
@@ -1056,6 +1081,8 @@ impl Editor {
             self.pending = Some(Action::SaveAs);
         } else if let Err(e) = self.d.save(None) {
             self.status = format!("{e:#}");
+        } else if let Some(m) = &self.d.map {
+            self.studio.forget_draft(&m.info.name);
         }
     }
     fn menu(&mut self, ui: &mut Ui) {
@@ -1262,6 +1289,7 @@ fn update_texture(ui: &Ui, tex: &mut Option<TextureHandle>, name: &str, image: e
 }
 impl eframe::App for Editor {
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.studio.end_session();
         self.studio.persist();
     }
     fn update(&mut self, ctx: &Ctx, _frame: &mut eframe::Frame) {

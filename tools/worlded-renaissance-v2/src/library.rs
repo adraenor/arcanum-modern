@@ -286,13 +286,15 @@ impl Editor {
                         }
                         hit.on_hover_text(if prototypes {
                             let p = &p.protos[*i];
+                            let shown=self.d.assets.display_art(*art);
+                            let fallback=if shown!=*art {format!("\nMissing art {art:#010x}. Preview uses {shown:#010x}.")} else {String::new()};
                             let alt = if p.alias.is_empty() {
                                 String::new()
                             } else {
                                 format!("  /  {}", p.alias)
                             };
                             format!(
-                                "{name}{alt}\n{} · {}\n{}\nRight-click to toggle favourite",
+                                "{name}{alt}\n{} · {}\n{}{fallback}\nRight-click to toggle favourite",
                                 NAMES[p.tool().unwrap_or_default()],
                                 p.category,
                                 p.internal

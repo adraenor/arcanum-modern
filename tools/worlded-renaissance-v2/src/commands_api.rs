@@ -910,7 +910,12 @@ impl Session {
                 ensure!((8..=1024).contains(&size), "Size must be 8..1024");
                 let mut pixels = vec![0; size * size];
                 preview::thumbnail(&mut d.assets, art, &mut pixels, size, size);
-                return image(&pixels, size, size);
+                let mut out = image(&pixels, size, size)?;
+                let shown = d.assets.display_art(art);
+                if shown != art {
+                    out["display_art"] = json!(shown);
+                }
+                return Ok(out);
             }
             RenderDifference {
                 center,

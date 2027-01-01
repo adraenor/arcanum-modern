@@ -668,6 +668,24 @@ impl Assets {
         };
         Ok(path)
     }
+    // Some original dwarf, halfling and half-ogre prototypes point to
+    // absent idle sets. Only substitute at display time. Keep the module's
+    // AID, variant catalogue and missing-resource checks authoritative.
+    pub(crate) fn display_art(&mut self, id: u32) -> u32 {
+        if matches!(id >> 24, 0x21..=0x23)
+            && id & 0x7cf == 0
+            && self.sprite_path(id).is_ok_and(|p| !self.contains(&p))
+        {
+            let alternative = id | 0x08000000;
+            if self
+                .sprite_path(alternative)
+                .is_ok_and(|p| self.contains(&p))
+            {
+                return alternative;
+            }
+        }
+        id
+    }
     pub fn sprite(&mut self, id: u32) -> Result<Sprite> {
         self.sprite_with_mask(id, None)
     }
@@ -679,6 +697,7 @@ impl Assets {
         if matches!(id >> 28, 0 | 11) {
             return self.tile(id);
         }
+        let id = self.display_art(id);
         let path = self.sprite_path(id)?;
         decode_with_mask(&self.read(&path)?, id, mask).with_context(|| path)
     }
@@ -975,6 +994,28 @@ fn decode_with_mask(bytes: &[u8], id: u32, mask: Option<&mut Vec<u64>>) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn missing_idle_art_uses_a_display_only_sibling_and_respects_overrides() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let file = |body: &str| {
+            let folder = root.path().join("data/art/critter").join(body);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join(format!("{body}uwxaa.art")), []).unwrap();
+        };
+        file("dfm");
+        let mut a = Assets::open(root.path(), "")?;
+        assert_eq!(a.display_art(0x21002000), 0x29002000);
+        assert_eq!(a.display_art(0x21001810), 0x29001810);
+        assert_eq!(a.display_art(0x22002000), 0x22002000);
+        assert_eq!(a.display_art(0x21002040), 0x21002040);
+        let path = a.sprite_path(0x21002000)?;
+        assert!(!a.contains(&path));
+        file("dff");
+        let mut a = Assets::open(root.path(), "")?;
+        assert_eq!(a.display_art(0x21002000), 0x21002000);
+        Ok(())
+    }
 
     #[test]
     fn level_and_effect_tables_have_distinct_mount_times() -> Result<()> {

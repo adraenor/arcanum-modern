@@ -45,6 +45,7 @@ pub struct View {
     pub game_window: bool,
     pub crosshair: bool,
     pub hover: Option<(i32, i32)>,
+    pub(crate) highlight: Option<Object>,
     pub(crate) terrain_preview: Option<crate::map::ground::Plan>,
     pub placement: Option<crate::map::Placement>,
     pub(crate) scenery_preview: Vec<Object>,
@@ -89,6 +90,7 @@ impl Default for View {
             game_window: false,
             crosshair: false,
             hover: None,
+            highlight: None,
             terrain_preview: None,
             placement: None,
             scenery_preview: vec![],
@@ -1110,6 +1112,12 @@ impl Renderer {
                 self.roofs(map, assets, view, bounds);
             }
         }
+        if let Some(o) = view.highlight.filter(|o| bounds.contains(o.x, o.y)) {
+            self.frame.tile_outline(view, o.x, o.y, 0x52fff1);
+            if !view.top_down {
+                self.highlight_object(view, o);
+            }
+        }
         if let Some((x, y)) = view.hover {
             if bounds.contains(x, y) {
                 self.frame.tile_outline(view, x, y, 0xffff00);
@@ -1324,6 +1332,28 @@ impl Renderer {
                 }
             }
         }
+    }
+
+    // Draw the hovered entry after roofs and foreground objects. Alpha
+    // holes remain transparent even when several sprites share a tile.
+    fn highlight_object(&mut self, view: &View, obj: Object) {
+        let Some(Some(sprite)) = self.art.frames.get(&obj.art) else {
+            return;
+        };
+        let (x, y) = view.origin(obj.x, obj.y);
+        let scale = |v| scale_size(&obj, v);
+        let left = (x + 40)
+            .saturating_add(obj.offset_x)
+            .saturating_sub(scale(sprite.center_x));
+        let top = (y + 20)
+            .saturating_add(obj.offset_y)
+            .saturating_sub(scale(sprite.center_y))
+            .saturating_add(wading(&obj));
+        let w = scale(sprite.width as i32);
+        let h = scale(sprite.height as i32);
+        self.frame.shade(sprite, (left, top, w, h), |_, _, src, _| {
+            Blend::Alpha(138).pixel(0x52fff1, src)
+        });
     }
 
     fn objects(&mut self, map: &mut Map, assets: &mut Assets, view: &View, objects: Vec<Object>) {
@@ -2207,6 +2237,12 @@ mod tests {
                 }),
             );
         }
+        r.frame.width = 800;
+        r.frame.height = 600;
+        r.frame.pixels = vec![0; 800 * 600];
+        r.highlight_object(&view, front);
+        assert_eq!(r.frame.pixels[230 * 800 + 399], 0);
+        assert_ne!(r.frame.pixels[230 * 800 + 400], 0);
         assert_eq!(r.hit(&view, 399, 230), Some(rear));
         assert_eq!(r.hit(&view, 400, 230), Some(front));
         assert_eq!(r.hit(&view, 401, 230), None);

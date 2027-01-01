@@ -2,6 +2,78 @@ use super::*;
 use egui::{Modifiers, PointerState, Pos2, Rect};
 use map::{instances::Instance, prefab::Prefab, Object};
 
+#[derive(Clone, Copy)]
+struct CommonField {
+    value: i32,
+    default: Option<i32>,
+    multiple_defaults: bool,
+    mixed: bool,
+    explicit: bool,
+    can_reset: bool,
+}
+impl CommonField {
+    fn new(value: i32, default: Option<i32>, explicit: bool) -> Self {
+        Self {
+            value,
+            default,
+            multiple_defaults: false,
+            mixed: false,
+            explicit,
+            can_reset: default.is_some(),
+        }
+    }
+    fn include(&mut self, value: i32, default: Option<i32>, explicit: bool) {
+        self.multiple_defaults |= self.default != default;
+        self.mixed |= value != self.value;
+        self.explicit |= explicit;
+        self.can_reset &= default.is_some();
+    }
+}
+
+struct Inspection {
+    group: Vec<Object>,
+    revision: u64,
+    instance: Instance,
+    fields: BTreeMap<usize, CommonField>,
+}
+impl Inspection {
+    fn load(d: &mut Document, group: &[Object], revision: u64) -> Result<Self> {
+        let m = d.map.as_mut().context("No active map")?;
+        let (last, rest) = group.split_last().context("Empty selection")?;
+        m.selected = Some(*last);
+        let instance = m.instance(&mut d.assets, last.x, last.y)?;
+        let mut fields = instance
+            .properties()
+            .into_iter()
+            .map(|(field, _, value, default, explicit)| {
+                (field, CommonField::new(value, default, explicit))
+            })
+            .collect::<BTreeMap<_, _>>();
+        for &o in rest {
+            m.selected = Some(o);
+            let result = m.instance(&mut d.assets, o.x, o.y);
+            m.selected = Some(*last);
+            let properties = result?.properties();
+            fields.retain(|field, state| {
+                if let Some((_, _, value, default, explicit)) =
+                    properties.iter().find(|row| row.0 == *field)
+                {
+                    state.include(*value, *default, *explicit);
+                    true
+                } else {
+                    false
+                }
+            });
+        }
+        Ok(Self {
+            group: group.to_vec(),
+            revision,
+            instance,
+            fields,
+        })
+    }
+}
+
 #[derive(Default)]
 pub(super) struct SelectionState {
     pub(super) objects: Vec<Object>,
@@ -15,7 +87,8 @@ pub(super) struct SelectionState {
     hit_block: bool,
     filter: String,
     bounds: Option<(Tile, Tile)>,
-    inspected: Option<(Object, u64, Instance)>,
+    inspected: Option<Inspection>,
+    pending_value: Option<(usize, i32)>,
 }
 impl SelectionState {
     pub fn clear(&mut self) {
@@ -24,6 +97,7 @@ impl SelectionState {
         self.marquee = None;
         self.stack = None;
         self.inspected = None;
+        self.pending_value = None;
         self.bounds = None;
     }
     pub fn reset_tool(&mut self) {
@@ -528,8 +602,12 @@ impl Editor {
 
     pub(super) fn pick_stack(&mut self, ctx: &Ctx) {
         let Some((pos, objects)) = self.studio.selection.stack.clone() else {
+            if self.d.view.highlight.take().is_some() {
+                self.dirty = true;
+            }
             return;
         };
+        let mut highlight = None;
         let mut open = true;
         let mut selected = None;
         let mut done = false;
@@ -542,13 +620,17 @@ impl Editor {
                     .max_height(380.)
                     .show(ui, |ui| {
                         for o in objects {
-                            let r = ui.button(format!(
-                                "#{}   ({}, {})   {:#010x}",
-                                o.proto, o.x, o.y, o.art
-                            ));
+                            let name = self
+                                .palette
+                                .protos
+                                .iter()
+                                .find(|p| p.id == o.proto)
+                                .map_or("", |p| p.name.as_str());
+                            let r = ui
+                                .button(format!("#{}  {name}   ({}, {})", o.proto, o.x, o.y))
+                                .on_hover_text(format!("Art {:#010x}", o.art));
                             if r.hovered() {
-                                self.d.view.hover = Some((o.x, o.y));
-                                self.dirty = true;
+                                highlight = Some(o);
                             }
                             if r.clicked() {
                                 selected = Some(o);
@@ -601,6 +683,12 @@ impl Editor {
         }
         if done || !open || ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.studio.selection.stack = None;
+            highlight = None;
+        }
+        if self.d.view.highlight != highlight {
+            self.d.view.highlight = highlight;
+            self.dirty = true;
+            ctx.request_repaint();
         }
     }
     pub(super) fn property_list(&mut self, ui: &mut Ui) -> Result<()> {
@@ -613,17 +701,26 @@ impl Editor {
         if sel
             .inspected
             .as_ref()
-            .is_none_or(|(last, n, _)| *last != o || *n != revision)
+            .is_none_or(|s| s.group != sel.objects || s.revision != revision)
         {
-            let m = d.map.as_mut().context("No active map")?;
-            m.selected = Some(o);
-            let instance = m.instance(&mut d.assets, o.x, o.y)?;
-            sel.inspected = Some((o, revision, instance));
+            sel.inspected = Some(Inspection::load(d, &sel.objects, revision)?);
+            sel.pending_value = None;
         }
-        let edit = &sel.inspected.as_ref().unwrap().2;
+        let inspection = sel.inspected.as_ref().unwrap();
+        let edit = &inspection.instance;
         ui.separator();
         ui.strong(format!("{} selected   •   #{}", sel.objects.len(), o.proto));
-        let show = ui.button("Full properties…").clicked();
+        let multiple = sel.objects.len() > 1;
+        if multiple {
+            ui.weak("Shared fields apply to the entire selection.");
+        }
+        let show = ui
+            .button(if multiple {
+                "Last object's properties…"
+            } else {
+                "Full properties…"
+            })
+            .clicked();
         let mut event = None;
         let rows = edit.array(32)?;
         for (i, _) in &rows {
@@ -644,7 +741,8 @@ impl Editor {
         }
         ui.add(egui::TextEdit::singleline(&mut sel.filter).hint_text("Filter properties"));
         let mut change = None;
-        for (field, key, value, default, explicit) in edit.properties() {
+        for (&field, &state) in &inspection.fields {
+            let key = crate::operations::OBJECT_FIELDS[field];
             let name = key.to_lowercase().replace('_', " ");
             if !name.contains(&sel.filter.to_lowercase())
                 && !field.to_string().contains(&sel.filter)
@@ -653,14 +751,22 @@ impl Editor {
             }
             ui.push_id(field, |ui| {
                 ui.horizontal(|ui| {
-                    let mut n = value;
-                    let response = ui.add(egui::DragValue::new(&mut n));
-                    if response.changed() {
-                        change = Some((field, Some(n)));
+                    let mut n = sel
+                        .pending_value
+                        .filter(|p| p.0 == field)
+                        .map_or(state.value, |p| p.1);
+                    let response = ui.add(egui::DragValue::new(&mut n).update_while_editing(false));
+                    if response.dragged() {
+                        sel.pending_value = Some((field, n));
+                    } else if response.drag_stopped() || response.changed() {
+                        sel.pending_value = None;
+                        if n != state.value || (state.mixed && response.changed()) {
+                            change = Some((field, Some(n)));
+                        }
                     }
                     if ui
                         .add_enabled(
-                            explicit && default.is_some(),
+                            state.explicit && state.can_reset,
                             egui::Button::new("Reset").small(),
                         )
                         .on_hover_text("Inherit from each prototype")
@@ -668,15 +774,37 @@ impl Editor {
                     {
                         change = Some((field, None));
                     }
-                    let label = if explicit {
+                    let name = if state.mixed {
+                        format!("≠ {name}")
+                    } else {
+                        name
+                    };
+                    let label = if state.explicit {
                         egui::RichText::new(name).strong()
                     } else {
                         egui::RichText::new(name).weak()
                     };
+                    let base = if state.multiple_defaults {
+                        "varies".to_string()
+                    } else {
+                        state
+                            .default
+                            .map_or_else(|| "unavailable".to_string(), |v| v.to_string())
+                    };
+                    let mixed = if state.mixed {
+                        "\nMixed values. The last selected value is shown."
+                    } else {
+                        ""
+                    };
                     ui.add(egui::Label::new(label).truncate())
-                        .on_hover_text(format!("OBJ_F_{key} ({field})\nPrototype: {default:?}"));
+                        .on_hover_text(format!(
+                            "OBJ_F_{key} ({field})\nPrototype value {base}{mixed}"
+                        ));
                 });
             });
+        }
+        if !ui.input(|i| i.pointer.primary_down()) {
+            sel.pending_value = None;
         }
         if let Some(id) = event {
             d.launch_resource(Some((id, false)))?;
@@ -825,4 +953,15 @@ mod tests {
         assert_eq!(count(&mut e.d)?, 1);
         Ok(())
     }
+}
+
+#[test]
+fn shared_fields_track_mixed_values_and_inheritance_independently() {
+    let mut f = CommonField::new(75, Some(75), false);
+    f.include(75, Some(100), true);
+    assert!(!f.mixed && f.multiple_defaults && f.explicit && f.can_reset);
+    f.include(100, Some(100), false);
+    assert!(f.mixed && f.can_reset);
+    f.include(100, None, true);
+    assert!(!f.can_reset);
 }

@@ -70,6 +70,19 @@ les sauvegardes de jeu existantes incompatibles.
    correctifs `.patch0` à `.patch9` conservent leurs changements en fichiers
    séparés. Les dossiers Save, Players et TIGCache sont exclus.
 
+Pour supprimer une carte, ouvrez d’abord une autre carte enregistrée du module.
+Dans **File → Open Map**, sélectionnez la carte à retirer et cliquez sur
+**Delete Map**. La suppression est immédiate. Les autres cartes gardent leur
+numéro. Vérifiez les destinations des passages qui menaient à la carte retirée.
+Si vous supprimez la carte de départ, désignez-en une autre avant de créer
+l’archive.
+
+Dans **Tools → Generate town maps**, la première confirmation lance la commande.
+À la question sur le remplacement, choisissez **No** pour générer uniquement
+les plans manquants ou **Yes** pour reconstruire tous les plans après une
+dernière confirmation. Le compteur inclut les cases vides du plan, même
+lorsqu’elles ne produisent aucun fichier BMP.
+
 Pour copier l’identifiant d’un objet, faites un clic droit sur l’objet et
 cliquez sur l’identifiant au bas du menu. Dans un module, le premier clic
 droit sur un objet statique sans identifiant lui en attribue un. Enregistrez

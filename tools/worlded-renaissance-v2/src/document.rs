@@ -84,7 +84,11 @@ impl Document {
         self.select(Map::new(info, 4096, 4096, 0)?, true);
         Ok(())
     }
-    pub fn select(&mut self, map: Map, new: bool) {
+    pub fn select(&mut self, mut map: Map, new: bool) {
+        // Game seconds used for death records span map changes.
+        if let Some(previous) = &self.map {
+            map.opened = previous.opened;
+        }
         self.view.shift = (0, 0);
         if let Ok((inside, outside)) =
             map::lighting::map_scheme(&mut self.assets, &map.info.name, 0, 12)
@@ -116,6 +120,32 @@ impl Document {
             .clone();
         let map = Map::open(&mut self.assets, info)?;
         self.select(map, false);
+        Ok(())
+    }
+    pub(crate) fn delete_map(&mut self, name: &str) -> Result<()> {
+        ensure!(
+            !self.campaign() && map::valid_name(&self.module),
+            "Campaign resources are read-only"
+        );
+        let current = self.map.as_ref().context("No map")?;
+        let info = self
+            .maps
+            .iter()
+            .find(|m| m.name == name)
+            .context("Unknown map")?;
+        ensure!(
+            current.info.id != 0
+                && current.info.id != info.id
+                && current.info.name.to_lowercase() != name.to_lowercase(),
+            "Cannot delete current map."
+        );
+        map::registry::delete(
+            &mut self.assets,
+            &self.root.join("modules").join(&self.module),
+            info,
+        )?;
+        self.pending_pack = true;
+        self.maps.retain(|m| m.name != name);
         Ok(())
     }
     pub fn campaign(&self) -> bool {
@@ -601,6 +631,48 @@ impl HouseForm {
 #[cfg(test)]
 mod dialog_tests {
     use super::*;
+
+    #[test]
+    fn delete_map_preserves_live_map_ids_and_masks_archived_files() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let root = temp.path();
+        let dir = root.join("modules/Fixture");
+        let mut d = Document::open(root, "Fixture")?;
+        for name in ["Home", "Annex", "Last"] {
+            d.blank()?;
+            if name == "Home" {
+                d.map.as_mut().unwrap().set_start(64, 64)?;
+            }
+            d.save(Some(name))?;
+        }
+        let extra = dir.join("maps/Annex/old.dat");
+        fs::write(&extra, b"old")?;
+        Assets::pack_module(root, "Fixture", false)?;
+        let mut d = Document::open(root, "Fixture")?;
+        d.blank()?;
+        assert!(d.delete_map("Annex").is_err());
+        d.load("Home")?;
+        assert!(d.delete_map("Home").is_err());
+        assert!(d.delete_map("../Save").is_err());
+        d.delete_map("Annex")?;
+        assert!(d.pending_pack && !extra.exists());
+        assert!(!d.assets.contains("maps/Annex/map.prp"));
+        let mut d = Document::open(root, "Fixture")?;
+        assert!(d.load("Annex").is_err());
+        assert_eq!(d.maps[1].id, 3);
+        assert!(d.assets.table(map::registry::FILE)?[&5001].contains("*** Deleted Map ***"));
+        d.blank()?;
+        d.save(Some("Annex"))?;
+        assert_eq!(d.map.as_ref().unwrap().info.id, 2);
+        Assets::pack_module(root, "Fixture", true)?;
+        fs::rename(&dir, root.join("loose"))?;
+        let mut d = Document::open(root, "Fixture")?;
+        assert!(!d.assets.contains("maps/Annex/old.dat"));
+        assert!(!d.assets.contains("maps/annex.map.del"));
+        d.load("Annex")?;
+        assert_eq!(d.maps.len(), 3);
+        Ok(())
+    }
 
     #[test]
     fn editor_camera_and_spawn_are_independent() -> Result<()> {

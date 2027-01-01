@@ -1083,14 +1083,14 @@ fn opening(map: &mut Map, a: &mut Assets, tool: usize, wall: Object) -> Result<(
         }
         let s = map.sector(a, x >> 6, y >> 6)?;
         let mut walls = Vec::new();
-        let mut had_portal = false;
+        let mut portal_count = 0;
         for (index, o) in s.objects[..s.records.len()].iter().enumerate() {
             if (o.x, o.y) != (x, y) || o.flags & 1 != 0 {
                 continue;
             }
             match o.kind {
                 0 if cycle || delta != 0 || *o == wall => walls.push((index, o.art)),
-                1 => had_portal = true,
+                1 => portal_count += 1,
                 _ => {}
             }
         }
@@ -1120,7 +1120,7 @@ fn opening(map: &mut Map, a: &mut Assets, tool: usize, wall: Object) -> Result<(
                 break;
             }
         }
-        if tool == 14 || (!new_panel && !had_portal) {
+        if tool == 14 || (!new_panel && portal_count == 0) {
             continue;
         }
         // 004A24D0 receives the clicked wall's style and rotation for
@@ -1134,8 +1134,10 @@ fn opening(map: &mut Map, a: &mut Assets, tool: usize, wall: Object) -> Result<(
                 "invalid portal prototype {proto}"
             );
         }
-        if had_portal || replacement.is_some() {
-            portals.push((x, y, had_portal, replacement));
+        // 0047B36B processes each portal on an existing panel. A
+        // junction can have several records occupying the same tile.
+        if portal_count > 0 || replacement.is_some() {
+            portals.push((x, y, portal_count, replacement));
         }
     }
     for edit in edits {
@@ -1143,12 +1145,13 @@ fn opening(map: &mut Map, a: &mut Assets, tool: usize, wall: Object) -> Result<(
     }
     // Updating or inserting a record changes record indices in its sector.
     for (x, y, replacing, new) in portals {
-        if replacing {
-            let (pos, _) = object(map, a, (x, y), 1).context("missing portal")?;
-            map.sector(a, x >> 6, y >> 6)?.remove_object(pos)?;
+        if replacing > 0 {
+            erase_portals(map, a, (x, y))?;
         }
         if let Some((proto, id)) = new {
-            map.place(a, x, y, proto, id)?;
+            for _ in 0..replacing.max(1) {
+                map.place(a, x, y, proto, id)?;
+            }
         }
     }
     Ok(())
@@ -1164,12 +1167,16 @@ fn damaged(art: u32, mask: u32) -> Option<u32> {
     }
     let gone = match piece {
         0 => left && right,
-        1..=6 => false,
+        1..=6 | 46..=63 => false,
         7 | 9 | 12 | 16 | 21 | 24 | 28 | 34 | 37 | 41 => right,
         8 | 11 | 15 | 20 | 23 | 27 | 33 | 36 | 40 | 45 => left,
         _ => left || right,
     };
-    (!gone).then_some(if piece == 0 { id & !0x300 } else { id })
+    (!gone).then_some(if piece == 0 && id != art {
+        id & !0x300
+    } else {
+        id
+    })
 }
 
 fn last_frame(a: &mut Assets, art: u32) -> u32 {
@@ -1301,6 +1308,9 @@ fn break_wall(map: &mut Map, a: &mut Assets, hit: Object, target: usize) -> Resu
                         (o.x, o.y) == pos && o.kind == 0 && ((o.art ^ hit.art) & 0x3000) == 0
                     })
             else {
+                // 0047CE30 walks the portal list even when the only wall
+                // on this tile is perpendicular to the damaged run.
+                damage_portals(map, a, pos, false)?;
                 break;
             };
             if !damage_panel(map, a, index, wall, mask)? {
@@ -1330,16 +1340,29 @@ fn damage_panel(
     } else {
         erase_wall(map, a, wall, true)?;
     }
-    if let Some((portal_index, portal)) = object(map, a, point, 1) {
-        if mask == 0x480 || next.is_none() || portal.art & 0x400 != 0 {
-            erase_wall(map, a, portal, true)?;
-        } else {
-            let mut edit = map.instance_at(a, wall.x >> 6, wall.y >> 6, portal_index)?;
-            edit.damage()?;
-            map.update_instance(a, edit)?;
-        }
-    }
+    damage_portals(map, a, point, mask == 0x480 || next.is_none())?;
     Ok(next.is_none())
+}
+
+fn damage_portals(map: &mut Map, a: &mut Assets, (x, y): Point, remove: bool) -> Result<()> {
+    let sector = map.sector(a, x >> 6, y >> 6)?;
+    let portals: Vec<_> = sector.objects[..sector.records.len()]
+        .iter()
+        .copied()
+        .enumerate()
+        .filter(|(_, o)| (o.x, o.y) == (x, y) && o.kind == 1 && o.flags & 1 == 0)
+        .collect();
+    // Removing a door also removes its supporting walls and every portal
+    // on that tile. Do not retain indices after rebuilding an opening.
+    if let Some((_, door)) = portals.iter().find(|(_, o)| remove || o.art & 0x400 != 0) {
+        return erase_wall(map, a, *door, true);
+    }
+    for (index, _) in portals {
+        let mut edit = map.instance_at(a, x >> 6, y >> 6, index)?;
+        edit.damage()?;
+        map.update_instance(a, edit)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1614,6 +1637,30 @@ mod tests {
             );
         }
         assert!(object(&mut m, &mut a, (64, 18), 0).is_none());
+
+        // The break crosses a sector boundary. There is only a perpendicular
+        // wall and two overlapping windows on the far side of the break.
+        m.place(&mut a, 63, 24, 1024, wall_art(0x10000000, 0, 3, 0))?;
+        let transverse = wall_art(0x10100000, 0, 1, 0);
+        m.place(&mut a, 64, 24, 1024, transverse)?;
+        for art in [0x34781811, 0x34780800] {
+            m.place(&mut a, 64, 24, 2036, art)?;
+        }
+        let (index, hit) = object(&mut m, &mut a, (63, 24), 0).unwrap();
+        break_wall(&mut m, &mut a, hit, index)?;
+        let bytes = m.sector(&mut a, 1, 0)?.bytes.clone();
+        let reloaded = Sector::decode(bytes, 1, 0, &mut a, &mut m.protos)?;
+        let broken: Vec<_> = reloaded
+            .objects
+            .iter()
+            .filter(|o| o.y == 24 && o.kind == 1)
+            .collect();
+        assert_eq!(broken.len(), 2);
+        assert!(broken.iter().all(|o| o.art & 0x200 != 0));
+        assert_eq!(
+            object(&mut m, &mut a, (64, 24), 0).unwrap().1.art,
+            transverse
+        );
         Ok(())
     }
 
@@ -2345,6 +2392,57 @@ mod tests {
         }
         facade(&mut m, &mut a, 0xb0000000, (0, 0))?;
         assert_eq!(m.tile(&mut a, 4, 4), Some(0xb6000801));
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires local Arcanum game data"]
+    fn installed_building_mixed_styles_and_damage_across_sectors() -> Result<()> {
+        let mut a = Assets::open(Path::new(&std::env::var("WORLDED_GAME")?), "Arcanum")?;
+        let mut tested = 0;
+        for (art, label) in crate::palette::art_choices(&mut a, 4) {
+            if structure(&mut a, art)?
+                .split_whitespace()
+                .any(|token| token == "/fence")
+            {
+                continue;
+            }
+            let mut m = map()?;
+            build(&mut m, &mut a, 0x10500000, (54, 54, 70, 70))?;
+            for (tool, point) in [
+                (5, (70, 59)),
+                (5, (70, 60)),
+                (11, (70, 65)),
+                (11, (70, 64)),
+                (14, (64, 70)),
+            ] {
+                let w = object(&mut m, &mut a, point, 0).unwrap().1;
+                opening(&mut m, &mut a, tool, w)?;
+            }
+            let keep = object(&mut m, &mut a, (70, 59), 1).context("door")?.1;
+            build(&mut m, &mut a, art, (70, 64, 78, 70)).with_context(|| label.clone())?;
+            assert_eq!(object(&mut m, &mut a, (70, 59), 1).unwrap().1, keep);
+            let hit = object(&mut m, &mut a, (70, 60), 0).unwrap().1;
+            damage(&mut m, &mut a, hit)?;
+            assert!(object(&mut m, &mut a, (70, 60), 1).is_none());
+            for sy in 0..=1 {
+                let bytes = m.sector(&mut a, 1, sy)?.bytes.clone();
+                let sector = Sector::decode(bytes, 1, sy, &mut a, &mut m.protos)?;
+                for portal in sector.objects.iter().filter(|o| o.kind == 1) {
+                    assert!(
+                        sector
+                            .objects
+                            .iter()
+                            .any(|w| w.kind == 0 && (w.x, w.y) == (portal.x, portal.y)),
+                        "{label} {:?}",
+                        portal
+                    );
+                }
+            }
+            tested += 1;
+        }
+        ensure!(tested > 1, "No structure choices");
+        eprintln!("{tested} building styles");
         Ok(())
     }
 

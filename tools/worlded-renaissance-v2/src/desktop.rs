@@ -861,8 +861,14 @@ impl Editor {
             }
             40004 => {
                 if self.leave()? {
-                    if let Some((name, _, _)) = self.pick_name(cmd)? {
-                        self.doc.load(&name)?;
+                    while let Some((name, _, action)) = self.pick_name(cmd)? {
+                        if action != 1109 {
+                            self.doc.load(&name)?;
+                            break;
+                        }
+                        if let Err(e) = self.doc.delete_map(&name) {
+                            message(self.hwnd, &e.to_string(), MB_ICONERROR);
+                        }
                     }
                 }
             }

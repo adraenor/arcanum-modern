@@ -105,6 +105,7 @@ fn select_value(h: HWND, control: i32, choices: &[(u32, String)], value: i32) {
 enum Form {
     Name {
         mode: Option<u32>,
+        delete: bool,
         title: String,
         list: String,
         edit: String,
@@ -141,6 +142,7 @@ impl Form {
                 check,
                 start,
                 mode,
+                delete,
                 multiplayer: _,
                 names,
                 value,
@@ -154,7 +156,7 @@ impl Form {
                 label(h, 1094, value);
                 let open = title == "Open Map";
                 ShowWindow(GetDlgItem(h, 1109), if open { SW_SHOW } else { SW_HIDE });
-                enable(h, 1109, false);
+                enable(h, 1109, open && *delete && !names.is_empty());
                 enable(h, 1094, !open);
                 ShowWindow(GetDlgItem(h, 1097), SW_HIDE);
                 if !check.is_empty() {
@@ -485,6 +487,7 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, w: usize, l: isize) -> isize
             return 1;
         }
     } else if id != IDOK
+        && !(id == 1109 && matches!(*form, Form::Name { delete: true, .. }))
         && !(id == 1075 && matches!(*form, Form::Script(_)))
         && !(id == 1083 && matches!(*form, Form::Sector { cmd: 40159, .. }))
     {
@@ -492,6 +495,11 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, w: usize, l: isize) -> isize
     }
     match form.accept(h) {
         Ok(()) => {
+            if let Form::Name { mode, .. } = &mut *form {
+                if id == 1109 {
+                    *mode = Some(1109);
+                }
+            }
             if id == 1075 {
                 if let Form::Script(s) = &mut *form {
                     s.change_number();
@@ -609,6 +617,7 @@ impl Editor {
         };
         let form = Form::Name {
             mode: (cmd == 40179).then_some(0),
+            delete: cmd == 40004 && !self.doc.campaign(),
             title: r.text(title),
             list: r.text(list),
             edit: r.text(edit),
@@ -880,8 +889,15 @@ impl Editor {
             }
         }
         let status = batch_dialog::Status::show(self.hwnd, &self.reference, "");
-        let progress = |s: &str, i, n| status.set(&format!("{s}  {i}/{n}"));
         let d = &mut self.doc;
+        let progress = |_: &str, i, n| {
+            if i == n {
+                // A later town can fail after earlier plans were published.
+                d.pending_pack = true;
+            } else {
+                status.set(&map::townmaps::progress_text(&self.reference.bytes, i, n));
+            }
+        };
         let dir = d.root.join("modules").join(&d.module);
         if let Some((x, y)) = point {
             map::townmaps::generate_one(
@@ -909,6 +925,7 @@ pub(super) unsafe fn check_start(
     let r = &editor.reference;
     let form = RefCell::new(Form::Name {
         mode: Some(0),
+        delete: false,
         title: r.text(0x178d50),
         list: r.text(0x178d40),
         edit: r.text(0x178d2c),

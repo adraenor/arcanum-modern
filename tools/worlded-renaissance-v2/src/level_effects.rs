@@ -75,8 +75,8 @@ impl Modifier {
             "%" => self.percent = self.percent.saturating_add(value),
             "*" => self.multiply = self.multiply.saturating_mul(value),
             "/" if value != 0 => self.divide = self.divide.saturating_mul(value),
-            "min" => self.min = Some(self.min.unwrap_or(i32::MIN).max(value)),
-            "max" => self.max = Some(self.max.unwrap_or(i32::MAX).min(value)),
+            "min" => self.min = Some(self.min.unwrap_or(i32::MIN).max(value)).filter(|&n| n != -1),
+            "max" => self.max = Some(self.max.unwrap_or(i32::MAX).min(value)).filter(|&n| n != -1),
             _ => {}
         }
     }
@@ -156,6 +156,15 @@ impl Effects {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn minus_one_clears_an_effect_bound() {
+        let mut effects = Effects::default();
+        effects.parse("alignment min -1, aptitude max -1, damage max 4, damage max -1");
+        assert_eq!(effects.stats[19].apply(-50), -50);
+        assert_eq!(effects.stats[16].apply(50), 50);
+        assert_eq!(effects.stats[9].apply(8), 8);
+    }
 
     #[test]
     fn stacks_effects_before_applying_operations_in_engine_order() {

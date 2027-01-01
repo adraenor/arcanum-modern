@@ -377,16 +377,7 @@ impl Editor {
         }
         m.set_sector_properties(a, x, y, p)?;
         if cmd == 1083 {
-            map::townmaps::generate_one(
-                m,
-                a,
-                &d.root.join("modules").join(&d.module),
-                x,
-                y,
-                &d.view,
-                |_, _, _| {},
-            )?;
-            d.pending_pack = true;
+            self.start_townmaps(Some((x, y)), true)?;
         }
         Ok(())
     }

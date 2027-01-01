@@ -501,12 +501,7 @@ impl Editor {
             }
             (Action::Townmaps(Prompt::Overwrite), false)
             | (Action::Townmaps(Prompt::Replace), true) => {
-                let d = &mut self.d;
-                let dir = d.root.join("modules").join(&d.module);
-                let n = map::townmaps::generate(&mut d.assets, &dir, yes, |_, _, _| {})?;
-                d.pending_pack |= n > 0;
-                self.dirty = true;
-                self.status.clear();
+                self.start_townmaps(None, yes)?;
             }
             _ => {}
         }
@@ -796,6 +791,8 @@ impl Editor {
         let mut ok = false;
         let mut cancel = false;
         let mut open = true;
+        let mut delete = false;
+        let editable = !self.d.campaign();
         let mut mode = None;
         egui::Window::new(title)
             .title_bar(false)
@@ -852,7 +849,14 @@ impl Editor {
                 );
                 ok |= accept;
                 if load {
-                    button(ui, rect(o, 218, 179, 68, 24), "Delete Map", false, false);
+                    delete = button(
+                        ui,
+                        rect(o, 218, 179, 68, 24),
+                        "Delete Map",
+                        editable && !list.is_empty(),
+                        false,
+                    )
+                    .clicked();
                 }
                 let r = rect(o, 8, 219, 278, 24);
                 bevel(ui, r, true);
@@ -923,6 +927,13 @@ impl Editor {
             }
             if id == 40006 {
                 self.pending = None;
+            }
+            return;
+        }
+        if delete {
+            match self.d.delete_map(&control.name) {
+                Ok(()) => control.init_name = true,
+                Err(e) => self.status = e.to_string(),
             }
             return;
         }

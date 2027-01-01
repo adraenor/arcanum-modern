@@ -128,7 +128,7 @@ impl Assets {
                     }
                 }
                 if let Some(path) = entries.get(&module) {
-                    assets.loose(path, "")?;
+                    assets.module_files(path)?;
                 }
             }
         }
@@ -181,6 +181,59 @@ impl Assets {
         result
     }
 
+    pub(crate) fn forget_map(&mut self, name: &str) {
+        let prefix = format!("maps/{}/", name.to_lowercase());
+        self.files.retain(|p, _| !p.starts_with(&prefix));
+    }
+
+    // Apply directory tombstones before loose files. A new map with
+    // the same name must not inherit sectors from the archived one.
+    fn module_files(&mut self, root: &Path) -> Result<()> {
+        let maps = root.join("maps");
+        if maps.is_dir() && !maps.is_symlink() {
+            for entry in fs::read_dir(maps)? {
+                let entry = entry?;
+                if let Some(name) =
+                    key(&entry.file_name().to_string_lossy()).strip_suffix(".map.del")
+                {
+                    if entry.file_type()?.is_file() && crate::map::valid_name(name) {
+                        self.forget_map(name);
+                    }
+                }
+            }
+        }
+        // A regenerated plan is sparse. Empty tiles have no BMP and
+        // must not fall through to a previous version in the DAT.
+        let plans = root.join("townmap");
+        if plans.is_dir() && !plans.is_symlink() {
+            let replaced = root.join(".worlded-townmaps-replaced").is_file();
+            let mut complete = std::collections::HashSet::new();
+            for entry in fs::read_dir(plans)? {
+                let entry = entry?;
+                if !entry.file_type()?.is_dir() {
+                    continue;
+                }
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if entry.path().join(format!("{name}.tmi")).is_file()
+                    && entry.path().join(format!("{name}000000.bmp")).is_file()
+                {
+                    complete.insert(name.to_lowercase());
+                }
+            }
+            self.files.retain(|key, _| {
+                let Some((name, file)) = key
+                    .strip_prefix("townmap/")
+                    .and_then(|path| path.split_once('/'))
+                else {
+                    return true;
+                };
+                !(replaced || complete.contains(name))
+                    || !crate::map::townmaps::generated(name, file)
+            });
+        }
+        self.loose(root, "")
+    }
+
     fn loose(&mut self, root: &Path, prefix: &str) -> Result<()> {
         for entry in fs::read_dir(root)? {
             let entry = entry?;
@@ -189,6 +242,12 @@ impl Assets {
                 continue;
             }
             let kind = entry.file_type()?;
+            if kind.is_file()
+                && ((prefix == "maps/" && name.ends_with(".map.del"))
+                    || (prefix.is_empty() && name == ".worlded-townmaps-replaced"))
+            {
+                continue;
+            }
             if kind.is_dir() {
                 self.loose(&entry.path(), &format!("{prefix}{name}/"))?;
             } else if kind.is_file() {

@@ -752,3 +752,49 @@ pub(crate) fn select_picture(edit: &mut Instance, id: i32, art: i32) -> Result<(
         _ => unreachable!(),
     }
 }
+
+#[cfg(test)]
+mod selector_tests {
+    use super::*;
+    #[test]
+    fn original_property_selectors_are_not_number_fields() {
+        let mut controls = std::collections::BTreeSet::new();
+        for kind in 0..=17 {
+            let numbers = numbers(kind);
+            for (anchor, id, _, _, _) in selectors(kind) {
+                assert!(
+                    !numbers.iter().any(|&(a, n, _)| a == anchor || n == id),
+                    "{kind}: {anchor} / {id}"
+                );
+                controls.insert(id);
+            }
+        }
+        // 0055A950 dispatches these controls to 0055F000..0055F960.
+        assert_eq!(
+            controls.into_iter().collect::<Vec<_>>(),
+            [
+                7000, 7001, 7053, 7056, 7057, 7069, 7070, 7071, 7072, 7073, 7092, 7094, 7099, 7137,
+                7171, 7176, 7177, 7178, 7179, 7186, 7187, 7190, 7191, 7192, 7193
+            ]
+        );
+    }
+
+    #[test]
+    #[ignore = "requires local Arcanum game data"]
+    fn installed_property_choices() -> Result<()> {
+        let mut a = Assets::open(
+            std::path::Path::new(&std::env::var("WORLDED_GAME")?),
+            "Arcanum",
+        )?;
+        for kind in [2, 5, 6, 7, 13, 16] {
+            for (_, id, _, _, source) in selectors(kind) {
+                let (rows, _) = source.rows(&mut a, |_| String::new());
+                ensure!(
+                    rows.values().any(|s| !s.trim().is_empty()),
+                    "No names for {kind} / {id}"
+                );
+            }
+        }
+        Ok(())
+    }
+}

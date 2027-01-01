@@ -43,17 +43,9 @@ pub fn start_map(assets: &mut Assets) -> Result<Option<String>> {
     }))
 }
 
-fn update(input: &[u8], name: &str, x: i32, y: i32, start: bool) -> Result<(i32, Vec<u8>)> {
-    ensure!(
-        valid_name(name) && !name.contains([',', '{', '}']) && name.trim() == name,
-        "Invalid map name"
-    );
-    let mut text = WINDOWS_1252
-        .decode_without_bom_handling(input)
-        .0
-        .into_owned();
+fn entries(text: &str) -> Result<BTreeMap<i32, std::ops::Range<usize>>> {
     let mut ranges = BTreeMap::new();
-    let mut tail = text.as_str();
+    let mut tail = text;
     while let Some((_, rest)) = tail.split_once('{') {
         let (key, rest) = rest.split_once('}').context("Truncated MapList key")?;
         tail = rest;
@@ -71,6 +63,118 @@ fn update(input: &[u8], name: &str, x: i32, y: i32, start: bool) -> Result<(i32,
             );
         }
     }
+    Ok(ranges)
+}
+
+// 0040DF00 and 00470340. Leave a reusable record in the registry so
+// that the map numbers stored in other maps keep their meaning.
+pub(crate) fn delete(assets: &mut Assets, dir: &Path, info: &MapInfo) -> Result<()> {
+    ensure!(
+        valid_name(&info.name) && !dir.is_symlink() && !dir.parent().is_some_and(Path::is_symlink),
+        "Invalid module path"
+    );
+    let rules = dir.join("rules");
+    let file = dir.join(FILE);
+    ensure!(
+        !rules.is_symlink() && !file.is_symlink(),
+        "Linked map registry"
+    );
+    let updated = if info.id > 0 {
+        let bytes = if file.try_exists()? {
+            fs::read(&file)?
+        } else {
+            assets.read(FILE)?
+        };
+        let mut text = WINDOWS_1252
+            .decode_without_bom_handling(&bytes)
+            .0
+            .into_owned();
+        let range = entries(&text)?
+            .remove(&(info.id + 4999))
+            .context("Map is no longer registered")?;
+        ensure!(
+            text[range.clone()]
+                .split(',')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_lowercase()
+                == info.name.to_lowercase(),
+            "Map number has changed"
+        );
+        text.replace_range(range, &format!("{TOMBSTONE}, 0, 0"));
+        let (encoded, _, errors) = WINDOWS_1252.encode(&text);
+        ensure!(!errors, "MapList requires Windows-1252");
+        fs::create_dir_all(&rules)?;
+        Some(encoded.into_owned())
+    } else {
+        None
+    };
+    let maps = dir.join("maps");
+    ensure!(!maps.is_symlink(), "Linked maps directory");
+    fs::create_dir_all(&maps)?;
+    let mut folder = None;
+    for entry in fs::read_dir(&maps)? {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy().to_lowercase() == info.name.to_lowercase() {
+            ensure!(
+                entry.file_type()?.is_dir() && folder.is_none(),
+                "Ambiguous or linked map folder"
+            );
+            folder = Some(entry.path());
+        }
+    }
+    let marker = maps.join(format!("{}.map.del", info.name.to_lowercase()));
+    ensure!(!marker.is_symlink(), "Linked map marker");
+    let existed = marker.try_exists()?;
+    if existed {
+        ensure!(marker.is_file(), "Invalid map marker");
+    }
+    // Move the loose directory out of the map list before committing the MES.
+    let staging = tempfile::tempdir_in(dir)?;
+    let old = staging.path().join("old");
+    if let Some(path) = &folder {
+        fs::rename(path, &old)?;
+    }
+    let result = (|| -> Result<()> {
+        if !existed {
+            write_file(marker.clone(), &[])?;
+        }
+        if let Some(data) = updated {
+            write_file(file.clone(), &data)?;
+            assets.index_registry(file);
+        }
+        Ok(())
+    })();
+    if let Err(e) = result {
+        if !existed {
+            let _ = fs::remove_file(&marker);
+        }
+        if let Some(path) = folder {
+            if let Err(err) = fs::rename(&old, path) {
+                let saved = staging.keep();
+                bail!(
+                    "Cannot restore map: {err}. Files retained in {}",
+                    saved.display()
+                );
+            }
+        }
+        return Err(e);
+    }
+    assets.forget_map(&info.name);
+    Ok(())
+}
+
+fn update(input: &[u8], name: &str, x: i32, y: i32, start: bool) -> Result<(i32, Vec<u8>)> {
+    ensure!(
+        valid_name(name) && !name.contains([',', '{', '}']) && name.trim() == name,
+        "Invalid map name"
+    );
+    let mut text = WINDOWS_1252
+        .decode_without_bom_handling(input)
+        .0
+        .into_owned();
+    let ranges = entries(&text)?;
     let mut id = None;
     let mut deleted = None;
     let mut edits = Vec::new();

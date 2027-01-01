@@ -376,31 +376,29 @@ impl Map {
                 stock.insert(assets, owner, proto, None)?;
             }
         }
+        // Rebuild stack references before choosing a weapon. 0048E0A0
+        // reads the critter's linked stack, even with duplicate ammo piles.
+        if field == 238 {
+            for f in 232..=236 {
+                owner.set_ref(f, [0; 24])?;
+            }
+            for (_, item) in &stock.items {
+                if let Some((_, link)) = stack_fields(item) {
+                    owner.set_ref(link, item.object_id())?;
+                }
+            }
+        }
         if owner.obj.kind == 16 {
             stock.equip(assets, owner)?;
         }
         let mut items = Vec::with_capacity(stock.items.len());
         let mut rows = Vec::new();
-        if field == 238 {
-            for f in 232..=236 {
-                owner.set_ref(f, [0; 24])?;
-            }
-        }
         for (path, item) in stock.items {
             if matches!(item.source, Target::Detached) {
                 ensure!(
                     !files.contains(&path) && !changes.writes.contains_key(&path),
                     "duplicate item GUID"
                 );
-            }
-            if field == 238 {
-                match item.obj.kind {
-                    8 => owner.set_ref(232, item.object_id())?,
-                    6 if (0..4).contains(&item.get(143)) => {
-                        owner.set_ref(233 + item.get(143) as usize, item.object_id())?
-                    }
-                    _ => {}
-                }
             }
             items.push(Item {
                 id: item.object_id(),
@@ -682,25 +680,50 @@ impl Stock {
         self.swap(assets, owner, slot, current, Some(index))
     }
 
+    fn ammunition(&self, owner: &Instance, kind: i32) -> i32 {
+        if !(0..4).contains(&kind) {
+            return 0;
+        }
+        let Some(id) = owner
+            .reference(233 + kind as usize)
+            .filter(|id| *id != [0; 24])
+        else {
+            return 0;
+        };
+        self.items
+            .iter()
+            .find(|(_, item)| item.obj.kind == 6 && item.get(143) == kind && item.object_id() == id)
+            .map_or(0, |(_, item)| item.get(142))
+    }
+
     // 0048dd70 processes all nine slots, rings included. A valid equipped
     // armor item wins a tie. Weapons are compared anew on every pass.
     fn equip(&mut self, assets: &mut Assets, owner: &mut Instance) -> Result<()> {
         let training = Training::read(owner, assets);
+        // Use allocation order as the stable handle order for weapon ties.
+        // Moving an item to a new slot changes its list index.
+        let order: std::collections::HashMap<_, _> = self
+            .items
+            .iter()
+            .enumerate()
+            .map(|(i, (key, _))| (key.clone(), i))
+            .collect();
         for slot in 1000..=1008 {
-            let current = self.items.iter().position(|(_, i)| i.get(94) == slot);
-            if current.is_some_and(|i| self.items[i].1.defaults.is_none()) {
-                continue;
-            }
-            let worn = self.worn();
+            let mut current = self.items.iter().position(|(_, i)| i.get(94) == slot);
             let mut best = None;
-            if slot != 1004 {
-                if let Some(i) = current {
-                    let previous = &self.items[i].1;
-                    if can_wield(assets, owner, previous, slot, &worn) {
-                        best = Some((i64::from(worth(previous)), i));
-                    }
+            if let Some(i) = current {
+                let previous = &self.items[i].1;
+                if previous.defaults.is_none() {
+                    continue;
+                }
+                if !can_wield(assets, owner, previous, slot, &self.worn()) {
+                    self.swap(assets, owner, slot, current, None)?;
+                    current = self.items.iter().position(|(_, i)| i.get(94) == slot);
+                } else if slot != 1004 {
+                    best = Some((i64::from(worth(previous)), i));
                 }
             }
+            let worn = self.worn();
             for (index, (_, item)) in self.items.iter().enumerate() {
                 if item.defaults.is_none() || !can_wield(assets, owner, item, slot, &worn) {
                     continue;
@@ -708,12 +731,7 @@ impl Stock {
                 let score = if slot == 1004 {
                     let ammo = item.get(125);
                     let need = item.get(126);
-                    if ammo != 10000
-                        && need > 0
-                        && !self.items.iter().any(|(_, a)| {
-                            a.obj.kind == 6 && a.get(143) == ammo && a.get(142) >= need
-                        })
-                    {
+                    if ammo != 10000 && self.ammunition(owner, ammo) < need {
                         continue;
                     }
                     training.weapon_score(item)?
@@ -723,7 +741,12 @@ impl Stock {
                     }
                     i64::from(worth(item))
                 };
-                if best.is_none_or(|(v, _)| score > v || (score == v && slot == 1004)) {
+                if best.is_none_or(|(v, i)| {
+                    score > v
+                        || (score == v
+                            && slot == 1004
+                            && order[&self.items[index].0] > order[&self.items[i].0])
+                }) {
                     best = Some((score, index));
                 }
             }
@@ -1034,6 +1057,44 @@ mod tests {
         npc.set(218, 0)?;
         update_appearance(&mut npc, &stock.worn(), 1004)?;
         assert_eq!(npc.obj.art, 0x28000000);
+        npc.set(218, 0x40000)?;
+        let mut ammo = mock(6, 0x60000000)?;
+        ammo.current.header[28] = 2;
+        ammo.set(143, 1)?;
+        ammo.set(142, 10)?;
+        stock.items.push(("spare".into(), ammo.clone()));
+        ammo.current.header[36] = 1;
+        ammo.set(142, 0)?;
+        npc.set_ref(234, ammo.object_id())?;
+        stock.items.push(("linked".into(), ammo));
+        assert_eq!(stock.ammunition(&npc, 1), 0);
+        stock.equip(&mut assets, &mut npc)?;
+        assert_eq!(
+            stock
+                .worn()
+                .iter()
+                .find(|i| i.get(94) == 1004)
+                .unwrap()
+                .get(125),
+            10000
+        );
+        stock
+            .items
+            .iter_mut()
+            .find(|(k, _)| k == "linked")
+            .unwrap()
+            .1
+            .set(142, 1)?;
+        stock.equip(&mut assets, &mut npc)?;
+        assert_eq!(
+            stock
+                .worn()
+                .iter()
+                .find(|i| i.get(94) == 1004)
+                .unwrap()
+                .get(125),
+            1
+        );
         fs::remove_dir_all(&root)?;
         Ok(())
     }

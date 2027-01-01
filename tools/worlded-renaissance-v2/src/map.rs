@@ -1056,7 +1056,7 @@ impl JumpEntry {
 }
 
 pub struct Map {
-    opened: std::time::Instant,
+    pub(crate) opened: std::time::Instant,
     pub info: MapInfo,
     pub width: i32,
     pub height: i32,

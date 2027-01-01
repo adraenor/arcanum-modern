@@ -136,7 +136,7 @@ impl Assets {
             ensure!(replace, "Archive exists");
             source.mount(&dest)?;
         }
-        source.loose(&folder, "")?;
+        source.module_files(&folder)?;
         let deleted: Vec<_> = source
             .files
             .keys()

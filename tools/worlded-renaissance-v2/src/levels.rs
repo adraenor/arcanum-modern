@@ -1094,6 +1094,20 @@ mod tests {
         assert_eq!(effective_skill(&obj, &mut a, 2), 11);
         assert_eq!(effective_skill(&obj, &mut a, 13), 7);
         assert_eq!(effective_skill(&obj, &mut a, 16), 0);
+        // Poison reduces DX before the leg injury and the speed multiplier.
+        obj.set(218, 0x400)?;
+        assert_eq!(effective(&obj, &mut a, 11), 8);
+        obj.sector_aptitude = -12;
+        assert_eq!(effective(&obj, &mut a, 16), -17);
+        let followers = effective(&obj, &mut a, 15);
+        for rank in 1..=3 {
+            basic[11] = rank << 6;
+            write(&mut obj, 221, &basic)?;
+            assert_eq!(
+                effective(&obj, &mut a, 15),
+                followers + i32::from(rank >= 2)
+            );
+        }
         obj.set_array(228, &[])?;
         obj.set(218, 0x8000)?;
         assert_eq!(effective_skill(&obj, &mut a, 2), 20);

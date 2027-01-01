@@ -161,6 +161,8 @@ mod classic;
 mod commands;
 #[path = "inspector.rs"]
 mod inspector;
+#[path = "townmap_dialog.rs"]
+mod townmap_dialog;
 fn pixels(w: usize, h: usize, data: &[u32]) -> egui::ColorImage {
     egui::ColorImage {
         size: [w, h],
@@ -235,6 +237,7 @@ struct Editor {
     canvas: Option<TextureHandle>,
     mini: Option<TextureHandle>,
     pending: Option<Action>,
+    exporting: Option<townmap_dialog::Export>,
     save_name: String,
     status: String,
     location: Tile,
@@ -341,6 +344,7 @@ impl Editor {
             canvas: None,
             mini: None,
             pending: None,
+            exporting: None,
             save_name: String::new(),
             status: String::new(),
             location,
@@ -1094,6 +1098,9 @@ impl Editor {
         }
     }
     fn draw(&mut self, ctx: &Ctx) {
+        if self.poll_townmaps(ctx) {
+            return;
+        }
         if ctx.input(|i| i.viewport().close_requested())
             && !self.allow_close
             && (self.has_edits() || self.d.pending_pack)
@@ -1105,6 +1112,13 @@ impl Editor {
         self.classic(ctx);
         self.dialog(ctx);
         self.draw_listing(ctx);
+        if let Some(job) = &mut self.exporting {
+            job.background = ctx.graphics(|g| {
+                g.get(egui::LayerId::background())
+                    .cloned()
+                    .unwrap_or_default()
+            });
+        }
     }
 }
 fn update_texture(ui: &Ui, tex: &mut Option<TextureHandle>, name: &str, image: egui::ColorImage) {

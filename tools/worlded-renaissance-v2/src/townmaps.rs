@@ -31,6 +31,18 @@ impl Prompt {
     }
 }
 
+pub(crate) fn progress_text(data: &[u8], index: usize, count: usize) -> String {
+    let template = data
+        .get(0x17718c..)
+        .and_then(|b| std::ffi::CStr::from_bytes_until_nul(b).ok())
+        .and_then(|s| s.to_str().ok())
+        .filter(|s| s.contains("%d"))
+        .unwrap_or("Generating townmap images.\n\nSaving %d of %d...");
+    template
+        .replacen("%d", &index.to_string(), 1)
+        .replacen("%d", &count.to_string(), 1)
+}
+
 fn sectors(map: &mut Map, assets: &mut Assets) -> Result<Sectors> {
     let mut ids = map.explicit.clone();
     ids.extend(
@@ -342,6 +354,15 @@ fn has_detail(pixels: &[u32]) -> bool {
     pixels.iter().any(|&p| p != 0 && p != 255 && p != first)
 }
 
+pub(crate) fn generated(name: &str, file: &str) -> bool {
+    file.strip_prefix(name).is_some_and(|suffix| {
+        suffix == ".tmi"
+            || suffix
+                .strip_suffix(".bmp")
+                .is_some_and(|v| v.len() >= 6 && v.bytes().all(|c| c.is_ascii_digit()))
+    })
+}
+
 fn directory(path: &Path) -> Result<()> {
     if !path.try_exists()? {
         fs::create_dir(path)?;
@@ -435,10 +456,7 @@ impl<F: FnMut(&str, usize, usize)> Generator<'_, F> {
                 for entry in fs::read_dir(&target)? {
                     let entry = entry?;
                     let file = entry.file_name().to_string_lossy().to_lowercase();
-                    let numbered = file
-                        .strip_prefix(&prefix)
-                        .and_then(|v| v.strip_suffix(".bmp"))
-                        .is_some_and(|v| v.len() >= 6 && v.bytes().all(|c| c.is_ascii_digit()));
+                    let numbered = file.ends_with(".bmp") && generated(&prefix, &file);
                     if numbered && !files.contains(&file) && entry.file_type()?.is_file() {
                         fs::remove_file(entry.path())?;
                     }
@@ -498,11 +516,50 @@ fn generate_maps(
             if !seen.insert(name.to_lowercase()) {
                 continue;
             }
-            if !overwrite && module_dir.join("townmap").join(name).try_exists()? {
+            if !overwrite
+                && (module_dir.join("townmap").join(name).try_exists()?
+                    || !assets.list(&format!("townmap/{name}/")).is_empty())
+            {
                 continue;
             }
             generator.write(&mut map, assets, &index, seed, name, lighting)?;
             count += 1;
+        }
+    }
+    if overwrite {
+        // 004142E0 clears the old plans. Only remove generated files and
+        // only after every replacement succeeded. Keep custom illustrations.
+        let base = module_dir.join("townmap");
+        if base.try_exists()? || !assets.list("townmap/").is_empty() {
+            directory(&base)?;
+            for entry in fs::read_dir(&base)? {
+                let entry = entry?;
+                let town = entry.file_name().to_string_lossy().to_lowercase();
+                if !entry.file_type()?.is_dir() || seen.contains(&town) {
+                    continue;
+                }
+                let folder = entry.path();
+                directory(&folder)?;
+                let files = fs::read_dir(&folder)?.collect::<std::io::Result<Vec<_>>>()?;
+                if !files.iter().any(|e| {
+                    e.file_name().to_string_lossy().to_lowercase() == format!("{town}.tmi")
+                }) {
+                    continue;
+                }
+                for file in files {
+                    let filename = file.file_name().to_string_lossy().to_lowercase();
+                    if file.file_type()?.is_file() && generated(&town, &filename) {
+                        fs::remove_file(file.path())?;
+                    }
+                }
+                if fs::read_dir(&folder)?.next().is_none() {
+                    fs::remove_dir(&folder)?;
+                }
+            }
+            super::write_file(module_dir.join(".worlded-townmaps-replaced"), &[])?;
+            if count == 0 {
+                (generator.progress)("", 0, 0);
+            }
         }
     }
     Ok(count)
@@ -874,12 +931,32 @@ mod tests {
         fs::write(folder.join("City000399.bmp"), b"stale")?;
         fs::write(folder.join("manual.bmp"), b"keep")?;
         map.save(&module)?;
+        fs::write(
+            module.join("rules/maplist.mes"),
+            b"{5000}{test, 65, 65, Type: START_MAP}",
+        )?;
+        let orphan = module.join("townmap/Old");
+        fs::create_dir(&orphan)?;
+        fs::write(orphan.join("Old.tmi"), [0; 48])?;
+        fs::write(orphan.join("Old000000.bmp"), b"obsolete")?;
+        fs::write(orphan.join("manual.bmp"), b"custom")?;
+        Assets::pack_module(&root, "demo", false)?;
         let mut assets = Assets::open(&root, "demo")?;
         assert_eq!(generate(&mut assets, &module, false, |_, _, _| {})?, 0);
         assert!(folder.join("City000399.bmp").exists());
         assert_eq!(generate(&mut assets, &module, true, |_, _, _| {})?, 1);
         assert!(!folder.join("City000399.bmp").exists());
         assert_eq!(fs::read(folder.join("manual.bmp"))?, b"keep");
+        assert!(!orphan.join("Old.tmi").exists());
+        assert_eq!(fs::read(orphan.join("manual.bmp"))?, b"custom");
+        Assets::pack_module(&root, "demo", true)?;
+        fs::rename(&module, root.join("loose"))?;
+        let packed = Assets::open(&root, "demo")?;
+        assert!(packed.contains("townmap/City/City000000.bmp"));
+        assert!(!packed.contains("townmap/City/City000399.bmp"));
+        assert!(!packed.contains("townmap/Old/Old.tmi"));
+        assert!(packed.contains("townmap/Old/manual.bmp"));
+        assert!(!packed.contains(".worlded-townmaps-replaced"));
         fs::remove_dir_all(&root)?;
         Ok(())
     }

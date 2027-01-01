@@ -7,14 +7,16 @@ static bool fight_log_offered(void) {return log_count || tactical_active();}
 
 static SDL_FRect fight_log_button(void)
 {
-    return (SDL_FRect){(canvas_w-980)/2,bottom_bar_rect(0,0,0,0).y-38,190,30};
+    /* During turns the points of whoever acts begin beside it. */
+    return (SDL_FRect){(canvas_w-980)/2,bottom_bar_rect(0,0,0,0).y-38,combat_points_rect().w>0?164:190,30};
 }
 
-/* The gap between the button and the bar belongs to the interface: a click that
- * just misses the button must not send anybody there. */
+/* The gaps between the button, the points and the bar belong to the interface:
+ * a click that just misses the button must not send anybody there. */
 static SDL_FRect fight_log_button_area(void)
 {
-    SDL_FRect r=fight_log_button();
+    SDL_FRect r=fight_log_button(),points=combat_points_rect();
+    if(points.w>0)r.w=fmaxf(r.w,points.x-r.x);
     r.h=fmaxf(r.h,bottom_bar_rect(0,0,0,0).y-r.y);
     return r;
 }

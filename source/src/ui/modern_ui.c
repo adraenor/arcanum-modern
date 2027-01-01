@@ -185,6 +185,8 @@ static bool enabled, in_game, hud, journal, searching, dirty;
 /* Keep the modern input layer active and classic bars suppressed while hidden. */
 static bool hud_hidden;
 static bool click_captured;
+/* Whoever took a press is owed its release, whatever other buttons do meanwhile. */
+static Uint32 world_buttons,hud_buttons;
 static bool menu_suspended;
 static const int options_actions[]={407,406,408,409,418};
 static int options_tab=-1;
@@ -277,6 +279,7 @@ static bool panels_action(int action);
 static bool tactical_active(void);
 static bool maintained_region(float x,float y);
 static bool party_region(float x,float y);
+static int64_t party_aimed(void);
 static int hit(float x,float y);
 static void draw_tactical_spells(void);
 static bool selector_item_binding(int action,int64_t* item,int* spell);
@@ -844,6 +847,8 @@ static void hud_panel(SDL_FRect rect)
     }
 }
 
+static float hover_panel_clear(SDL_FRect notice);
+
 /* Size short HUD hints from the visible glyphs, not a fixed-height plaque. */
 static void hud_control_hint(const char* label,SDL_FRect anchor,float center_x,float max_width)
 {
@@ -853,6 +858,7 @@ static void hud_control_hint(const char* label,SDL_FRect anchor,float center_x,f
     float y=anchor.y>canvas_h/2?anchor.y-height-6:anchor.y+anchor.h+6;
     SDL_FRect tip={fmaxf(8,fminf(canvas_w-width-8,center_x-width/2)),
         fmaxf(8,fminf(canvas_h-height-8,y)),width,height};
+    if(anchor.y>canvas_h/2)tip.y=hover_panel_clear(tip);
     hud_panel(tip);
     button_label(0,label,(SDL_FRect){tip.x+12,tip.y+10,tip.w-24,tip.h-20},true,GOLD);
 }
@@ -1835,6 +1841,7 @@ static int menu_paragraph(const char* text,SDL_FRect rect,int offset,SDL_Color c
 static int menu_paragraph_aligned(const char* text,SDL_FRect rect,int offset,SDL_Color color,bool align_center);
 static int text_paragraph(int font,float line_height,const char* text,SDL_FRect rect,int offset,SDL_Color color,bool align_center);
 static bool draw_portrait(int number,SDL_FRect rect);
+static bool hud_fixed_region(float x,float y);
 static bool hud_region(float x,float y);
 static SDL_FRect bottom_bar_rect(float x,float y,float w,float h);
 /* Size of the log window chosen by dragging its borders; 0 for the usual one. */
@@ -1926,6 +1933,7 @@ static void draw_quickslot_item(Hotkey* hk, SDL_FRect r)
     if (hk->count >= 0) draw_quickslot_count(hk->count, r);
 }
 
+#include "modern_hit_target.inc"
 #include "modern_bottom_bar.inc"
 
 static void draw_hud(void)
@@ -3671,7 +3679,8 @@ static void draw_maintained_spells(void)
     bool integrated=!tactical_active();
     int page_size=integrated?3:5;
     if(integrated && slots<3)slots=3;
-    if(!slots)return;
+    /* An empty list would only hide the fight. */
+    if(!slots || (!integrated && !maintained_count))return;
     int pages=(slots+page_size-1)/page_size;if(maintained_page>=pages)maintained_page=pages-1;
     int visible=slots-maintained_page*page_size;if(visible>page_size)visible=page_size;
     float width=190+visible*46+(pages>1?62:0),x=(canvas_w-width)/2,y=82;
@@ -3758,7 +3767,8 @@ static void draw_quest_tracker(void)
 }
 
 
-static bool hud_region(float x,float y)
+/* Bars, portraits and the log, without the information panel. */
+static bool hud_fixed_region(float x,float y)
 {
     if(hud_hidden)return false;
     if(fight_log_region(x,y))return true;
@@ -3767,6 +3777,10 @@ static bool hud_region(float x,float y)
     if(tactical_active())return tactical_region(x,y);
     return inside(top_bar_rect(0,0,TOP_BAR_SOURCE_WIDTH,TOP_BAR_SOURCE_HEIGHT),x,y)
         || inside(bottom_bar_rect(0,0,BOTTOM_BAR_SOURCE_WIDTH,BOTTOM_BAR_SOURCE_HEIGHT),x,y);
+}
+static bool hud_region(float x,float y)
+{
+    return hud_fixed_region(x,y) || (!hud_hidden && hover_panel_covers(x,y));
 }
 
 #include "modern_tutorial_lessons.inc"
@@ -3856,6 +3870,7 @@ static void draw_gameplay_hud(void)
     if(hud && !journal && !panel)draw_fight_log();
     draw_party();
     draw_quest_tracker();
+    if(show_bars && tactical_active())draw_tactical_order_hint();
 }
 
 static void render_overlay(SDL_Renderer* target)
@@ -3910,7 +3925,7 @@ static void render_overlay(SDL_Renderer* target)
     if(!menu && item_menu_valid()){button_overflow_hint[0]=0;draw_item_menu();}
     else if(key_edit<0 && !*button_overflow_hint && !tutorial_pad_visible)for(int i=button_count-1;i>=0;i--)if(inside(buttons[i].rect,mouse_x,mouse_y)) {
         int action=buttons[i].action,binding=key_for_action(action);char hint[256]="";
-        action_binding_hint(binding,!gamepad.active,hint,sizeof(hint));
+        if(!combat_control_has_hint(action))action_binding_hint(binding,!gamepad.active,hint,sizeof(hint));
         if(*hint)hud_control_hint(hint,buttons[i].rect,mouse_x,450);
         break;
     }
@@ -4105,6 +4120,13 @@ static void toggle_hud(void)
 
 #include "modern_view_slide.inc"
 
+static void world_button_press(const SDL_Event* event,bool consumed)
+{
+    if(event->type!=SDL_EVENT_MOUSE_BUTTON_DOWN)return;
+    Uint32 button=SDL_BUTTON_MASK(event->button.button);
+    world_buttons=consumed?world_buttons&~button:world_buttons|button;
+}
+
 static bool handle_event(SDL_Event* event)
 {
     if(modern_pad_event(&gamepad,event))return true;
@@ -4130,6 +4152,7 @@ static bool handle_event(SDL_Event* event)
     }
     bool consumed = camera_consumed || view_slide_event(event) || handle_ui_event(event);
     if (consumed && event->type == SDL_EVENT_KEY_DOWN && valid_key) captured_keys[key] = true;
+    world_button_press(event, consumed);
     if (!consumed && event->type == SDL_EVENT_MOUSE_MOTION) pad_owns_pointer = false;
     return consumed;
 }
@@ -4231,6 +4254,7 @@ static bool handle_ui_event(SDL_Event* event)
     if(!menu && panels_event(event))return true;
     if(!menu && party_event(event))return true;
     if(!menu && !hud_hidden && hud && !journal && !native_panel() && fight_log_event(event))return true;
+    if(combat_panel_escape(event))return true;
     if(world_zoom_event(event))return true;
     if(!menu && (!visible() || (!hud && !journal))) return false;
     int ww,wh;SDL_GetWindowSize(window,&ww,&wh);
@@ -4247,6 +4271,10 @@ static bool handle_ui_event(SDL_Event* event)
     if(event->type==SDL_EVENT_MOUSE_BUTTON_DOWN || event->type==SDL_EVENT_MOUSE_BUTTON_UP) {
         mouse_x=event->button.x*canvas_w/ww;mouse_y=event->button.y*canvas_h/wh;
         bool over=menu || journal || (hud && hud_region(mouse_x,mouse_y));
+        Uint32 mask=SDL_BUTTON_MASK(event->button.button);
+        bool world=!event->button.down && (world_buttons&mask),swallowed=!event->button.down && (hud_buttons&mask);
+        if(event->button.down && over)hud_buttons|=mask;else hud_buttons&=~mask;
+        if(!event->button.down)world_buttons&=~mask;
         if(event->button.down && over) {
             tactical_pressed_actor=combat_input_actor();
             click_captured=true;pressed_button=event->button.button;pressed_action=hit(mouse_x,mouse_y);
@@ -4260,7 +4288,7 @@ static bool handle_ui_event(SDL_Event* event)
             }
             return true;
         }
-        if(!event->button.down && click_captured) {
+        if(!event->button.down && click_captured && !world) {
             int released_action=hit(mouse_x,mouse_y);
             if(released_action>=300 && released_action<320)released_action=300+(released_action-300)%10+hotbar_offset();
             if(event->button.button==pressed_button && pressed_action==released_action
@@ -4270,7 +4298,7 @@ static bool handle_ui_event(SDL_Event* event)
             }
             pressed_action=-1;click_captured=false;return true;
         }
-        return menu || journal;
+        return menu || journal || (swallowed && !world);
     }
     if(menu) {
         MainMenuWindowType type=mainmenu_ui_window_type_get();
@@ -4488,6 +4516,7 @@ static bool modern_ui_start(void)
         if(top_bar_texture)SDL_SetTextureScaleMode(top_bar_texture,SDL_SCALEMODE_LINEAR);
     }
     bottom_bar_load();
+    combat_icons_load();
     sheet_art_load();
     inventory_rack=panel_texture_load("modern-ui/inventory-rack.png",1254,1254,
         modern_inventory_rack_png,modern_inventory_rack_png_size);
@@ -5009,6 +5038,7 @@ void modern_ui_exit(void)
     SDL_DestroyTexture(top_bar_texture);top_bar_texture=NULL;
     SDL_DestroyTexture(bottom_bar_texture);bottom_bar_texture=NULL;
     for(int i=0;i<2;i++){SDL_DestroyTexture(bottom_bar_liquid[i]);bottom_bar_liquid[i]=NULL;}
+    combat_icons_free();
     SDL_DestroyTexture(pad_marks);pad_marks=NULL;
     SDL_DestroyTexture(pad_wheel_texture);pad_wheel_texture=NULL;
     pad_silhouette_reset();

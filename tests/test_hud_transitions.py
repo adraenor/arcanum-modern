@@ -64,6 +64,7 @@ static void draw_maintained_spells(void) { overlays++; }
 static void draw_fight_log(void) { overlays++; }
 static void draw_party(void) { overlays++; }
 static void draw_quest_tracker(void) { overlays++; }
+static void draw_tactical_order_hint(void) { assert(tactical && bars); }
 """ + tick + draw + r"""
 typedef struct { bool consumed; } TigMessage;
 static bool (*intgame_dialog_process_event_func)(TigMessage*);

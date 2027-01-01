@@ -23,7 +23,7 @@ menu_paragraph = '{return menu_paragraph_aligned(text,rect,offset,color,false);}
 paragraph = 'static int text_paragraph(int font,float line_height,const char* text,SDL_FRect rect,int offset,SDL_Color color,' + cut(modern, 'bool align_center)\n{\n    int row=0', menu_paragraph) + menu_paragraph
 lines = '\n'.join(line for line in modern.splitlines() if line.startswith('static float text_line_height('))
 storage = 'static bool tactical_log_open;'
-entries = (ui / 'modern_log.inc').read_text() + cut(combat, '/* The history belongs to one game session. */', 'void modern_combat_rejected(')
+entries = (ui / 'modern_log.inc').read_text() + cut(combat, '/* The history belongs to one game session. */', '/* The last order the engine refused')
 panel = (ui / 'modern_fight_log.inc').read_text().replace('#include "modern_log_size.inc"', (ui / 'modern_log_size.inc').read_text())
 bar_rect = '\n'.join(line for line in bar.splitlines() if line.startswith('#define BOTTOM_BAR_')) + '\n' + cut(
     bar, 'static SDL_FRect bottom_bar_rect(', 'static SDL_FRect bottom_bar_message_rect(')
@@ -97,7 +97,7 @@ static float hints_end;static float pad_hints_bottom(void){return hints_end;}
 static bool hud_hidden;
 static bool journal;static int elsewhere;static int native_panel(void){return elsewhere;} /* A panel or a conversation is open. */
 static bool tactical_active(void){return turn_based;}
-''' + lines + '\n' + paragraph + bar_rect + storage + entries + panel + r'''
+''' + lines + '\n' + paragraph + bar_rect + 'static SDL_FRect combat_points_rect(void){return turn_based?(SDL_FRect){(canvas_w-640)/2,bottom_bar_rect(0,0,0,0).y-37,640,38}:(SDL_FRect){0};}\n' + storage + entries + panel + r'''
 static void draw(void){button_count=drawn_count=mark_count=rules=0;draw_fight_log();}
 static SDL_FRect find(int action){
     for(int i=0;i<button_count;i++)if(buttons[i].action==action)return buttons[i].rect;
@@ -136,18 +136,19 @@ static void contents(void){
 }
 
 static void window_(void){
-    /* Nothing between the button and the bar lets a click through. */
+    /* Nothing between the button, the points and the bar lets a click through. */
     for(int turns=0;turns<2;turns++)for(canvas_w=1280;canvas_w<=1920;canvas_w+=320) {
         turn_based=turns;tactical_log_open=false;
         SDL_FRect b=fight_log_button();float bar=bottom_bar_rect(0,0,0,0).y;
         fresh();turn_based=turns;if(!turns){assert(!fight_log_region(b.x+5,b.y+5) && fight_log_top()==bar);log_append(LOG_ENTRY_NPC,"","x");}
         assert(fight_log_top()<bar && fight_log_top()-26+10<b.y); /* Long descriptions end above the button. */
-        for(float y=b.y;y<bar;y+=.5f)for(float x=b.x;x<b.x+b.w;x+=.5f)assert(fight_log_region(x,y));
-        assert(!fight_log_region(b.x-1,b.y+5) && !fight_log_region(b.x+5,b.y-1) && !fight_log_region(b.x+5,bar+1) && !fight_log_region(b.x+b.w+1,b.y+5));
+        for(float y=b.y;y<bar;y+=.5f)for(float x=b.x;x<(turns?combat_points_rect().x:b.x+b.w);x+=.5f)assert(fight_log_region(x,y));
+        assert(!fight_log_region(b.x-1,b.y+5) && !fight_log_region(b.x+5,b.y-1) && !fight_log_region(b.x+5,bar+1));
+        if(!turns)assert(!fight_log_region(b.x+b.w+1,b.y+5));
     }
     fresh();canvas_w=1600;scale_text(100);
     /* Turns always have the button; otherwise it appears with the first line. */
-    draw();assert(!button_count);turn_based=true;draw();assert(button_count==1);modern_combat_log(1,"Dodge!");
+    draw();assert(!button_count);turn_based=true;draw();assert(button_count==1 && find(1106).x+find(1106).w<(canvas_w-640)/2);modern_combat_log(1,"Dodge!");
     turn_based=false;draw();assert(button_count==1);
     SDL_FRect strip=find(1106);assert(fight_log_region(strip.x+5,strip.y+5) && !fight_log_region(strip.x+5,strip.y-50));
     /* The window keeps its place and size at every text size, and shows as many lines as fit. */
@@ -367,7 +368,7 @@ with tempfile.TemporaryDirectory(prefix='arcanum-combat-log-') as folder:
 assert 'tactical_log_append' not in combat and 'tactical_lines' not in combat and 'draw_tactical_log' not in modern
 
 # Clicks over the log are HUD clicks, and the log sees the wheel before the zoom.
-assert 'if(fight_log_region(x,y))return true;' in cut(modern, 'static bool hud_region(float x,float y)\n{', '\n}')
+assert 'if(fight_log_region(x,y))return true;' in cut(modern, 'static bool hud_fixed_region(float x,float y)\n{', '\n}')
 events = cut(modern, 'static bool handle_ui_event(SDL_Event* event)\n{', '\n}')
 assert events.index('fight_log_event(event)') < events.index('world_zoom_event(event)')
 

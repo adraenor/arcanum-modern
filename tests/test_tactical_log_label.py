@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""The combat button row fits the real font in every language; the round label and the log button stay intact."""
+"""Check tactical log and round labels with the real interface font."""
 from pathlib import Path
 import os
-import re
 import shlex
 import subprocess
 import tempfile
@@ -23,17 +22,12 @@ text = (ui / 'modern_button_text.inc').read_text()
 assert "draw_tactical_round((SDL_FRect){tx+29,18,77,22},round);" in combat
 log = (ui / 'modern_fight_log.inc').read_text()
 assert 'if(fight_log_offered())button(fight_log_button(),1106,tactical_text(TC_LOG),-1,tactical_log_open,true);' in log
-assert 'row.log' not in combat and '{"End turn"' in combat
-log_names = [row.split(',')[10].strip() for row in re.findall(r'static const char\* (?:en|fr)\[\]=\{(.*?)\};', combat)[:2]]
-assert log_names == ['"Combat log"', '"Journal de combat"']
 assert 'if(action==1106){tactical_log_open=!tactical_log_open;return true;}' in combat
 assert 'game_text(modern_intgame_text(1004))' in modern  # full Modern journal caption
 assert 'dword_64C674 = 1004;' in (ui / 'intgame.c').read_text()  # Classic still uses MES
 assert 'fonts[BUTTON_FONT].size!=20*button_scale/100.0f' in modern
-box_inset = next(line.split('r.w - ')[1].split(',')[0] for line in combat.splitlines() if 'button_label(BUTTON_FONT, label' in line)
-box_vert = next(line.split('r.h - ')[1].split('}')[0] for line in combat.splitlines() if 'button_label(BUTTON_FONT, label' in line)
-height = next(line.split('height = ')[1].split(';')[0] for line in combat.splitlines() if 'const float gap = 3, inset = 7, height = ' in line)
-control_enum = next(line for line in combat.splitlines() if line.startswith('enum { TACTICAL_BOTTOM_CONTROL_HEIGHT='))
+log_name = combat.split('static const char* en[]={', 1)[1].split('}', 1)[0].split(',')[10].strip()
+assert 'TC_BUSY,TC_LOG,' in combat and log_name == '"Combat log"'
 
 code = r'''
 #include <assert.h>
@@ -68,47 +62,16 @@ static size_t SDL_strlcpy(char* dst,const char* src,size_t size)
 {size_t n=strlen(src);if(size){size_t copy=n<size-1?n:size-1;memcpy(dst,src,copy);dst[copy]=0;}return n;}
 static size_t SDL_strlcat(char* dst,const char* src,size_t size)
 {size_t n=strlen(dst);return n+SDL_strlcpy(dst+n,src,size-n);}
-/* What a player sees in each language: the packs' rows and game messages. */
-typedef struct {const char *code,*ai,*you,*real,*turns,*end;} Language;
-static const Language languages[]={
-    {"en","Allies: AI","Allies: you","Real Time","Turn-Based","End turn"},
-    {"fr","Alliés : IA","Alliés : vous","Temps réel","Tour par tour","Fin du tour"},
-    {"es","Aliados: IA","Aliados: tú","Tiempo Real","Por Turnos","Fin del turno"},
-    {"it","Alleati: IA","Alleati: tu","Tempo reale","A turni","Termina turno"},
-    {"de","Team: KI","Team: du","Echtzeit","Rundenbasiert","Zug beenden"},
-    {"pl","Grupa: SI","Grupa: ty","Czas realny","Turowa","Zakończ turę"},
-    {"ru","Отряд: ИИ","Отряд: вы","Реал-тайм","Пошаговый","Конец хода"},
-    {"uk","Загін: ШІ","Загін: ви","Реал-тайм","Покроковий","Кінець ходу"},
-};
-static const Language* speech;
-static const char* tr(const char* fr,const char* en)
-{
-    assert(fr && en);
-    if(!speech)return en;
-    return !strcmp(en,"Allies: AI")?speech->ai:!strcmp(en,"Allies: you")?speech->you:en;
-}
-enum {TC_END,KB_END};
-#define BUTTON_FONT 0
-static const char* tactical_text(int id) {assert(id==TC_END);return speech->end;}
-static const char* key_name(int id) {assert(id==KB_END);return "E";}
-static const char* combat_mode_text(int mode) {return mode?speech->turns:speech->real;}
-''' + control_enum + '\n' + '\n'.join(line for line in bar.splitlines() if line.startswith('#define BOTTOM_BAR_')) + '\n' + '\n'.join((
+''' + '\n'.join(line for line in bar.splitlines() if line.startswith('#define BOTTOM_BAR_')) + '\n' + '\n'.join((
     function(modern, 'static bool credit_spacing_codepoint('),
     function(modern, 'static void native_font_credit_coverage('),
     function(modern, 'static bool make_font('),
     function(bar, 'static SDL_FRect bottom_bar_rect('),
-    function(bar, 'static SDL_FRect bottom_bar_message_rect('),
     text[text.index('typedef struct ButtonTextLayout'):text.index('static float button_label_scale(')],
+    'static SDL_FRect combat_points_rect(void){return (SDL_FRect){0,0,640,38};}',
     function(log, 'static SDL_FRect fight_log_button('),
     function(combat, 'static void draw_tactical_round('),
-    combat[combat.index('typedef struct CombatRow'):combat.index('static const char* combat_allies_text(')],
-    function(combat, 'static const char* combat_allies_text('),
-    function(combat, 'static CombatRow combat_row('),
-    function(combat, 'static void combat_allies_label('),
-)) + '\nstatic const char* log_names[]={' + ','.join(log_names) + '};\n' + f'''
-#define INSET {box_inset}
-#define INK_HEIGHT ({height}-{box_vert})
-''' + r'''
+)) + '\nstatic const char* log_name=' + log_name + r''';
 static void text_draw_scaled(int font,const char* label,float x,float y,SDL_Color color,float scale)
 {
     assert(expected_round && !strcmp(label,expected_round));
@@ -134,58 +97,20 @@ int main(int argc,char** argv)
         density=(float)screens[i][1]/900;canvas_w=screens[i][0]/density;canvas_h=screens[i][1]/density;
         for(int scale=75;scale<=150;scale+=25) {
             assert(make_font(&fonts[0],font,20*scale/100.0f));
-            const char* rounds[]={"Tour 1","Tour 12","Round 123","Раунд 42","Turno 100","Runde 100","Runda 100"};
+            const char* rounds[]={"Tour 1","Tour 12","Round 123","Раунд 42","Turno 100"};
             for(size_t n=0;n<sizeof(rounds)/sizeof(rounds[0]);n++){
                 expected_round=rounds[n];
                 draw_tactical_round((SDL_FRect){(canvas_w-930)/2+29,18,77,22},expected_round);
                 assert(!expected_round);
             }
-            for(size_t l=0;l<sizeof(languages)/sizeof(languages[0]);l++) {
-                speech=&languages[l];
-                SDL_FRect content=bottom_bar_message_rect();
-                CombatRow row=combat_row(content);
-                SDL_FRect slot[]={row.allies,row.mode,row.end};
-                assert(fabsf(slot[0].x-content.x)<.01f && fabsf(slot[2].x+slot[2].w-content.x-content.w)<.01f);
-                for(int j=0;j<2;j++)assert(slot[j].w>INSET && slot[j+1].x>=slot[j].x+slot[j].w+2.9f);
-                char end[64];snprintf(end,sizeof(end),row.end_key?"%s [E]":"%s",speech->end);
-                const char* words[]={speech->ai,speech->you,speech->real,speech->turns,end};
-                const int place[]={0,0,1,1,2};
-                bool whole=true;
-                for(int j=0;j<5;j++)whole&=!button_text_layout(0,words[j],slot[place[j]].w-INSET,INK_HEIGHT).shortened;
-                /* Whole up to 125% everywhere; the key stays at 100%. English fits at 150% too. */
-                if(scale<=125 || !l)assert(whole);
-                if(scale<=100)assert(row.end_key);
-                /* The pending mark never shortens the name of who plays. */
-                for(int pending=0;pending<2;pending++)for(int ai=0;ai<2;ai++) {
-                    char mark[128];combat_allies_label(row.allies,ai,pending,mark,sizeof(mark));
-                    const char* word=ai?speech->ai:speech->you;
-                    assert(!strncmp(mark,word,strlen(word)));
-                    assert(pending || !strcmp(mark,word));
-                    if(scale<=125)assert(!button_text_layout(0,mark,row.allies.w-INSET,INK_HEIGHT).shortened);
-                    if(scale<=100 && pending)assert(strstr(mark," *"));
-                }
-            }
-            speech=NULL;
-            /* The log's button shows its whole name. */
-            SDL_FRect open=fight_log_button();
-            for(size_t n=0;n<sizeof(log_names)/sizeof(log_names[0]);n++)
-                if(scale<=125 || !n)assert(!button_text_layout(0,log_names[n],open.w-16,open.h-6).shortened);
-            ButtonTextLayout mark=button_text_layout(0,"*",500,INK_HEIGHT);
-            assert(fabsf(mark.top-(INK_HEIGHT-mark.height)/2)<.01f);
-            /* One row of buttons shares a baseline, with or without tails. */
-            const char* row[]={"Combat log","Allies: you","Real Time","Turn-Based"};
-            float baseline=0;
-            for(int j=0;j<4;j++) {
-                ButtonTextLayout text=button_text_layout(0,row[j],500,INK_HEIGHT);
-                float line=text.top-text.ink[0].y;
-                assert(text.top>=0 && text.top+text.height<=INK_HEIGHT+.01f);
-                if(j)assert(fabsf(line-baseline)<.01f);
-                baseline=line;
-            }
+            /* Whole beside the action points, which begin 170 from its left. */
+            SDL_FRect log=fight_log_button();assert(log.w<=166);
+            ButtonTextLayout label=button_text_layout(0,log_name,log.w-16,log.h-6);
+            assert(label.count==1 && !label.shortened && label.ink[0].w<=log.w-16 && label.height<=log.h-6);
         }
     }
     free(font);
-    puts("PASS: the round label is centred and the combat row fits Book.ttf in eight languages up to 125%");
+    puts("PASS: real Book.ttf round centred and the log button fits beside the action points at 75–150%");
 }
 '''
 

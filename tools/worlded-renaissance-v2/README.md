@@ -107,6 +107,13 @@ Use navigation keys outside text fields. Hold a number to pan even when the
 key has a bookmark. When objects are selected, **Alt+Arrow** adjusts their
 pixel offsets.
 
+In **Overview**, **Nearby** shows up to nine sectors around the camera.
+The yellow outline shows the viewport. In authored sectors, roofs appear
+in terracotta, walls in ivory, portals in turquoise and NPCs in orange.
+**Whole map** highlights populated sectors in teal over the base terrain.
+Use **Expand** for a larger view.
+Click or drag to move the camera. **Alt+Left** returns to the previous view.
+
 In the campaign, **World map** or **Ctrl+M** opens the atlas. Click a marker,
 or search by name and press **Enter**. Double-click empty space to go to a
 sector. Use the wheel to zoom around the pointer.

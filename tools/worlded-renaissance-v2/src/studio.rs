@@ -11,6 +11,8 @@ mod construction;
 mod decor;
 #[path = "library.rs"]
 mod library;
+#[path = "overview.rs"]
+mod overview;
 #[path = "plot.rs"]
 mod plot;
 #[path = "problems.rs"]
@@ -107,6 +109,7 @@ pub(super) struct Workspace {
     pub terrain: terrain_tool::TerrainTool,
     tile: Option<Tile>,
     wide_map: bool,
+    overview: overview::Overview,
     layer_tab: bool,
     pub listing_draft: Option<map::updates::housing::Listing>,
     plot: plot::Guide,
@@ -145,6 +148,7 @@ impl Workspace {
         self.selection = Default::default();
         self.terrain = Default::default();
         self.cam = Default::default();
+        self.overview = Default::default();
         self.tile = None;
         self.gesture = false;
         self.query.clear();
@@ -1473,42 +1477,6 @@ impl Editor {
                     self.overview(ui);
                 }
             });
-    }
-    fn overview(&mut self, ui: &mut Ui) {
-        let (Some(tex), Some(m)) = (&self.mini, &self.d.map) else {
-            return;
-        };
-        let w = ui.available_width().clamp(110., 620.);
-        let (area, r) = ui.allocate_exact_size(vec2(w, w * 0.78), egui::Sense::click_and_drag());
-        show_texture(ui, tex, area);
-        let v = &self.d.view;
-        let w = v.width as i32;
-        let h = v.height as i32;
-        let points = [(0, 0), (w, 0), (w, h), (0, h)].map(|(u, t)| {
-            let (x, y) = v.pick(u, t);
-            area.min
-                + area.size() * vec2(1. - x as f32 / m.width as f32, y as f32 / m.height as f32)
-        });
-        ui.painter()
-            .with_clip_rect(area)
-            .add(egui::Shape::closed_line(
-                points.to_vec(),
-                egui::Stroke::new(1.5_f32, Color32::YELLOW),
-            ));
-        if let Some(p) = r
-            .interact_pointer_pos()
-            .filter(|_| r.clicked() || r.dragged())
-        {
-            if r.clicked() || r.drag_started() {
-                self.studio.cam.remember(&self.d);
-            }
-            let pos = (p - area.min) / area.size();
-            self.d.center(
-                ((1. - pos.x) * m.width as f32) as i32,
-                (pos.y * m.height as f32) as i32,
-            );
-            self.dirty = true;
-        }
     }
     fn activity(&mut self, ui: &mut Ui) {
         ui.set_min_height(ui.available_height());

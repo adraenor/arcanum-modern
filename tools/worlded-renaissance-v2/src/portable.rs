@@ -773,8 +773,10 @@ impl Editor {
                 };
                 let m = d.map.as_mut().unwrap();
                 update_texture(ui, &mut self.canvas, "map", image);
-                let mini = d.renderer.minimap(m, &mut d.assets, &d.view, 156, 153);
-                update_texture(ui, &mut self.mini, "overview", pixels(156, 153, &mini));
+                if !self.modern {
+                    let mini = d.renderer.minimap(m, &mut d.assets, &d.view, 156, 153);
+                    update_texture(ui, &mut self.mini, "overview", pixels(156, 153, &mini));
+                }
                 ui.ctx().request_repaint();
             }
             self.dirty = false;

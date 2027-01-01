@@ -112,9 +112,16 @@ typedef struct SheetDetail {
 } SheetDetail;
 
 static SheetDetail sheet_preview={-1,0,-1};
+static struct {
+    int64_t obj;
+    int index,points;
+    Uint64 started;
+    bool displayed;
+} sheet_warning;
 
 static void sheet_select_detail(int category,int index)
 {
+    sheet_warning.obj=0;
     sheet_preview.category=-1;
     sheet_detail_category=category;sheet_detail_index=index;
     sheet_degree=-1;description_scroll=0;
@@ -126,6 +133,7 @@ static void sheet_hover_detail(SDL_FRect row,int category,int index,int degree)
 {
     if(gamepad.active || !inside(row,mouse_x,mouse_y))return;
     if(sheet_preview.category==category && sheet_preview.index==index && sheet_preview.degree==degree)return;
+    if(category!=1 || sheet_warning.index!=index)sheet_warning.obj=0;
     sheet_preview=(SheetDetail){category,index,degree};
     description_scroll=0;
 }
@@ -458,6 +466,73 @@ static void sheet_schemes(int64_t obj,SDL_FRect board)
     sheet_readout(1,page,sheet_rect(board,560,344,120,29),true,SHEET_IVORY);
 }
 
+static SkillProgress sheet_progress(int64_t obj,int index)
+{
+    int skill=sheet_skills[index];
+    if(index>=BASIC_SKILL_COUNT)skill+=BASIC_SKILL_COUNT;
+    return skill_progress(obj,skill);
+}
+
+static bool sheet_needs_warning(int64_t obj,SkillProgress p)
+{
+    return p.required && !p.gain && stat_level_get(obj,p.stat)>=p.required
+        && stat_level_get(obj,STAT_UNSPENT_POINTS)>0;
+}
+
+static bool sheet_warning_active(int64_t obj,int index,SkillProgress p)
+{
+    return sheet_warning.obj==obj && sheet_warning.index==index && sheet_warning.points==p.points
+        && SDL_GetTicks()-sheet_warning.started<8000 && sheet_needs_warning(obj,p);
+}
+
+static void sheet_adjust_selected(int category,int index,int direction)
+{
+    message_text[0]=0;
+    if(category==1 && direction>0 && modern_charedit_editable()) {
+        int64_t obj=modern_charedit_object();
+        SkillProgress p=sheet_progress(obj,index);
+        bool confirm=sheet_warning.displayed && sheet_warning_active(obj,index,p);
+        sheet_select_detail(category,index);
+        if(!confirm && sheet_needs_warning(obj,p)) {
+            sheet_warning.obj=obj;
+            sheet_warning.index=index;
+            sheet_warning.points=p.points;
+            sheet_warning.started=SDL_GetTicks();
+            sheet_warning.displayed=false;
+            return;
+        }
+    } else sheet_select_detail(category,index);
+    modern_charedit_adjust(category,index,direction);
+}
+
+static void sheet_skill_detail(int64_t obj,int index,const char* label,const char* description,char* detail,size_t size)
+{
+    SkillProgress p=sheet_progress(obj,index);
+    char summary[512],next[512]="";
+    snprintf(summary,sizeof(summary),tr("Points investis %d/5 · Rang %d/20 · Modificateur %+d",
+        "Points spent %d/5 · Rank %d/20 · Modifier %+d"),p.points,p.rank,p.modifier);
+    if(p.required) {
+        snprintf(next,sizeof(next),tr("Point suivant · %s %d minimum · Gain %+d",
+            "Next point · Requires %s %d · Gain %+d"),game_text(stat_name(p.stat)),p.required,p.gain);
+    }
+    const char* warning="";
+    if(sheet_warning_active(obj,index,p)) {
+        warning=tr("Aucun gain immédiat. Répétez l’action pour dépenser le point.",
+            "No immediate gain. Repeat the action to spend the point.");
+        sheet_warning.displayed=true;
+    } else sheet_warning.obj=0;
+    snprintf(detail,size,"%s%s%s\n%s\n%s%s%s",warning,*warning?"\n":"",label,summary,next,*next?"\n":"",description);
+}
+
+static void sheet_requirement(int64_t obj,int stat,int minimum,SDL_FRect rect)
+{
+    const char* name=stat_short_name(stat);
+    char text[128];
+    snprintf(text,sizeof(text),"%s %d",game_text(name && *name?name:stat_name(stat)),minimum);
+    SDL_Color color=stat_level_get(obj,stat)<minimum?(SDL_Color){255,137,108,255}:SHEET_GOLD;
+    sheet_readout(0,text,rect,true,color);
+}
+
 static void sheet_skills_panel(int64_t obj,SDL_FRect board)
 {
     const int group_x[]={524,578,632,687};
@@ -477,7 +552,8 @@ static void sheet_skills_panel(int64_t obj,SDL_FRect board)
         sheet_item(obj,1,index,&label,&description,&value);
         int skill=sheet_skills[index];
         int training=index<12?basic_skill_training_get(obj,skill):tech_skill_training_get(obj,skill);
-        int effective=index<12?basic_skill_level(obj,skill):tech_skill_level(obj,skill);
+        SkillProgress progress=sheet_progress(obj,index);
+        int effective=progress.rank;
         int y=126+66*row;
         SDL_FRect r=sheet_rect(board,515,y,213,56);
         sheet_region(r,660+row);
@@ -486,7 +562,8 @@ static void sheet_skills_panel(int64_t obj,SDL_FRect board)
         bool active=gamepad.active && sheet_detail_category==1 && sheet_detail_index==index;
         if (active || inside(r, mouse_x, mouse_y)) fill(r, (SDL_Color) { 255, 190, 90, active ? 52 : 30 });
         char caption[512];snprintf(caption,sizeof(caption),"%s%s%s",label,training?" · ":"",training?game_text(training_name(training)):"");
-        sheet_readout(2,caption,sheet_rect(board,520,y+2,166,18),false,active?SHEET_GOLD:SHEET_IVORY);
+        sheet_readout(2,caption,sheet_rect(board,520,y+2,progress.required?119:166,18),false,active?SHEET_GOLD:SHEET_IVORY);
+        if(progress.required)sheet_requirement(obj,progress.stat,progress.required,sheet_rect(board,641,y+2,45,18));
         snprintf(caption,sizeof(caption),"%d / 5",value);
         sheet_readout(0,caption,sheet_rect(board,688,y+2,36,18),true,SHEET_IVORY);
         if(tube) {
@@ -506,7 +583,7 @@ static void sheet_skills_panel(int64_t obj,SDL_FRect board)
         }
         sheet_adjust_button(sheet_rect(board,521,y+21,29,30),600+row*2,625,editable);
         sheet_adjust_button(sheet_rect(board,695,y+21,29,30),601+row*2,624,
-            editable && stat_level_get(obj,STAT_UNSPENT_POINTS)>0);
+            editable && progress.required && stat_level_get(obj,STAT_UNSPENT_POINTS)>0);
     }
 }
 
@@ -569,7 +646,22 @@ static void sheet_degrees(int64_t obj,SDL_FRect board)
             title_rect.h/=2;
             button_label(0,items,(SDL_FRect){title_rect.x,title_rect.y+title_rect.h,title_rect.w,title_rect.h},false,MENU_IVORY);
         }
-        button_label(0,title,title_rect,false,color);
+        if(tech) {
+            title_rect.w-=46*board.w/800;
+            sheet_requirement(obj,STAT_INTELLIGENCE,tech_degree_min_intelligence_get(i+1),
+                sheet_rect(board,681,y+1,45,components?14:height-2));
+        } else {
+            int spell=sheet_selected*5+i;
+            int stats[]={STAT_WILLPOWER,STAT_INTELLIGENCE,STAT_LEVEL};
+            int minimum[]={spell_min_willpower(spell),spell_min_intelligence(spell),spell_min_level(spell)};
+            int x=546;
+            title_rect.h/=2;
+            for(int j=0;j<3;j++)if(minimum[j]>0) {
+                sheet_requirement(obj,stats[j],minimum[j],sheet_rect(board,x,y+22,58,18));
+                x+=60;
+            }
+        }
+        sheet_readout(0,title,title_rect,false,color);
     }
 }
 
@@ -629,6 +721,7 @@ static void draw_character_sheet(void)
             description=game_text(spell_description(shown.index*5+shown.degree));
         }
         if(shown.category==0)SDL_strlcpy(detail,description,sizeof(detail));
+        else if(shown.category==1)sheet_skill_detail(obj,shown.index,label,description,detail,sizeof(detail));
         else if(shown.category==2 && shown.degree>=0) {
             char item1[2048]={0},item2[2048]={0};
             schematic_ui_learned_schematic_component_names(shown.index,shown.degree+1,item1,item2);

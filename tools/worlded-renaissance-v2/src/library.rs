@@ -163,7 +163,17 @@ impl Editor {
             )
             .on_hover_text("Ctrl + wheel");
         }
-        if prototypes {
+        if t == 2
+            && self
+                .studio
+                .decor
+                .controls(ui, &mut prefs.scatter, &shelf.group)
+        {
+            self.studio.decor.clear(&mut self.d.view);
+            self.d.view.placement = None;
+            self.dirty = true;
+        }
+        if prototypes && !self.studio.decor.active {
             ui.checkbox(&mut prefs.snap, "Snap to tile centre");
         }
         ui.horizontal(|ui| {
@@ -320,7 +330,7 @@ impl Editor {
 #[derive(Default)]
 pub(super) struct Shelf {
     pub global: bool,
-    group: String,
+    pub(super) group: String,
     draft: String,
 }
 impl Shelf {

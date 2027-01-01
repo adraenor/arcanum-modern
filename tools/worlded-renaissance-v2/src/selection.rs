@@ -460,6 +460,16 @@ impl Editor {
             );
         }
         let v = &self.d.view;
+        if v.top_down {
+            for o in &v.scenery_preview {
+                let (x, y) = v.origin(o.x, o.y);
+                painter.circle_filled(
+                    local((x + v.size() / 2, y + v.size() / 2)),
+                    (v.size() as f32 * scale * 0.28).max(2.),
+                    Color32::LIGHT_GREEN,
+                );
+            }
+        }
         if self.studio.checks.path.len() > 1 {
             let path = self
                 .studio

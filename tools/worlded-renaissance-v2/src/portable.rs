@@ -391,6 +391,7 @@ impl Editor {
         v.preview = None;
         v.placement = None;
         v.terrain_preview = None;
+        self.studio.decor.clear(v);
         v.facade = None;
         self.dirty = true;
     }
@@ -736,6 +737,9 @@ impl Editor {
                 .room
                 .leave(&mut self.d.view, active && mouse.primary_down())
         {
+            self.dirty = true;
+        }
+        if self.modern && !over && self.studio.decor.clear(&mut self.d.view) {
             self.dirty = true;
         }
         if self.modern && !over && self.d.view.placement.take().is_some() {

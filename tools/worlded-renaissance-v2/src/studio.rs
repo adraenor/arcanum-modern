@@ -7,6 +7,8 @@ mod atlas;
 mod autosave;
 #[path = "construction.rs"]
 mod construction;
+#[path = "decor.rs"]
+mod decor;
 #[path = "library.rs"]
 mod library;
 #[path = "problems.rs"]
@@ -43,6 +45,7 @@ pub(super) struct Preferences {
     right: f32,
     height: f32,
     pub snap: bool,
+    scatter: crate::commands_api::Scatter,
     names_from: Option<PathBuf>,
     groups: BTreeMap<String, BTreeSet<u32>>,
     favorites: BTreeSet<u32>,
@@ -70,6 +73,7 @@ impl Default for Preferences {
             height: 148.,
             snap: true,
             groups: Default::default(),
+            scatter: Default::default(),
             names_from: None,
             favorites: Default::default(),
             recent: vec![],
@@ -92,6 +96,7 @@ pub(super) struct Workspace {
     query: String,
     filter: usize,
     shelf: library::Shelf,
+    pub decor: decor::Brush,
     pub gesture: bool,
     selection: selection::SelectionState,
     pub terrain: terrain_tool::TerrainTool,
@@ -134,6 +139,7 @@ impl Workspace {
         self.gesture = false;
         self.query.clear();
         self.shelf = Default::default();
+        self.decor = Default::default();
     }
     pub fn has_edits(&self) -> bool {
         self.tabs.values().any(|t| t.map.has_edits())
@@ -233,6 +239,7 @@ impl Editor {
             "Finish the active edit first"
         );
         self.studio.room.reset(&mut self.d.view);
+        self.clear_drag();
         let d = &mut self.d;
         let next = if let Some(tab) = self.studio.tabs.remove(name) {
             tab
@@ -262,6 +269,7 @@ impl Editor {
             );
         }
         self.studio.host = None;
+        self.studio.decor = Default::default();
         self.studio.review = Default::default();
         self.studio.room = Default::default();
         d.view = next.view;
@@ -276,6 +284,7 @@ impl Editor {
     }
 
     fn tool(&mut self, t: usize) {
+        self.studio.decor = Default::default();
         self.studio.room.reset(&mut self.d.view);
         if let Some(tab) = TABS.iter().position(|(_, tools)| tools.contains(&t)) {
             self.studio.selection.reset_tool();
@@ -537,12 +546,21 @@ impl Editor {
         let t = self.palette.tool();
         let pos = self.d.view.pick(p.0, p.1);
         if !self.d.map.as_ref().is_some_and(|m| m.inside(pos.0, pos.1)) {
+            self.dirty |= self.studio.decor.clear(&mut self.d.view);
             if self.studio.gesture {
                 self.end_stroke(true);
             }
             return;
         }
         if !self.d.map.as_ref().is_some_and(|m| m.patrols.placing()) {
+            if t == 2 && self.studio.decor.active {
+                if let Err(e) = self.scatter_input(pos, mouse) {
+                    self.status = e.to_string();
+                    self.studio.decor.clear(&mut self.d.view);
+                    self.dirty = true;
+                }
+                return;
+            }
             if palette::tool_kind(t).is_some() {
                 if let Err(e) = self.placement_input(p, mouse, mods) {
                     self.status = format!("{e:#}");

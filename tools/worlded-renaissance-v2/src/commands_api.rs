@@ -20,6 +20,8 @@ use std::path::PathBuf;
 
 pub(crate) mod live;
 pub(crate) mod paint;
+mod scatter;
+pub use scatter::Scatter;
 mod transport;
 pub use paint::Shape;
 pub use transport::run;
@@ -251,6 +253,12 @@ pub enum Command {
         reset: Option<bool>,
         flags: Option<u32>,
         counters: Option<[u8; 4]>,
+    },
+    /// Paint a reproducible stroke using scenery IDs and a path of [x,y] tiles. Skips occupied tiles, blockers, jumps and scripted ground.
+    ScatterScenery {
+        path: Vec<Tile>,
+        prototypes: Vec<u32>,
+        brush: Option<Scatter>,
     },
     /// Place an object by prototype ID. Offset is a pixel pair.
     PlaceObject {
@@ -935,6 +943,7 @@ impl Session {
             | SetWaypoints { x, y, .. }
             | PlaceOpening { x, y, .. }
             | PlaceFacade { x, y, .. } => (*x, *y),
+            ScatterScenery { path, .. } => *path.first().context("No stroke points")?,
             BuildRoom { from, .. } => *from,
             _ => bail!("Not an edit"),
         };
@@ -1066,6 +1075,18 @@ impl Session {
                 )?;
             }
             RemoveLight { .. } => m.set_light(a, x, y, None)?,
+            ScatterScenery {
+                path,
+                prototypes,
+                brush,
+            } => {
+                let list = self.prototypes(a);
+                let items = brush
+                    .unwrap_or_default()
+                    .plan(m, a, &path, &prototypes, list)?;
+                ensure!(!items.is_empty(), "No eligible tiles in the stroke");
+                Scatter::apply(m, a, items)?;
+            }
             PlaceObject {
                 proto,
                 appearance,
@@ -1255,6 +1276,7 @@ impl Command {
             BuildRoom { .. } => "Build room",
             PlaceOpening { .. } => "Place opening",
             PlaceFacade { .. } => "Place facade",
+            ScatterScenery { .. } => "Paint scenery",
             PlaceObject { .. } => "Place object",
             MoveObject {
                 copy: Some(true), ..

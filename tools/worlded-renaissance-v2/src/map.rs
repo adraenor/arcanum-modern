@@ -2235,6 +2235,85 @@ mod tests {
     }
 
     #[test]
+    fn seeded_scenery_respects_spacing_and_is_one_undoable_stroke() -> Result<()> {
+        use crate::commands_api::{Command, Scatter, Session};
+        use crate::document::{Document, ScriptData};
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().join("data");
+        fs::create_dir_all(root.join("proto"))?;
+        fs::create_dir_all(root.join("terrain"))?;
+        fs::write(root.join("terrain/terrain.mes"), b"{0}{grass}")?;
+        for id in [4001, 4002] {
+            fs::write(
+                root.join(format!("proto/{id:06}tree.pro")),
+                instances::tests::prototype_bytes(3, id, 0x40000000)?,
+            )?;
+        }
+        let mut d = Document::open(tmp.path(), "demo")?;
+        d.select(Map::new(info("Forest"), 128, 128, 0)?, false);
+        let mut session = Session::default();
+        let m = d.map.as_mut().unwrap();
+        let a = &mut d.assets;
+        let library = crate::palette::objects(a);
+        let settings = Scatter {
+            radius: 4,
+            density: 100,
+            rotate: true,
+            spacing: 3,
+            seed: 42,
+        };
+        let ids = vec![4001, 4002];
+        let path = vec![(57, 62), (69, 62)];
+        m.place(a, 63, 62, 4001, 0x40000000)?;
+        ScriptData {
+            id: 5,
+            flags: 0,
+            counters: [0; 4],
+        }
+        .apply(m, a, 60, 61)?;
+        let plan = settings.plan(m, a, &path, &ids, &library)?;
+        let more = settings.plan(
+            m,
+            a,
+            &[(57, 62), (63, 62), (69, 62)],
+            &[4002, 4001],
+            &library,
+        )?;
+        assert_eq!(plan, more);
+        assert!(plan.iter().any(|o| o.proto == 4001) && plan.iter().any(|o| o.proto == 4002));
+        for (i, o) in plan.iter().enumerate() {
+            assert_ne!((o.x, o.y), (60, 61));
+            let spaced = |x: i32, y: i32| (o.x - x).pow(2) + (o.y - y).pow(2) >= 9;
+            assert!(spaced(63, 62) && plan[..i].iter().all(|other| spaced(other.x, other.y)));
+        }
+        let found = |d: &mut Document| {
+            plan.iter()
+                .filter(|o| {
+                    d.map
+                        .as_mut()
+                        .unwrap()
+                        .objects(&mut d.assets, o.x >> 6, o.y >> 6)
+                        .contains(o)
+                })
+                .count()
+        };
+        session.execute(
+            &mut d,
+            Command::ScatterScenery {
+                path,
+                prototypes: ids,
+                brush: Some(settings),
+            },
+        )?;
+        assert_eq!(found(&mut d), plan.len());
+        d.undo()?;
+        assert_eq!(found(&mut d), 0);
+        d.redo()?;
+        assert_eq!(found(&mut d), plan.len());
+        Ok(())
+    }
+
+    #[test]
     fn rejects_invalid_coordinates_dimensions_and_names() {
         for name in ["", "..", "maps/folder", r"..\Save", "map:stream", "a."] {
             assert!(Map::new(info(name), 128, 128, 0).is_err());

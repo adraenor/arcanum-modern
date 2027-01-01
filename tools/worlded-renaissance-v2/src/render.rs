@@ -46,6 +46,7 @@ pub struct View {
     pub hover: Option<(i32, i32)>,
     pub(crate) terrain_preview: Option<crate::map::ground::Plan>,
     pub placement: Option<crate::map::Placement>,
+    pub(crate) scenery_preview: Vec<Object>,
     pub hidden: Option<Selection>,
     pub preview: Option<Selection>,
     pub facade: Option<crate::map::eraser::Facade>,
@@ -88,6 +89,7 @@ impl Default for View {
             hover: None,
             terrain_preview: None,
             placement: None,
+            scenery_preview: vec![],
             hidden: None,
             preview: None,
             facade: None,
@@ -1088,6 +1090,14 @@ impl Renderer {
         if view.top_down {
             self.overhead_guides(view, bounds, &objects);
         } else {
+            if !townmap {
+                objects.extend(
+                    view.scenery_preview
+                        .iter()
+                        .filter(|o| view.visible_object(o))
+                        .copied(),
+                );
+            }
             order_objects(&mut objects, brush);
             self.objects(map, assets, view, objects);
             // 004856C9 draws patrols over objects and beneath roofs.
@@ -1342,9 +1352,10 @@ impl Renderer {
             {
                 continue;
             }
-            let ghost = matches!(view.placement,Some(crate::map::Placement::Object(brush,_)) if brush==obj)
-                && obj.blit_flags & 0x100 != 0
-                && obj.blit_alpha == 148;
+            let ghost = obj.blit_flags & 0x100 != 0
+                && obj.blit_alpha == 148
+                && (matches!(view.placement,Some(crate::map::Placement::Object(brush,_)) if brush==obj)
+                    || view.scenery_preview.contains(&obj));
             if !ghost {
                 self.pickable.push(obj);
             }

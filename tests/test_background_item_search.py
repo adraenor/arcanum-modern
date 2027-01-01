@@ -30,12 +30,12 @@ source = r'''
 #include <string.h>
 #define OBJ_HANDLE_NULL 0
 enum {OBJ_F_LOCATION=1,OBJ_F_ITEM_FLAGS,OBJ_F_DESCRIPTION,OIF_IDENTIFIED=8};
-enum {MENU_ROW=40,MENU_BUTTON=44,FIRST=6029,NAMES=6};
+enum {MENU_ROW=40,MENU_BUTTON=44,FIRST=6029,NAMES=7};
 typedef struct {float x,y,w,h;} SDL_FRect;
 typedef struct {unsigned char r,g,b,a;} SDL_Color;
 static const SDL_Color MUTED={1,1,1,1},GOLD={2,2,2,2},MENU_ROW_LINE={3,3,3,3};
-/* The names the installed French game gives; the last is written a + U+0302. */
-static const char* names[NAMES]={"Bâton","Épée","BÂTON FERRÉ","Baton de dynamite","Dague","Ba\xCC\x82ton de mage"};
+/* French and German item names, including a decomposed circumflex. */
+static const char* names[NAMES]={"Bâton","Épée","BÂTON FERRÉ","Baton de dynamite","Dague","Ba\xCC\x82ton de mage","Großes Rohr"};
 static char shown[7][64];
 static int labels,pager_page,pager_pages,background_text_field;
 static void SDL_strlcpy(char* a,const char* b,size_t n){assert(strlen(b)<n);memcpy(a,b,strlen(b)+1);}
@@ -84,13 +84,14 @@ static bool lists(const char* typed,const char* wanted)
 int main(void)
 {
     background_loadout_open(1);background_loadout_commit();
-    assert(lists("","012345"));
+    assert(lists("","0123456"));
     /* Typed without its accent, with it, in either case, or with the accent as a separate mark. */
     assert(lists("baton","0235"));assert(lists("Baton","0235"));
     assert(lists("bâton","0235"));assert(lists("BÂTON","0235"));
     assert(lists("ba\xCC\x82ton","0235"));
     assert(lists("epee","1"));assert(lists("ÉPÉE","1"));assert(lists("ferre","2"));
     assert(lists("baton de","35"));assert(lists("dynamité","3"));
+    assert(lists("gross","6"));assert(lists("GROẞ","6"));assert(lists("groy",""));
     /* No match: no row, and the page shown is the first one again. */
     background_item_page=5;assert(lists("batton",""));assert(background_item_page==0 && pager_page==0);
     background_item_page=5;assert(lists("dague","4"));assert(background_item_page==0);

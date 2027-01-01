@@ -343,3 +343,6 @@ with tempfile.TemporaryDirectory(prefix='renaissance-ui-test-') as directory:
     )
     assert 'scale 2: 900 by 620 units in 1800 by 1240 pixels, rows 6 -> 20, kept at scale 1' in result.stderr, result.stderr
     print('PASS: a 200% desktop scale doubles the window, not the layout; the window follows a change of scale')
+    assert 'scale fit: 1080p round trip, small desktop 855 by 589' in result.stderr, result.stderr
+    assert 'play' in result.stdout.splitlines(), result.stdout
+    print('PASS: moving to a smaller desktop preserves the preferred size on return and keeps Play reachable')

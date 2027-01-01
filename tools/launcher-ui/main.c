@@ -2,6 +2,7 @@
  * State is private UTF-8 text; stdout pipes actions and submitted feedback to the launcher. */
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include "window_fit.h"
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_ONLY_PNG
 #include "stb_image.h"
@@ -412,22 +413,43 @@ static bool update_layout(SDL_Window* window)
     return true;
 }
 
-// SDL keeps a window's pixels when it moves to a display with another scale.
-// Resize it so that the layout and the text keep their size on screen. The
-// center stays in place, so the window cannot fall back onto the display it left.
+static SDL_Rect window_area(SDL_Window* window)
+{
+    SDL_DisplayID display = SDL_GetDisplayForWindow(window);
+    SDL_Rect work;
+    if (!SDL_GetDisplayUsableBounds(display,&work) && !SDL_GetDisplayBounds(display,&work))
+        work = (SDL_Rect){0,0,1000,760};
+    int top, left, bottom, right;
+    SDL_GetWindowBordersSize(window,&top,&left,&bottom,&right);
+    return launcher_client_area(work,top,left,bottom,right);
+}
+
 static float layout_scale = 1;
-static void follow_display_scale(SDL_Window* window)
+// Remember the requested size only while the launcher is constrained. A manual
+// resize on the smaller display replaces it on the next move.
+static SDL_Point fitted;
+static SDL_FPoint preferred;
+static void follow_display_scale(SDL_Window* window, SDL_Rect area)
 {
     float scale = window_scale(window);
-    int x, y, w, h;
-    if (scale == layout_scale || !SDL_GetWindowSize(window,&w,&h)) return;
-    int width = (int)(w*scale/layout_scale + .5f), height = (int)(h*scale/layout_scale + .5f);
-    layout_scale = scale;
-    int minimum = SDL_min(width/45,(int)(14*scale));
-    bool placed = SDL_GetWindowPosition(window,&x,&y);
-    if (!SDL_SetWindowMinimumSize(window,45*minimum,31*minimum) || !SDL_SetWindowSize(window,width,height))
+    SDL_Rect current = {0};
+    if (!SDL_GetWindowSize(window,&current.w,&current.h)) return;
+    bool restore = current.w == fitted.x && current.h == fitted.y;
+    if (!restore) {
+        if (scale == layout_scale && current.w <= area.w && current.h <= area.h) return;
+        preferred = (SDL_FPoint){current.w/layout_scale, current.h/layout_scale};
+    }
+    bool placed = SDL_GetWindowPosition(window,&current.x,&current.y);
+    SDL_Point wanted = {(int)(preferred.x*scale + .5f), (int)(preferred.y*scale + .5f)};
+    SDL_Rect next = launcher_fit_window(current,wanted,area);
+    int minimum = SDL_min(next.w/45,(int)(14*scale));
+    if (!SDL_SetWindowMinimumSize(window,45*minimum,31*minimum) || !SDL_SetWindowSize(window,next.w,next.h)) {
         SDL_Log("Window scale: %s",SDL_GetError());
-    else if (placed) SDL_SetWindowPosition(window,x-(width-w)/2,y-(height-h)/2);
+        return;
+    }
+    fitted = (next.w != wanted.x || next.h != wanted.y) ? (SDL_Point){next.w,next.h} : (SDL_Point){0};
+    layout_scale = scale;
+    if (placed) SDL_SetWindowPosition(window,next.x,next.y);
 }
 
 // Stretch only the dark gaps in the artwork. Keep the title, ornaments
@@ -1008,10 +1030,32 @@ static bool probe_scale(SDL_Window* window)
     // On a 100% display the window gives the pixels back and keeps its lines.
     int enlarged = note_rows;
     forced_scale = 1;
-    follow_display_scale(window);
+    follow_display_scale(window,(SDL_Rect){0,0,3840,2160});
     if (!SDL_SyncWindow(window) || !update_layout(window) || !SDL_GetWindowSize(window,&w,&h) || w != 1350 || h != 930
         || canvas_w != 1350 || canvas_h != 930 || note_rows != enlarged) return false;
     fprintf(stderr,"scale 2: 900 by 620 units in 1800 by 1240 pixels, rows %d -> %d, kept at scale 1\n",rows,note_rows);
+    // A 1080p monitor with a taskbar and a 200% title bar. The enlarged
+    // window must fit, and moving back must restore the user's chosen size.
+    SDL_Rect area = launcher_client_area((SDL_Rect){-1920,0,1920,1040},64,16,16,16);
+    forced_scale = 2;
+    follow_display_scale(window,area);
+    if (!SDL_SyncWindow(window) || !update_layout(window) || !SDL_GetWindowSize(window,&w,&h)
+        || w != 1350 || h != 930 || canvas_w != 900 || canvas_h != 620) return false;
+    forced_scale = 1;
+    follow_display_scale(window,(SDL_Rect){0,0,3840,2160});
+    if (!SDL_SyncWindow(window) || !update_layout(window) || !SDL_GetWindowSize(window,&w,&h)
+        || w != 1350 || h != 930 || note_rows != enlarged) return false;
+    // Move to a desktop smaller than the normal minimum size at 200%.
+    forced_scale = 2;
+    follow_display_scale(window,launcher_client_area((SDL_Rect){0,0,1280,680},64,16,16,16));
+    if (!SDL_SyncWindow(window) || !update_layout(window) || !SDL_GetWindowSize(window,&w,&h)
+        || w != 855 || h != 589) return false;
+    SDL_Event click = {.button = {.type=SDL_EVENT_MOUSE_BUTTON_UP, .button=SDL_BUTTON_LEFT,
+        .windowID=SDL_GetWindowID(window)}};
+    if (!SDL_RenderCoordinatesToWindow(renderer,play_button.x+play_button.w/2,play_button.y+play_button.h/2,
+            &click.button.x,&click.button.y) || click.button.x < 0 || click.button.x >= w
+        || click.button.y < 0 || click.button.y >= h || !SDL_PushEvent(&click)) return false;
+    fprintf(stderr,"scale fit: 1080p round trip, small desktop %d by %d\n",w,h);
     return true;
 }
 
@@ -1044,7 +1088,6 @@ int main(int argc,char** argv)
         || (argc==5 && strcmp(argv[4],"--check-render")==0);
     if(argc!=4 && !check)return 2;
     if(!SDL_Init(SDL_INIT_VIDEO)){fprintf(stderr,"%s\n",SDL_GetError());return 1;}
-    SDL_Rect usable={0,0,1000,760};SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(),&usable);
     // The desktop scale is known once the window exists: size it before showing it.
     SDL_Window* window=SDL_CreateWindow("Arcanum Renaissance",900,620,SDL_WINDOW_HIGH_PIXEL_DENSITY|SDL_WINDOW_RESIZABLE|SDL_WINDOW_HIDDEN);
     if (!window) return 1;
@@ -1052,10 +1095,15 @@ int main(int argc,char** argv)
     // 900 by 620 logical units. Use whole multiples of 45:31 on small desktops.
     float scale = layout_scale = window_scale(window);
     int full = (int)(20*scale);
-    int units = check ? full : SDL_clamp(SDL_min((usable.w-20)/45,(usable.h-60)/31),1,full);
+    SDL_Rect area = window_area(window);
+    int units = check ? full : SDL_min(SDL_min(area.w/45,area.h/31),full);
+    if (units < full) {
+        fitted = (SDL_Point){45*units,31*units};
+        preferred = (SDL_FPoint){900,620};
+    }
     if (units != 20) {
         if (!SDL_SetWindowSize(window,45*units,31*units)) SDL_Log("Window size: %s",SDL_GetError());
-        SDL_SetWindowPosition(window,SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED);
+        if (!check) SDL_SetWindowPosition(window,area.x+(area.w-45*units)/2,area.y+(area.h-31*units)/2);
     }
     const float ratio = 45.f/31.f;
     if (!SDL_SetWindowAspectRatio(window,ratio,ratio)) SDL_Log("Window aspect: %s",SDL_GetError());
@@ -1162,9 +1210,10 @@ int main(int argc,char** argv)
                 &click.button.x,&click.button.y) || !SDL_PushEvent(&click)) return 1;
         }
         while(SDL_PollEvent(&event)){
-            if (event.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) follow_display_scale(window);
+            if (!check && (event.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED || event.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED))
+                follow_display_scale(window,window_area(window));
             if (event.type == SDL_EVENT_WINDOW_RESIZED || event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED
-                || event.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) {
+                || event.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED || event.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED) {
                 if (!update_layout(window)) return 1;
                 continue;
             }

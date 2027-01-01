@@ -182,7 +182,7 @@ impl Editor {
         p.thumbs = p.thumbs.clamp(44., 110.);
         ctx.set_zoom_factor(p.scale);
         ctx.options_mut(|o| o.zoom_with_keyboard = false);
-        ctx.style_mut(|s| {
+        ctx.all_styles_mut(|s| {
             s.override_font_id = None;
             s.spacing.item_spacing = vec2(6., 5.);
             s.spacing.interact_size.y = 22.;
@@ -201,8 +201,10 @@ impl Editor {
     }
     fn theme(&self, ctx: &Ctx) {
         let mut v = if self.studio.prefs.dark {
+            ctx.set_theme(egui::Theme::Dark);
             egui::Visuals::dark()
         } else {
+            ctx.set_theme(egui::Theme::Light);
             egui::Visuals::light()
         };
         if v.dark_mode {
@@ -929,13 +931,25 @@ impl Editor {
                                 ui.close_menu();
                             }
                             ui.menu_button("Bookmarks", |ui| self.bookmarks(ui));
+                            ui.separator();
+                            for (dark, label) in [(false, "Light theme"), (true, "Dark theme")] {
+                                if ui
+                                    .radio_value(&mut self.studio.prefs.dark, dark, label)
+                                    .clicked()
+                                {
+                                    self.theme(ui.ctx());
+                                    self.studio.persist();
+                                    ui.ctx().request_repaint();
+                                    ui.close_menu();
+                                }
+                            }
+                            ui.separator();
                             ui.menu_button("Workspace", |ui| {
                                 let p = &mut self.studio.prefs;
                                 ui.checkbox(&mut p.library, "Library");
                                 ui.checkbox(&mut p.inspector, "Inspector");
                                 ui.checkbox(&mut p.bottom, "Activity");
                                 ui.checkbox(&mut p.swap, "Swap side panels");
-                                ui.checkbox(&mut p.dark, "Dark theme");
                                 if ui
                                     .add(
                                         egui::Slider::new(&mut p.scale, 0.8..=1.5).text("UI scale"),
@@ -1026,9 +1040,6 @@ impl Editor {
                         commands::tree(ui, &entry.children, self, &mut chosen);
                     }
                 });
-            }
-            if self.studio.prefs.dark != ui.visuals().dark_mode {
-                self.theme(ui.ctx());
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.weak(if self.house {
@@ -1438,5 +1449,35 @@ impl Editor {
         if !shown {
             ui.label("Waiting for matching script events…");
         }
+    }
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::*;
+    #[test]
+    fn chosen_theme_survives_restart_and_opposite_system_theme() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("worlded.json");
+        let mut editor = Editor::new(Document::open(temp.path(), "")?, vec![]);
+        editor.studio.path = Some(path.clone());
+        for (dark, system) in [(false, egui::Theme::Dark), (true, egui::Theme::Light)] {
+            editor.studio.prefs.dark = dark;
+            editor.studio.persist();
+            editor.studio.prefs = serde_json::from_slice(&std::fs::read(&path)?)?;
+            let ctx = Ctx::default();
+            editor.theme(&ctx);
+            let _ = ctx.run(
+                egui::RawInput {
+                    system_theme: Some(system),
+                    ..Default::default()
+                },
+                |ctx| {
+                    assert_ne!(ctx.theme(), system);
+                    assert_eq!(ctx.style().visuals.dark_mode, dark);
+                },
+            );
+        }
+        Ok(())
     }
 }

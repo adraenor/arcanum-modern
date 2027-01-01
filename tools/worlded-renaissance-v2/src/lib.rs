@@ -10,6 +10,7 @@ pub mod commands_api;
 mod desktop;
 pub mod document;
 pub mod history;
+pub mod landmarks;
 pub mod map;
 pub mod palette;
 pub mod playtest;

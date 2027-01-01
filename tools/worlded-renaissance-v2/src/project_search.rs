@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Target {
     Map { name: String },
+    Landmark { id: i32, x: i32, y: i32 },
     Tile { x: i32, y: i32 },
     Object { x: i32, y: i32, proto: u32 },
     Prototype { id: u32 },
@@ -111,6 +112,23 @@ pub fn search(
                 hits.push(Hit {
                     label: path,
                     target: Target::Dialogue { id },
+                });
+            }
+        }
+    }
+    if maps
+        .iter()
+        .any(|m| m.name.eq_ignore_ascii_case(crate::landmarks::MAIN_MAP))
+    {
+        for p in crate::landmarks::list(assets).unwrap_or_default() {
+            if p.matches(&query) {
+                hits.push(Hit {
+                    label: format!("World map · {}", p.label()),
+                    target: Target::Landmark {
+                        id: p.id,
+                        x: p.x,
+                        y: p.y,
+                    },
                 });
             }
         }

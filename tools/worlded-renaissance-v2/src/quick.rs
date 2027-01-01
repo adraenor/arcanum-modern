@@ -19,6 +19,7 @@ const ACTIONS: &[&str] = &[
     "Check accessibility",
     "Open ScrEditor",
     "Go to tile",
+    "World map landmarks",
     "Toggle grid",
     "Toggle roofs",
     "Toggle layers",
@@ -55,7 +56,7 @@ impl Quick {
         self.error.clear();
         self.due = Some(Instant::now());
     }
-    fn commands(&mut self) {
+    fn commands(&mut self, campaign: bool) {
         let q = self.query.to_lowercase();
         let tools = NAMES
             .iter()
@@ -63,6 +64,7 @@ impl Quick {
             .map(|(i, name)| (format!("Tool · {name}"), ActionItem::Tool(i)));
         self.rows = ACTIONS
             .iter()
+            .filter(|&&s| campaign || s != "World map landmarks")
             .map(|&s| (s.to_owned(), ActionItem::Command(s)))
             .chain(tools)
             .filter(|(s, _)| {
@@ -111,6 +113,7 @@ impl Editor {
         match pick {
             ActionItem::Tool(t) => self.tool(t),
             ActionItem::Resource(target) => match target {
+                Target::Landmark { id, x, y } => self.visit_world(x, y, Some(id))?,
                 Target::Map { name } => self.request(ctx, Action::Load(name)),
                 Target::Object { x, y, .. } | Target::Tile { x, y } => {
                     self.tool(0);
@@ -175,6 +178,7 @@ impl Editor {
                     self.studio.hidden = false;
                     self.studio.bottom = if s == "Compare changes" { 1 } else { 4 };
                 }
+                "World map landmarks" => self.open_atlas(),
                 "Check map" => self.validate_map(),
                 "Next problem" => self.next_issue(),
                 "Open ScrEditor" => self.d.launch_scripts()?,
@@ -257,7 +261,7 @@ impl Editor {
                 }
             }
             if q.commands && q.due.take().is_some() {
-                q.commands();
+                q.commands(self.d.campaign());
             }
             if !q.commands
                 && q.due.is_some_and(|t| t <= Instant::now())

@@ -1,6 +1,8 @@
 //! Modern desktop workspace. The classic forms remain available for the
 //! original property sheets and module tools.
 use super::*;
+#[path = "atlas.rs"]
+mod atlas;
 #[path = "autosave.rs"]
 mod autosave;
 #[path = "construction.rs"]
@@ -94,6 +96,7 @@ pub(super) struct Workspace {
     pub host: Option<crate::commands_api::live::Host>,
     checks: problems::Checks,
     quick: quick::Quick,
+    atlas: atlas::Navigator,
     pub room: construction::Construction,
     pub(super) test: crate::playtest::Player,
     watch_global: usize,
@@ -114,6 +117,7 @@ impl Workspace {
         self.drafts.discard_session();
         self.review = Default::default();
         self.quick = Default::default();
+        self.atlas = Default::default();
         self.room = Default::default();
         self.tabs.clear();
         self.selection = Default::default();
@@ -176,6 +180,9 @@ impl Editor {
         self.d.view.sectors = false;
         if self.d.map.is_some() && self.shot.is_none() {
             self.tool(0);
+        } else if self.shot.is_some() && std::env::var("WORLDED_SCREEN").as_deref() == Ok("atlas") {
+            self.tool(0);
+            self.open_atlas();
         }
     }
     fn theme(&self, ctx: &Ctx) {
@@ -391,6 +398,7 @@ impl Editor {
         self.poll_checks(ctx);
         self.preload_library(ctx);
         let busy = self.studio.quick.open
+            || self.studio.atlas.open
             || self.studio.drafts.showing()
             || self.studio.selection.stack.is_some()
             || self.context.busy()
@@ -423,6 +431,9 @@ impl Editor {
             if !self.studio.gesture && !self.d.history.in_transaction() {
                 let mods = ctx.input(|i| i.modifiers);
                 let key = |key| ctx.input(|i| i.key_pressed(key));
+                if key(Key::M) && mods.command && self.d.campaign() {
+                    self.open_atlas();
+                }
                 if key(Key::P) && mods.command {
                     self.studio.quick.show(mods.shift);
                 }
@@ -467,6 +478,7 @@ impl Editor {
         self.classic(ctx);
         self.recovery_dialog(ctx);
         self.quick_dialog(ctx);
+        self.atlas_dialog(ctx);
         self.jump_dialog(ctx);
         self.pick_stack(ctx);
         if self.studio.wide_map {
@@ -684,6 +696,14 @@ impl Editor {
                         {
                             self.play(false);
                         }
+                        if self.d.campaign()
+                            && ui
+                                .button("World map")
+                                .on_hover_text("Browse landmarks    Ctrl+M")
+                                .clicked()
+                        {
+                            self.open_atlas();
+                        }
                         if ui.selectable_label(self.d.view.grid, "Grid").clicked() {
                             self.d.view.grid ^= true;
                             self.dirty = true;
@@ -869,6 +889,10 @@ impl Editor {
                         2 => {
                             if ui.button("Go to tile…      Ctrl+G").clicked() {
                                 self.studio.cam.jump = Some(self.location);
+                                ui.close_menu();
+                            }
+                            if self.d.campaign() && ui.button("World map…    Ctrl+M").clicked() {
+                                self.open_atlas();
                                 ui.close_menu();
                             }
                             ui.menu_button("Bookmarks", |ui| self.bookmarks(ui));
@@ -1441,6 +1465,14 @@ impl Editor {
                 ui.horizontal(|ui| {
                     ui.strong("Overview");
                     ui.toggle_value(&mut self.studio.wide_map, "Expand");
+                    if self.d.campaign()
+                        && ui
+                            .button("World map")
+                            .on_hover_text("Browse landmarks    Ctrl+M")
+                            .clicked()
+                    {
+                        self.open_atlas();
+                    }
                 });
                 if !self.studio.wide_map {
                     self.overview(ui);

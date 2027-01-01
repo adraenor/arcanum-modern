@@ -180,6 +180,8 @@ fn parse(args: Vec<String>) -> Result<Options> {
                                 | "compile_script"
                                 | "script_references"
                                 | "reload_script"
+                                | "go_landmark"
+                                | "landmarks_go"
                         )) {
                     Value::String(raw)
                 } else {
@@ -202,6 +204,8 @@ fn parse(args: Vec<String>) -> Result<Options> {
         "search" => "search_project",
         "validate" => "validate_map",
         "maps_list" => "list_maps",
+        "landmarks_list" | "landmarks" => "list_landmarks",
+        "landmarks_go" => "go_landmark",
         "objects_search" => "search_objects",
         "inspect" => "inspect_region",
         "place" => "place_object",
@@ -220,6 +224,8 @@ fn start(mut opt: Options) -> Result<()> {
   --mcp | --jsonl         stateful standard input/output sessions
   batch --input FILE      run a JSON array atomically in memory
   --write --save          explicitly persist pending module changes
+  --campaign landmarks [--query NAME]  list world map destinations
+  --campaign landmarks go --id ID     centre on a destination
   --attach SESSION        use the private copy shared by the desktop editor
   --allow-playtest        allow an isolated Renaissance game in stateful sessions
   --output-root DIR       allow new patch and house packages under DIR
@@ -418,6 +424,38 @@ mod tests {
         (root, d)
     }
 
+    #[test]
+    fn landmarks_preserve_unsaved_edits_on_the_campaign_map() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let data = root.path().join("modules/Arcanum");
+        std::fs::create_dir_all(data.join("mes"))?;
+        std::fs::create_dir_all(data.join("terrain"))?;
+        std::fs::write(data.join("terrain/terrain.mes"), b"{0}{grass}")?;
+        std::fs::write(
+            data.join("mes/gamearea.mes"),
+            b"{0}{0,0,0,0/Unknown/}\n{1}{286,110,-90,0/Lake/West bank}\n{8}{789,721,0,0/Camp/}",
+        )?;
+        let mut d = Document::open(root.path(), "Arcanum")?;
+        d.blank()?;
+        d.map.as_mut().unwrap().info.name = crate::landmarks::MAIN_MAP.to_owned();
+        let before = d.map.as_ref().unwrap().pending_files();
+        let mut session = Session::default();
+        let mut run = |cmd: Value| call(&mut session, &mut d, cmd);
+        let all = run(json!({"op":"list_landmarks"}))?;
+        assert_eq!(all["total"], 2);
+        let row = run(json!({"op":"list_landmarks","query":"west"}))?;
+        assert_eq!(row["results"][0]["id"], 1);
+        run(json!({"op":"set_script","id":9,"x":286,"y":110}))?;
+        let jump = |id: i32| json!({"op":"go_landmark","id":id});
+        assert_eq!(run(jump(8))?["center"], json!([789, 721]));
+        assert!(run(jump(0)).is_err());
+        assert_eq!(run(jump(1))?["center"], json!([286, 110]));
+        let tile = json!({"op":"inspect_region","x":286,"y":110});
+        assert_eq!(run(tile)?["tiles"][0]["script"]["id"], 9);
+        run(json!({"op":"undo"}))?;
+        assert_eq!(d.map.as_ref().unwrap().pending_files(), before);
+        Ok(())
+    }
     #[test]
     fn tools_have_independent_schemas() {
         let mut names = std::collections::HashSet::new();

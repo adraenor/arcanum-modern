@@ -54,6 +54,14 @@ pub enum Command {
     },
     /// List maps in the active module and their spawn coordinates.
     ListMaps {},
+    /// Find Arcanum world map markers by local name, description or coordinates. West and south are in sectors. X and Y are map tiles.
+    ListLandmarks {
+        query: Option<String>,
+        offset: Option<usize>,
+        limit: Option<usize>,
+    },
+    /// Centre the session on a campaign marker from list_landmarks. Preserves edits on the main map.
+    GoLandmark { id: i32 },
     /// Search maps, loaded objects, prototypes, scripts, dialogues, coordinates or SCR operands such as global(12) and flag(3).
     SearchProject {
         query: String,
@@ -620,6 +628,46 @@ impl Session {
                 return Ok(json!({"objects":group.count(),"prefab":group.encode()?}));
             }
             ListMaps {} => return Ok(json!({"maps":d.maps})),
+            ListLandmarks {
+                query,
+                offset,
+                limit,
+            } => {
+                ensure!(d.campaign(), "Use --campaign to browse landmarks");
+                let q = query.unwrap_or_default();
+                let mut results = crate::landmarks::list(&mut d.assets)?;
+                results.retain(|p| p.matches(&q));
+                let mut result = page(results, offset, limit)?;
+                result["map"] = json!(crate::landmarks::MAIN_MAP);
+                return Ok(result);
+            }
+            GoLandmark { id } => {
+                ensure!(d.campaign(), "Use --campaign to browse landmarks");
+                let place = crate::landmarks::list(&mut d.assets)?
+                    .into_iter()
+                    .find(|p| p.id == id)
+                    .context("Unknown landmark")?;
+                if !d
+                    .map
+                    .as_ref()
+                    .is_some_and(|m| m.info.name.eq_ignore_ascii_case(crate::landmarks::MAIN_MAP))
+                {
+                    ensure!(
+                        self.attachment.is_none(),
+                        "Cannot switch maps while attached"
+                    );
+                    self.execute(
+                        d,
+                        OpenMap {
+                            name: crate::landmarks::MAIN_MAP.to_owned(),
+                        },
+                    )?;
+                }
+                d.center(place.x, place.y);
+                return Ok(
+                    json!({"map":crate::landmarks::MAIN_MAP,"landmark":place,"center":[d.view.x,d.view.y]}),
+                );
+            }
             OpenMap { name } => {
                 ensure!(
                     !d.history.in_transaction() && !d.map.as_ref().is_some_and(Map::has_edits),

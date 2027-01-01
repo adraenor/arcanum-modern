@@ -8,8 +8,8 @@ use anyhow::{ensure, Context, Result};
 mod level_effects;
 use level_effects::Effects;
 
-const PRIMARY: [&str; 8] = ["st", "dx", "cn", "be", "in", "pe", "wp", "ch"];
-const SKILLS: [&str; 16] = [
+pub(crate) const PRIMARY: [&str; 8] = ["st", "dx", "cn", "be", "in", "pe", "wp", "ch"];
+pub(crate) const SKILLS: [&str; 16] = [
     "bow",
     "dodge",
     "melee",
@@ -28,7 +28,7 @@ const SKILLS: [&str; 16] = [
     "armtrap",
 ];
 const KEY: [usize; 16] = [1, 1, 1, 1, 1, 1, 5, 5, 4, 6, 4, 7, 4, 5, 1, 5];
-const COLLEGES: [&str; 16] = [
+pub(crate) const COLLEGES: [&str; 16] = [
     "conveyance",
     "divination",
     "air",
@@ -997,6 +997,43 @@ mod tests {
         assert_eq!((stats[4], stats[6], stats[22]), (5, 18, 0));
         assert_eq!(&read::<25>(&obj, 223)?[16..18], &[-1, 3]);
         assert_eq!(obj.array(223)?.len(), 4);
+        Ok(())
+    }
+
+    #[test]
+    fn agent_uses_sheet_controls_and_rejects_blocked_steps() -> Result<()> {
+        use crate::commands_api::sheet::{inspect, Sheet as Edit};
+        use serde_json::json;
+        let temp = tempfile::tempdir()?;
+        let mut a = Assets::open(temp.path(), "")?;
+        let mut obj = npc(&mut a, 55, 64)?;
+        obj.set(218, 1)?;
+        let edit: Edit = serde_json::from_value(json!({
+            "flags":[{"id":48,"enabled":true}],
+            "attributes":{"st":15},
+            "spells":{"fire":1},
+            "skills":[{"name":"bow","control":"points","delta":1},
+                      {"name":"bow","control":"training","delta":1}]
+        }))?;
+        edit.apply(&mut obj, &mut a)?;
+        assert_eq!(obj.get(218), 5);
+        assert_eq!(obj.get(245), 0);
+        let sheet = inspect(&obj, &mut a)?;
+        assert_eq!(sheet["attributes"]["st"]["stored"], 15);
+        assert_eq!(sheet["spells"]["fire"], 1);
+        assert_eq!(
+            sheet["skills"]["bow"],
+            json!({"points":1,"training":1,"score":4})
+        );
+        for args in [
+            json!({"skills":[{"name":"bow","control":"points","delta":-1}]}),
+            json!({"flags":[{"id":12,"enabled":true}]}),
+            json!({"attributes":{"agility":20}}),
+            json!({"spells":{"fire":6}}),
+        ] {
+            let edit: Edit = serde_json::from_value(args)?;
+            assert!(edit.apply(&mut obj, &mut a).is_err());
+        }
         Ok(())
     }
 

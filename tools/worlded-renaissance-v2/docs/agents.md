@@ -125,6 +125,39 @@ by sector and protects authored sectors. Use `paint_ground` to edit tiles.
 `save_map_as` requires a new map name. Reopen the result with
 `--module ExampleHarbor --map Landing` to verify its registration.
 
+## Edit an object or character
+
+Use `inspect_object` at a tile. Supply the prototype or object index to
+disambiguate a stack. The response includes scalar `properties`, scripts,
+inventory, and a `sheet` with flag IDs, labels and states. For characters,
+the sheet also gives attribute names, stored, base and effective values,
+skill points, scores, training and spell ranks.
+
+Send only the changes to `set_properties`. For example, on a fresh module
+map with prototype 17087 available, try the following in a private session.
+
+```jsonl
+{"op":"begin_transaction","label":"Review guard"}
+{"op":"place_object","x":1916,"y":134,"proto":17087}
+{"op":"inspect_object","x":1916,"y":134,"proto":17087}
+{"op":"set_properties","x":1916,"y":134,"proto":17087,"sheet":{"attributes":{"dx":18},"skills":[{"name":"bow","control":"points","delta":1}]}}
+{"op":"inspect_object","x":1916,"y":134,"proto":17087}
+{"op":"rollback"}
+```
+
+- A scalar entry in `fields` uses `field` and `value`. A null value restores
+  inheritance. A `sheet.flags` entry uses `id` and boolean `enabled`.
+- `sheet.attributes` takes stored values from 0 to 1000 keyed by attribute
+  name. `sheet.spells` takes college names and ranks from 0 to 5. Confirming
+  spells turns off automatic leveling and can raise prerequisite stats.
+- `sheet.skills` applies the named `points` or `training` controls in order.
+  A signed `delta` repeats a step one to five times. Reduce training first
+  if its minimum score prevents removing points.
+
+The editor applies scalars, flags, attributes, spells and skills in that
+order. A rejected step cancels the entire command. Read the object again
+to verify the resulting effective values.
+
 ## Work with scripts and dialogues
 
 - `read_script` returns the script instructions and defaults. Use

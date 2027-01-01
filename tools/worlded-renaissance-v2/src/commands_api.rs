@@ -21,6 +21,7 @@ use std::path::PathBuf;
 pub(crate) mod live;
 pub(crate) mod paint;
 mod scatter;
+pub(crate) mod sheet;
 pub use scatter::Scatter;
 mod transport;
 pub use paint::Shape;
@@ -38,13 +39,16 @@ pub enum Command {
     },
     /// Paste a captured prefab at a new origin. Entity IDs and internal links are remapped.
     PastePrefab { x: i32, y: i32, prefab: String },
-    /// Set explicit scalar fields or inherit defaults with null. Use inspect_object for field IDs.
+    /// Set scalars (null restores defaults), flags and character sheet entries. Use inspect_object for names and IDs.
     SetProperties {
         x: i32,
         y: i32,
         proto: Option<u32>,
         index: Option<usize>,
+        #[serde(default)]
         fields: Vec<FieldValue>,
+        #[serde(default)]
+        sheet: Box<sheet::Sheet>,
     },
     /// Edit owner inventory. Keep existing items by index or add new items by prototype.
     SetInventory {
@@ -195,7 +199,7 @@ pub enum Command {
         offset: Option<usize>,
         limit: Option<usize>,
     },
-    /// Inspect a placed object's properties, its script attachments and GUID if assigned.
+    /// Inspect properties, flags, character sheet, inventory, scripts and GUID of a placed object.
     InspectObject {
         x: i32,
         y: i32,
@@ -1204,7 +1208,7 @@ impl Session {
                 let rows = edit.array(32)?;
                 let scripts:Vec<_>=rows.iter().map(|(event,_)|json!({"event":event,"data":ScriptData::attachment(&rows,*event)})).collect();
                 return Ok(
-                    json!({"object":o,"properties":properties,"inventory":inventory?,"id":edit.id_label(),"scripts":scripts,"waypoints":if o.kind==16{edit.waypoints(false)?}else{vec![]}}),
+                    json!({"object":o,"properties":properties,"sheet":sheet::inspect(&edit,&mut d.assets)?,"inventory":inventory?,"id":edit.id_label(),"scripts":scripts,"waypoints":if o.kind==16{edit.waypoints(false)?}else{vec![]}}),
                 );
             }
             SearchObjects {
@@ -1301,15 +1305,20 @@ impl Session {
                 proto,
                 index,
                 fields,
+                sheet,
                 ..
             } => {
                 let o = target(m, a, point, proto, index)?;
                 m.selected = Some(o);
                 let mut edit = m.instance(a, x, y)?;
-                ensure!(!fields.is_empty(), "Expected field values");
+                ensure!(
+                    !fields.is_empty() || !sheet.is_empty(),
+                    "Expected fields or sheet changes"
+                );
                 for v in fields {
                     edit.set_property(v.field, v.value)?;
                 }
+                sheet.apply(&mut edit, a)?;
                 m.update_instance(a, edit)?;
             }
             SetInventory {

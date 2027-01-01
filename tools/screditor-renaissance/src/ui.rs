@@ -12,6 +12,7 @@ use std::{
 mod document;
 mod editor;
 mod files;
+pub(crate) use files::resources;
 mod links;
 mod structured;
 use worlded_renaissance_v2::scripts::structured::{dialogue_target, DialogueTarget, Line};
@@ -189,7 +190,7 @@ impl Editor {
             Cmd::Follow(target) => self.follow_dialogue(target)?,
             Cmd::Complete => {
                 if let Some(d) = self.docs.get_mut(self.active) {
-                    if matches!(d.body, Body::Source(_)) {
+                    if d.draft.is_some() || matches!(d.body, Body::Source(_)) {
                         d.completion = Some(String::new());
                     }
                 }

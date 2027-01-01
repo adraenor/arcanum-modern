@@ -262,6 +262,72 @@ fn installed_mayor_links_and_structured_scripts() -> Result<()> {
         editor.follow_dialogue(lines[0].dialogue.unwrap())?;
         assert_eq!(editor.docs[1].name, "01009mayor_blackroot.dlg");
         assert_eq!(editor.docs[1].row, 0);
+        editor.active = 0;
+        editor.docs[0].start_edit()?;
+        let source = editor.docs[0].draft.as_mut().unwrap();
+        *source = source.replace("label row_1:", "do_nothing();\nlabel row_1:");
+        editor.validate()?;
+        let export = tempfile::tempdir()?;
+        let path = export.path().join(&editor.docs[0].name);
+        let batch = editor.edit_plan(&path)?;
+        batch.publish()?;
+        let output = native::Script::parse(&fs::read(path)?)?;
+        assert_eq!(output.operation(batch.entries, 1)?.opcode, 4);
+        assert_eq!(output.operation(batch.entries + 2, 1)?.opcode, 1);
+        assert_eq!(output.header[..52], editor.docs[0].script.header[..52]);
+        // Exercise an actual negative reply and verify the referenced
+        // instruction after inserting code before it, including event jumps.
+        let mut checked = false;
+        for id in 1001..1100 {
+            let assets = editor.assets.as_mut().unwrap();
+            let (Some(d), Some(s)) = (assets.dialogue_path(id), assets.script_path(id)) else {
+                continue;
+            };
+            let lines = native::NativeDialogue::parse(&assets.read(&d)?)?.lines;
+            let Some((line, target)) = lines.iter().enumerate().find_map(|(i, r)| {
+                r[5].trim()
+                    .parse::<i32>()
+                    .ok()
+                    .filter(|n| *n < 0)
+                    .map(|n| (i, (-n) as usize))
+            }) else {
+                continue;
+            };
+            let base = native::Script::parse(&assets.read(&s)?)?;
+            let label = format!("label row_{target}:");
+            let code = crate::structured::draft(&base)?
+                .replace(&label, &format!("do_nothing();\n{label}"));
+            let edit = crate::structured::compile(&base, &code)?;
+            let dir = tempfile::tempdir()?;
+            let name = Path::new(&s).file_name().unwrap();
+            let plan = crate::structured::workspace::plan(
+                edit,
+                Path::new(name),
+                None,
+                &dir.path().join(name),
+                None,
+                Some(assets),
+            )?;
+            plan.publish()?;
+            let rewritten = native::NativeDialogue::parse(&fs::read(
+                dir.path().join(Path::new(&d).file_name().unwrap()),
+            )?)?;
+            let new = target + 1 + plan.entries;
+            assert_eq!(rewritten.lines[line][5].trim(), format!("-{new}"));
+            let edited = native::Script::parse(&fs::read(dir.path().join(name))?)?;
+            for part in 0..3 {
+                assert_eq!(
+                    edited.operation(new, part)?.opcode,
+                    base.operation(target, part)?.opcode
+                );
+            }
+            println!(
+                "{folder} script {id}, dialogue entry {line} resumed at {new} instead of {target}"
+            );
+            checked = true;
+            break;
+        }
+        assert!(checked);
         let mut count = 0;
         for path in editor
             .library
@@ -274,10 +340,66 @@ fn installed_mayor_links_and_structured_scripts() -> Result<()> {
             let lines =
                 worlded_renaissance_v2::scripts::structured::render(&script, 0..script.rows.len())?;
             assert!(lines.len() >= script.rows.len());
+            let source = crate::structured::text(&lines);
+            let edit =
+                crate::structured::compile(&script, &source).with_context(|| path.clone())?;
+            if let Some(index) = edit
+                .script
+                .bytes()?
+                .iter()
+                .zip(&bytes)
+                .position(|(a, b)| a != b)
+            {
+                bail!(
+                    "{path} changed byte {index}, row {}",
+                    index.saturating_sub(64) / 132
+                );
+            }
             assert_eq!(script.bytes()?, bytes);
             count += 1;
         }
-        println!("{folder}: {count} native scripts rendered without modification");
+        println!("{folder}: {count} native scripts recompiled byte-for-byte");
     }
+    Ok(())
+}
+
+#[test]
+fn edit_native_in_structured_and_follow_unsaved_call() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("520.scr");
+    let bytes = compiler::compile("dialog(1);", &[])?.bytes;
+    fs::write(&path, &bytes)?;
+    let mut editor = Editor::default();
+    editor.open_file(&path)?;
+    let doc = &mut editor.docs[0];
+    doc.set_structured(true)?;
+    doc.start_edit()?;
+    doc.draft = Some(
+        doc.draft
+            .as_ref()
+            .unwrap()
+            .replace("dialog(1)", "dialog(9)"),
+    );
+    doc.dirty = true;
+    doc.follow_source()?;
+    assert_eq!(doc.follow.take(), Some(DialogueTarget::Line(9)));
+    assert!(doc.set_structured(false).is_err());
+    editor.validate()?;
+    assert_eq!(fs::read(&path)?, bytes);
+    assert!(editor.save(Cmd::Save)?);
+    let doc = &mut editor.docs[0];
+    assert!(!doc.dirty);
+    assert_eq!(doc.script.operation(0, 1)?.values[0], 9);
+    doc.set_structured(false)?;
+    doc.set_structured(true)?;
+    doc.start_edit()?;
+    doc.draft = Some("broken(".into());
+    assert!(editor.save(Cmd::Save).is_err());
+    assert_eq!(
+        native::Script::parse(&fs::read(path)?)?
+            .operation(0, 1)?
+            .values[0],
+        9
+    );
     Ok(())
 }

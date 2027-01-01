@@ -20,6 +20,9 @@ pub(super) struct Document {
     pub props: Option<ScriptInfo>,
     pub listing: Option<String>,
     pub structured: Option<Vec<Line>>,
+    pub draft: Option<String>,
+    pub original: Option<Vec<u8>>,
+    pub revision: usize,
     pub reveal: bool,
     pub follow: Option<DialogueTarget>,
     pub filter: String,
@@ -83,6 +86,9 @@ impl Document {
             props: None,
             listing: None,
             structured: None,
+            draft: None,
+            original: (suffix(path) == "scr").then(|| bytes.to_vec()),
+            revision: 0,
             reveal: false,
             follow: None,
             filter: String::new(),
@@ -116,7 +122,9 @@ impl Document {
 
     pub fn mark(&mut self) {
         self.listing = None;
-        self.structured = None;
+        if self.draft.is_none() {
+            self.structured = None;
+        }
         self.row = self.row.min(self.script.rows.len().saturating_sub(1));
         self.dirty = true;
     }
@@ -136,6 +144,7 @@ impl Document {
     pub fn script_bytes(&self) -> Result<Vec<u8>> {
         match &self.body {
             Body::Source(text) => Ok(compiler::compile(text, &self.script.header)?.bytes),
+            Body::Native if self.draft.is_some() => self.compiled_edit()?.script.bytes(),
             Body::Native => self.script.bytes(),
             _ => bail!("Not a script"),
         }

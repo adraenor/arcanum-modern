@@ -1,7 +1,7 @@
 use super::*;
 use std::collections::BTreeSet;
 
-fn resources(root: &Path) -> Result<Vec<PathBuf>> {
+pub(crate) fn resources(root: &Path) -> Result<Vec<PathBuf>> {
     let mut dirs = vec![root.to_owned()];
     let mut files = Vec::new();
     while let Some(dir) = dirs.pop() {
@@ -12,7 +12,7 @@ fn resources(root: &Path) -> Result<Vec<PathBuf>> {
             if ty.is_dir() {
                 if !matches!(
                     entry.file_name().to_string_lossy().to_lowercase().as_str(),
-                    "save" | "players" | "tigcache"
+                    "save" | "players" | "tigcache" | ".git"
                 ) {
                     dirs.push(path);
                 }
@@ -212,7 +212,123 @@ impl Editor {
         Ok(())
     }
 
+    pub(super) fn edit_plan(&mut self, dest: &Path) -> Result<crate::structured::workspace::Plan> {
+        let doc = &self.docs[self.active];
+        let edit = doc.compiled_edit()?;
+        if let Some(origin) = &doc.origin {
+            let game = self
+                .game
+                .as_ref()
+                .context("Select the original game folder")?;
+            ensure!(
+                *origin == format!("{} / {} / scr/{}", game.display(), self.module, doc.name),
+                "Switch back to the original module before saving"
+            );
+        }
+        if edit.moved() {
+            for other in &self.docs {
+                if other.id != doc.id && other.dirty {
+                    ensure!(
+                        other.origin.is_none() && other.path.is_none(),
+                        "Save or close {} before relocating script references",
+                        other.name
+                    );
+                }
+            }
+        }
+        let src = doc.path.as_deref().unwrap_or_else(|| Path::new(&doc.name));
+        crate::structured::workspace::plan(
+            edit,
+            src,
+            doc.original.as_deref(),
+            dest,
+            self.root.as_deref(),
+            self.assets.as_mut(),
+        )
+    }
+
+    fn save_edit(&mut self, path: &Path, export: bool) -> Result<bool> {
+        let plan = self.edit_plan(path)?;
+        let report = plan.report();
+        if (plan.changes.len() > 1 || plan.entries > 0)
+            && MessageDialog::new()
+                .set_title("Save script and update references?")
+                .set_description(&report)
+                .set_buttons(MessageButtons::YesNo)
+                .show()
+                != MessageDialogResult::Yes
+        {
+            return Ok(false);
+        }
+        let mut replacements = Vec::new();
+        for change in &plan.changes {
+            for (i, doc) in self.docs.iter().enumerate() {
+                if i == self.active && export && doc.path.as_ref() != Some(&change.path) {
+                    continue;
+                }
+                let target = i == self.active && change.path == plan.changes.last().unwrap().path;
+                if !target && doc.path.as_ref() != Some(&change.path) {
+                    continue;
+                }
+                ensure!(target || !doc.dirty, "Save {} first", doc.name);
+                let mut next = Document::from_bytes(
+                    self.serial + replacements.len(),
+                    &change.path,
+                    &change.bytes,
+                    None,
+                )?;
+                next.path = Some(change.path.clone());
+                next.row = doc.row.min(next.script.rows.len().saturating_sub(1));
+                next.part = doc.part;
+                if doc.structured.is_some() {
+                    next.set_structured(true)?;
+                    if doc.draft.is_some() {
+                        next.start_edit()?;
+                    }
+                }
+                replacements.push((i, next));
+            }
+        }
+        plan.publish()?;
+        self.serial += replacements.len();
+        for (i, next) in replacements {
+            self.docs[i] = next;
+        }
+        self.usages = Default::default();
+        self.status = format!("Saved {} files\n{report}", plan.changes.len());
+        if let Some(root) = &self.root {
+            self.library.files = resources(root)?;
+        }
+        if let Some(inbox) = &self.inbox {
+            for c in &plan.changes {
+                if let Some(id) = worlded_renaissance_v2::scripts::number(&c.path) {
+                    let _ = inbox.send(&Navigation::Refresh(id));
+                    if suffix(&c.path) == "scr" {
+                        if let Err(e) = inbox.compiled(id, &c.bytes) {
+                            self.status.push_str(&format!("\nLive reload failed: {e}"));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(true)
+    }
+
     pub fn validate(&mut self) -> Result<()> {
+        if self.docs[self.active].draft.is_some() {
+            let doc = &self.docs[self.active];
+            let temp = tempfile::tempdir()?;
+            let path = doc
+                .path
+                .clone()
+                .unwrap_or_else(|| temp.path().join(&doc.name));
+            let plan = self.edit_plan(&path)?;
+            let bytes = &plan.changes.last().unwrap().bytes;
+            self.docs[self.active].listing =
+                Some(editor::listing(&native::Script::parse(bytes)?, &[])?);
+            self.status = format!("Checked references. Planned output\n{}", plan.report());
+            return Ok(());
+        }
         let doc = &self.docs[self.active];
         let (listing, warnings) = if let Body::Dialogue(dlg) = &doc.body {
             let lines = self.resolved(doc, dlg)?;
@@ -299,6 +415,9 @@ impl Editor {
                 .any(|d| d.id != doc.id && d.path.as_ref() == Some(&path)),
             "Close the target tab first"
         );
+        if doc.draft.is_some() {
+            return self.save_edit(&path, export);
+        }
         let mut companion = None;
         let bytes = match &doc.body {
             Body::Dialogue(dlg) if chosen == "wdlg" => native::dialogue_source(&dlg.lines)?,
@@ -336,6 +455,9 @@ impl Editor {
             doc.path = Some(path.clone());
             doc.origin = None;
             doc.dirty = false;
+            if matches!(doc.body, Body::Native) {
+                doc.original = Some(bytes.clone());
+            }
             if let Some(root) = &self.root {
                 self.library.files = resources(root)?;
             }

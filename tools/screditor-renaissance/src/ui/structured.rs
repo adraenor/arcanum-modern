@@ -10,6 +10,13 @@ pub(super) fn target_label(target: DialogueTarget) -> String {
 
 impl Document {
     pub(super) fn set_structured(&mut self, enabled: bool) -> Result<()> {
+        if let Some(text) = &self.draft {
+            ensure!(
+                *text == crate::structured::draft(&self.script)?,
+                "Save your Structured edits before switching views, or undo the changes."
+            );
+        }
+        self.draft = None;
         self.structured = if enabled {
             Some(render(&self.script, 0..self.script.rows.len())?)
         } else {
@@ -20,7 +27,58 @@ impl Document {
         Ok(())
     }
 
+    pub(super) fn compiled_edit(&self) -> Result<crate::structured::Edit> {
+        crate::structured::compile(
+            &self.script,
+            self.draft.as_deref().context("No Structured draft")?,
+        )
+    }
+
+    pub(super) fn start_edit(&mut self) -> Result<()> {
+        if let Some(bytes) = &self.original {
+            ensure!(
+                native::Script::parse(bytes)?.rows == self.script.rows,
+                "Save your Native changes before editing Structured code."
+            );
+        }
+        let text = crate::structured::draft(&self.script)?;
+        let marker = format!("label row_{}: ", self.row);
+        self.cursor = text
+            .find(&marker)
+            .map_or(0, |i| text[..i + marker.len()].chars().count());
+        self.draft = Some(text);
+        self.revision += 1;
+        self.reveal = true;
+        Ok(())
+    }
+
     pub(super) fn follow_source(&mut self) -> Result<()> {
+        if let Some(text) = &self.draft {
+            let i = text
+                .chars()
+                .take(self.cursor)
+                .filter(|c| *c == '\n')
+                .count();
+            let line = text.lines().nth(i).unwrap_or_default();
+            let stmt = line
+                .split("//")
+                .next()
+                .unwrap_or_default()
+                .rsplit(':')
+                .next()
+                .unwrap_or_default();
+            let built = compiler::compile(stmt, &self.script.header)?;
+            let script = native::Script::parse(&built.bytes)?;
+            ensure!(
+                script.rows.len() == 2,
+                "Place one dialog(...) call on this line"
+            );
+            self.follow = Some(
+                dialogue_target(1, script.operation(0, 1)?)
+                    .context("Place the caret on a dialog(...) statement")?,
+            );
+            return Ok(());
+        }
         let Body::Source(text) = &self.body else {
             return Ok(());
         };
@@ -50,9 +108,37 @@ impl Document {
     }
 
     pub(super) fn structured_view(&mut self, ui: &mut Ui) -> Result<()> {
+        if self.draft.is_some() {
+            let mut browse = false;
+            ui.horizontal_wrapped(|ui| {
+                browse = ui.button("Browse").clicked();
+                if ui.button("Insert…   Ctrl+Space").clicked() {
+                    self.completion = Some(String::new());
+                }
+                if ui.button("Open dialogue   F12").clicked() {
+                    self.follow_source()?;
+                }
+                ui.weak("Move row labels with their instructions. New lines need no label.");
+                Ok::<_, anyhow::Error>(())
+            })
+            .inner?;
+            self.source(ui);
+            if ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::F12)) {
+                self.follow_source()?;
+            }
+            if browse {
+                self.set_structured(true)?;
+            }
+            return Ok(());
+        }
+        let mut edit = false;
         let lines = self.structured.as_ref().unwrap();
         ui.horizontal_wrapped(|ui| {
-            ui.label("Read-only reconstruction · Numbers refer to native rows");
+            edit = ui
+                .button("Edit code")
+                .on_hover_text("Edit Structured code and update references on save")
+                .clicked();
+            ui.label("Numbers refer to native rows");
             if ui
                 .button("Copy code")
                 .on_hover_text(
@@ -69,6 +155,9 @@ impl Document {
                 );
             }
         });
+        if edit {
+            return self.start_edit();
+        }
         if lines.is_empty() {
             ui.label("No instructions.");
             return Ok(());

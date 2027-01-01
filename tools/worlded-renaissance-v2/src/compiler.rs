@@ -172,7 +172,24 @@ struct Simple<'a> {
     lhs: Expr<'a>,
     rhs: Option<Expr<'a>>,
 }
+enum Arm<'a> {
+    Return(bool),
+    Jump(&'a str),
+    Action(Expr<'a>),
+}
+
+impl Expr<'_> {
+    fn inline(&self) -> bool {
+        if self.call {
+            self.args.iter().all(Self::inline)
+        } else {
+            self.args.is_empty() || self.literal().is_ok()
+        }
+    }
+}
+
 struct Compiler<'a> {
+    native_edit: bool,
     tokens: Vec<Token<'a>>,
     i: usize,
     out: Compiled,
@@ -343,9 +360,10 @@ impl<'a> Compiler<'a> {
                 "object" => {
                     let k = args[0].literal()?;
                     ensure!(
-                        (0..24).contains(&k)
-                            && (0..=i32::MAX as i64).contains(&n)
-                            && (k != 11 || n < 10),
+                        (self.native_edit && u8::try_from(k).is_ok() && i32::try_from(n).is_ok())
+                            || (0..24).contains(&k)
+                                && (0..=i32::MAX as i64).contains(&n)
+                                && (k != 11 || n < 10),
                         t.error("Invalid object focus")
                     );
                     Ok(Value::object(k as u8, n as i32))
@@ -549,11 +567,11 @@ impl<'a> Compiler<'a> {
         if s.op.is_empty() {
             let (op, args) = self.call(&s.lhs, false)?;
             ensure!(
-                op != 14,
+                self.native_edit || op != 14,
                 t.error("Division is unavailable in the original runtime")
             );
             ensure!(
-                !matches!(op, 3 | 18..=20),
+                self.native_edit || !matches!(op, 3 | 18..=20),
                 t.error("Use a loop or a named goto")
             );
             return self.action(t, op, &args);
@@ -595,6 +613,80 @@ impl<'a> Compiler<'a> {
         self.leave(n);
         Ok(())
     }
+    // Only fold a single native action per arm. Parse without emitting
+    // anything until we know the entire conditional fits in one row.
+    fn arm(&mut self) -> Option<Arm<'a>> {
+        self.expect("{").ok()?;
+        let arm = if self.take("return") {
+            Arm::Return(self.take("default"))
+        } else if self.take("goto") {
+            Arm::Jump(self.ident().ok()?)
+        } else {
+            let action = self.expr(1, 0).ok()?;
+            if !action.call || !action.inline() {
+                return None;
+            }
+            Arm::Action(action)
+        };
+        self.expect(";").ok()?;
+        self.expect("}").ok()?;
+        Some(arm)
+    }
+
+    fn label_id(&mut self, name: &'a str) -> usize {
+        if let Some(&id) = self.names.get(name) {
+            return id;
+        }
+        let id = self.target();
+        self.names.insert(name, id);
+        id
+    }
+
+    fn compact_if(&mut self, t: Token<'a>, e: &Expr<'a>) -> Result<bool> {
+        if !(e.at.text == "true" && !e.call
+            || e.call
+                && e.inline()
+                && CONDITIONS
+                    .iter()
+                    .any(|name| *name == e.at.text || name[4..].eq_ignore_ascii_case(e.at.text)))
+        {
+            return Ok(false);
+        }
+        let Some(yes) = self.arm() else {
+            return Ok(false);
+        };
+        let no = if self.take("else") {
+            let Some(no) = self.arm() else {
+                return Ok(false);
+            };
+            Some(no)
+        } else {
+            None
+        };
+        let row = self.row(t)?;
+        if e.call {
+            let (op, args) = self.call(e, true)?;
+            self.operation(row, op, CONDITION_MASKS[op], &args);
+        }
+        for (start, arm) in [(row + 44, Some(yes)), (row + 88, no)] {
+            match arm {
+                Some(Arm::Return(default)) => {
+                    self.operation(start, if default { 2 } else { 1 }, 0, &[])
+                }
+                Some(Arm::Jump(name)) => {
+                    let id = self.label_id(name);
+                    self.fixup(start, id, t);
+                }
+                Some(Arm::Action(a)) => {
+                    let (op, args) = self.call(&a, false)?;
+                    self.operation(start, op, ACTION_MASKS[op], &args);
+                }
+                None => {}
+            }
+        }
+        Ok(true)
+    }
+
     fn statement(&mut self, depth: u32) -> Result<()> {
         let t = self.peek();
         ensure!(depth < 100, t.error("Block nesting too deep"));
@@ -604,6 +696,13 @@ impl<'a> Compiler<'a> {
                 self.expect("(")?;
                 let e = self.expr(1, 0)?;
                 self.expect(")")?;
+                if self.native_edit {
+                    let start = self.i;
+                    if self.compact_if(t, &e)? {
+                        return Ok(());
+                    }
+                    self.i = start;
+                }
                 let (yes, no, end) = (self.target(), self.target(), self.target());
                 self.branch(&e, yes, no)?;
                 self.mark(yes, t)?;
@@ -678,14 +777,7 @@ impl<'a> Compiler<'a> {
             "goto" | "label" => {
                 self.i += 1;
                 let name = self.ident()?;
-                let id = match self.names.get(name) {
-                    Some(&id) => id,
-                    None => {
-                        let id = self.target();
-                        self.names.insert(name, id);
-                        id
-                    }
-                };
+                let id = self.label_id(name);
                 if t.text == "goto" {
                     self.expect(";")?;
                     self.jump(id, t)
@@ -704,6 +796,16 @@ impl<'a> Compiler<'a> {
 }
 
 pub fn compile(source: &str, header: &[u8]) -> Result<Compiled> {
+    build(source, header, None)
+}
+
+/// Compile a native reconstruction without introducing a trailing instruction
+/// or expanding ordinary one-row conditionals. Keep legacy local slots live.
+pub fn compile_edit(source: &str, header: &[u8], reserved: [bool; 10]) -> Result<Compiled> {
+    build(source, header, Some(reserved))
+}
+
+fn build(source: &str, header: &[u8], reserved: Option<[bool; 10]>) -> Result<Compiled> {
     let mut bytes = vec![0; 64];
     let len = header.len().min(52);
     bytes[..len].copy_from_slice(&header[..len]);
@@ -711,7 +813,8 @@ pub fn compile(source: &str, header: &[u8]) -> Result<Compiled> {
         tokens: lex(source)?,
         i: 0,
         vars: Vec::new(),
-        used: [false; 10],
+        native_edit: reserved.is_some(),
+        used: reserved.unwrap_or_default(),
         labels: Vec::new(),
         names: BTreeMap::new(),
         fix: Vec::new(),
@@ -725,7 +828,13 @@ pub fn compile(source: &str, header: &[u8]) -> Result<Compiled> {
     while !c.peek().text.is_empty() {
         c.statement(0)?;
     }
-    c.action(c.peek(), 1, &[])?;
+    if !c.native_edit
+        || c.fix
+            .iter()
+            .any(|(_, id, _)| c.labels[*id] == Some(c.out.source_lines.len()))
+    {
+        c.action(c.peek(), 1, &[])?;
+    }
     for (offset, label, at) in std::mem::take(&mut c.fix) {
         let addr = c.labels[label].ok_or_else(|| at.error("Unknown goto label"))?;
         c.put(offset, addr as i32);
@@ -738,6 +847,63 @@ pub fn compile(source: &str, header: &[u8]) -> Result<Compiled> {
     }
     crate::native::inspect_script(&c.out.bytes)?;
     Ok(c.out)
+}
+
+/// Patch only literal line arguments, leaving layout and comments intact.
+/// Compare the entire compiled result against the intended binary change.
+pub fn rewrite_calls(source: &str, expected: &crate::native::Script) -> Result<String> {
+    use crate::native::Script;
+    let before = Script::parse(&compile(source, &[])?.bytes)?;
+    let tokens = lex(source)?;
+    let mut calls = tokens.windows(2).enumerate().filter(|(_, pair)| {
+        pair[1].text == "("
+            && [7, 54, 55].iter().any(|&i| {
+                pair[0].text == ACTIONS[i] || pair[0].text == ACTIONS[i][4..].to_ascii_lowercase()
+            })
+    });
+    let mut patches = vec![];
+    for row in 0..before.rows.len() {
+        let old = before.operation(row, 1)?;
+        if !matches!(old.opcode, 7 | 54 | 55) {
+            continue;
+        }
+        let (start, _) = calls
+            .next()
+            .ok_or_else(|| anyhow!("Cannot locate call at row {row}"))?;
+        let new = expected.operation(row, 1)?;
+        if old == new {
+            continue;
+        }
+        let mut depth = 0;
+        let mut args = tokens[start + 2..].iter();
+        for token in args.by_ref() {
+            match token.text {
+                "(" => depth += 1,
+                ")" => depth -= 1,
+                "," if depth == 0 => break,
+                _ => {}
+            }
+        }
+        let line = args
+            .next()
+            .ok_or_else(|| anyhow!("Missing line argument"))?;
+        ensure!(
+            args.next().is_some_and(|t| t.text == ",")
+                && line.text.as_bytes().first().is_some_and(u8::is_ascii_digit),
+            line.error("Use a literal script line")
+        );
+        let offset = line.text.as_ptr() as usize - source.as_ptr() as usize;
+        patches.push((offset..offset + line.text.len(), new.values[1]));
+    }
+    let mut out = source.to_owned();
+    for (range, value) in patches.into_iter().rev() {
+        out.replace_range(range, &value.to_string());
+    }
+    ensure!(
+        compile(&out, &[])?.bytes == expected.bytes()?,
+        "Cannot safely relocate source calls"
+    );
+    Ok(out)
 }
 
 #[cfg(test)]

@@ -199,21 +199,42 @@ enum RowEdit {
 }
 
 impl Document {
-    fn source(&mut self, ui: &mut Ui) {
-        let Body::Source(text) = &mut self.body else {
-            return;
+    pub(super) fn source(&mut self, ui: &mut Ui) {
+        let native_edit = self.draft.is_some();
+        let text = match (&mut self.body, &mut self.draft) {
+            (Body::Source(s), _) | (_, Some(s)) => s,
+            _ => return,
         };
-        let id = ui.id().with("code");
-        let result = egui::ScrollArea::both()
-            .id_salt("source")
+        let id = ui.id().with(("code", self.revision));
+        let mut area = egui::ScrollArea::both().id_salt("source");
+        if native_edit && std::mem::take(&mut self.reveal) {
+            let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+            state
+                .cursor
+                .set_char_range(Some(egui::text::CCursorRange::one(
+                    egui::text::CCursor::new(self.cursor),
+                )));
+            state.store(ui.ctx(), id);
+            ui.memory_mut(|m| m.request_focus(id));
+            let line = text
+                .chars()
+                .take(self.cursor)
+                .filter(|c| *c == '\n')
+                .count();
+            let height = ui.fonts(|f| f.row_height(&egui::FontId::monospace(15.)));
+            area = area.vertical_scroll_offset(line.saturating_sub(3) as f32 * height);
+        }
+        let result = area
             .show(ui, |ui| {
-                ui.add(
-                    egui::TextEdit::multiline(text)
-                        .code_editor()
-                        .id(id)
-                        .desired_width(ui.available_width())
-                        .desired_rows(42),
-                )
+                let mut editor = egui::TextEdit::multiline(text)
+                    .code_editor()
+                    .id(id)
+                    .desired_width(ui.available_width())
+                    .desired_rows(42);
+                if native_edit {
+                    editor = editor.font(egui::FontId::monospace(15.));
+                }
+                ui.add(editor)
             })
             .inner;
         if result.changed() {
@@ -743,6 +764,7 @@ impl Document {
             return Ok(());
         }
         let mut switch = None;
+        let mut show_listing = false;
         ui.horizontal_wrapped(|ui| {
             if matches!(self.body, Body::Native) {
                 let active = self.structured.is_some();
@@ -751,7 +773,7 @@ impl Document {
                 }
                 if ui
                     .selectable_label(active, "Structured")
-                    .on_hover_text("Read this script as structured code")
+                    .on_hover_text("Read and edit this script as structured code")
                     .clicked()
                     && !active
                 {
@@ -770,13 +792,21 @@ impl Document {
                 }
                 Body::Native => {
                     if ui.button("Native listing").clicked() {
-                        self.listing = listing(&self.script, &[]).ok();
+                        show_listing = true;
                     }
                 }
                 _ => {}
             }
             ui.label(&self.script.properties().description);
         });
+        if show_listing {
+            self.listing = Some(if self.draft.is_some() {
+                let edit = self.compiled_edit()?;
+                listing(&edit.script, &edit.lines)?
+            } else {
+                listing(&self.script, &[])?
+            });
+        }
         if let Some(enabled) = switch {
             self.set_structured(enabled)?;
         }

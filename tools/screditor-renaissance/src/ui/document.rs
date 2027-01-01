@@ -19,6 +19,9 @@ pub(super) struct Document {
     pub part: usize,
     pub props: Option<ScriptInfo>,
     pub listing: Option<String>,
+    pub structured: Option<Vec<Line>>,
+    pub reveal: bool,
+    pub follow: Option<DialogueTarget>,
     pub filter: String,
     pub completion: Option<String>,
     pub preview: Option<usize>,
@@ -79,6 +82,9 @@ impl Document {
             part: 1,
             props: None,
             listing: None,
+            structured: None,
+            reveal: false,
+            follow: None,
             filter: String::new(),
             completion: None,
             preview: None,
@@ -110,6 +116,7 @@ impl Document {
 
     pub fn mark(&mut self) {
         self.listing = None;
+        self.structured = None;
         self.row = self.row.min(self.script.rows.len().saturating_sub(1));
         self.dirty = true;
     }

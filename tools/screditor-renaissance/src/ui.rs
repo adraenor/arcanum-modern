@@ -13,6 +13,8 @@ mod document;
 mod editor;
 mod files;
 mod links;
+mod structured;
+use worlded_renaissance_v2::scripts::structured::{dialogue_target, DialogueTarget, Line};
 use worlded_renaissance_v2::scripts::{Inbox, Navigation};
 #[cfg(test)]
 mod tests;
@@ -126,6 +128,7 @@ enum Cmd {
     Validate,
     Close(usize),
     Complete,
+    Follow(DialogueTarget),
 }
 
 impl Editor {
@@ -183,6 +186,7 @@ impl Editor {
                         .min(self.docs.len().saturating_sub(1));
                 }
             }
+            Cmd::Follow(target) => self.follow_dialogue(target)?,
             Cmd::Complete => {
                 if let Some(d) = self.docs.get_mut(self.active) {
                     if matches!(d.body, Body::Source(_)) {
@@ -340,7 +344,11 @@ impl Editor {
                 ui.separator();
                 let doc = &mut self.docs[self.active];
                 ui.push_id(doc.id, |ui| doc.display(ui, &self.labels, &mut self.status))
-                    .inner
+                    .inner?;
+                if let Some(target) = doc.follow.take() {
+                    action = Some(Cmd::Follow(target));
+                }
+                Ok::<_, anyhow::Error>(())
             })
             .inner?;
         if let Some(cmd) = action {

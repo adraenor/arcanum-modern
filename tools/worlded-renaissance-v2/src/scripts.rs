@@ -168,6 +168,9 @@ fn search_maps(d: &mut Document, id: i32, all: bool, mut report: References) -> 
     Ok(report)
 }
 
+#[path = "scripts/structured.rs"]
+pub mod structured;
+
 pub fn operation_name(part: usize, opcode: u32) -> &'static str {
     let names: &[&str] = if part == 0 { &CONDITIONS } else { &ACTIONS };
     names.get(opcode as usize).copied().unwrap_or("Unknown")
@@ -182,13 +185,20 @@ pub fn preview(a: &mut Assets, id: i32, offset: usize, limit: usize) -> Result<s
     let info = script.properties();
     let mut rows = vec![];
     let end = offset.saturating_add(limit).min(script.rows.len());
+    let mut code = structured::render(&script, offset..end)?
+        .into_iter()
+        .peekable();
     for i in offset..end {
         let mut parts = vec![];
         for part in 0..3 {
             let op = script.operation(i, part)?;
             parts.push(json!({"name":operation_name(part,op.opcode),"opcode":op.opcode,"types":op.types,"values":op.values}));
         }
-        rows.push(json!({"row":i,"parts":parts}));
+        let mut lines = vec![];
+        while code.peek().is_some_and(|l| l.row == i) {
+            lines.push(code.next().unwrap().text);
+        }
+        rows.push(json!({"row":i,"parts":parts,"structured":lines.join("\n")}));
     }
     Ok(
         json!({"id":id,"path":path,"archive":!a.is_loose(&path),"description":info.description,

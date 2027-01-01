@@ -164,3 +164,120 @@ fn world_editor_navigation_reuses_tabs_and_prioritizes_matching_source() -> Resu
     assert!(!scr.join("09999.wscript").exists());
     Ok(())
 }
+
+#[test]
+fn follow_dialogue_by_id_reuses_unsaved_tab_and_resets_filter() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let module = root.join("modules/Fixture");
+    fs::create_dir_all(module.join("scr"))?;
+    fs::create_dir_all(module.join("dlg"))?;
+    let script = compiler::compile("dialog(701);", &native::empty_script())?.bytes;
+    fs::write(module.join("scr/01009mayor.scr"), &script)?;
+    let mut dlg = String::new();
+    for i in 1..=90 {
+        dlg.push_str(&format!("{{{i}}}{{NPC}}{{}}{{}}{{}}{{0}}{{}}\r\n"));
+    }
+    dlg.push_str("{701}{Last}{}{}{}{0}{}");
+    fs::write(module.join("dlg/01009town.dlg"), dlg)?;
+    let mut editor = Editor::default();
+    editor.install(root, "Fixture")?;
+    editor.navigate(Navigation::Script(1009))?;
+    let ctx = egui::Context::default();
+    let f12 = [(Key::F12, Modifiers::NONE)];
+    frame(&mut editor, &ctx, &f12)?;
+    assert_eq!(editor.active, 1);
+    assert_eq!(editor.docs[1].row, 90);
+    assert!(editor.docs[1].reveal);
+    frame(&mut editor, &ctx, &[])?;
+    assert!(!editor.docs[1].reveal);
+    editor.docs[1].row = 3;
+    editor.docs[1].filter = "wrong".into();
+    editor.docs[1].dirty = true;
+    editor.active = 0;
+    editor.docs[0].set_structured(true)?;
+    frame(&mut editor, &ctx, &f12)?;
+    assert_eq!(editor.active, 1);
+    assert_eq!(editor.docs.len(), 2);
+    assert_eq!(editor.docs[1].row, 90);
+    assert!(editor.docs[1].dirty && editor.docs[1].filter.is_empty());
+    assert_eq!(editor.docs[0].script_bytes()?, script);
+    assert!(!editor.docs[0].dirty);
+    editor.active = 0;
+    editor.follow_dialogue(DialogueTarget::Computed)?;
+    assert!(editor.status.contains("runtime"));
+    editor.active = 0;
+    editor.follow_dialogue(DialogueTarget::Line(700))?;
+    assert!(editor.status.contains("not found"));
+    Ok(())
+}
+
+#[test]
+fn source_navigation_uses_the_caret_and_does_not_invent_dialogues() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let script = temp.path().join("quest.wscript");
+    fs::write(&script, "dialog(1);\ndialog(9);")?;
+    let mut editor = Editor::default();
+    editor.open_file(&script)?;
+    editor.docs[0].cursor = 14;
+    editor.docs[0].follow_source()?;
+    let target = editor.docs[0].follow.take().unwrap();
+    assert_eq!(target, DialogueTarget::Line(9));
+    assert!(editor.follow_dialogue(target).is_err());
+    assert_eq!(editor.docs.len(), 1);
+    let lines = vec![
+        ["1", "Hello", "", "", "", "0", ""].map(String::from),
+        ["9", "Goodbye", "", "", "", "0", ""].map(String::from),
+    ];
+    fs::write(
+        script.with_extension("wdlg"),
+        native::dialogue_source(&lines)?,
+    )?;
+    editor.follow_dialogue(target)?;
+    assert_eq!(editor.docs[1].row, 1);
+    let dirs = temp.path();
+    fs::create_dir(dirs.join("scr"))?;
+    fs::create_dir(dirs.join("dlg"))?;
+    let file = dirs.join("scr/00100test.scr");
+    fs::write(&file, native::empty_script())?;
+    fs::write(dirs.join("dlg/100alternate.DLG"), b"{1}{Test}{}{}{}{0}{}")?;
+    editor.open_file(&file)?;
+    editor.follow_dialogue(DialogueTarget::Line(1))?;
+    assert_eq!(editor.docs[editor.active].name, "100alternate.DLG");
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires installed game resources"]
+fn installed_mayor_links_and_structured_scripts() -> Result<()> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for folder in ["game", "game-en"] {
+        let mut editor = Editor::default();
+        editor.install(&root.join(folder), "Arcanum")?;
+        editor.navigate(Navigation::Script(1009))?;
+        editor.docs[0].set_structured(true)?;
+        let lines = editor.docs[0].structured.as_ref().unwrap();
+        assert_eq!(lines[0].text, "dialog(1);");
+        assert_eq!(lines[1].text, "return;");
+        editor.follow_dialogue(lines[0].dialogue.unwrap())?;
+        assert_eq!(editor.docs[1].name, "01009mayor_blackroot.dlg");
+        assert_eq!(editor.docs[1].row, 0);
+        let mut count = 0;
+        for path in editor
+            .library
+            .resources
+            .iter()
+            .filter(|s| s.ends_with(".scr"))
+        {
+            let bytes = editor.assets.as_mut().unwrap().read(path)?;
+            let script = native::Script::parse(&bytes)?;
+            let lines =
+                worlded_renaissance_v2::scripts::structured::render(&script, 0..script.rows.len())?;
+            assert!(lines.len() >= script.rows.len());
+            assert_eq!(script.bytes()?, bytes);
+            count += 1;
+        }
+        println!("{folder}: {count} native scripts rendered without modification");
+    }
+    Ok(())
+}

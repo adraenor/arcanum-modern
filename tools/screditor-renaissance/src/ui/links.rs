@@ -80,6 +80,138 @@ impl Editor {
         Ok(())
     }
 
+    // Following an existing call is a lookup only. Do not silently create a
+    // blank WDLG like the explicit "Create" workflow from WorldEd.
+    fn open_companion(&mut self) -> Result<()> {
+        let doc = &self.docs[self.active];
+        let stem = doc.stem();
+        let id = scripts::number(Path::new(&doc.name));
+        let matches = |path: &Path| {
+            path.file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|s| s.eq_ignore_ascii_case(&stem))
+                || id.is_some() && scripts::number(path) == id
+        };
+        let local = doc.path.clone();
+        let from_game = doc.origin.is_some();
+        if from_game {
+            let resource = format!("scr/{}", doc.name);
+            let origin = format!(
+                "{} / {} / {resource}",
+                self.game.as_deref().unwrap_or(Path::new("")).display(),
+                self.module
+            );
+            ensure!(
+                doc.origin
+                    .as_ref()
+                    .is_some_and(|o| o.eq_ignore_ascii_case(&origin)),
+                "Select the script's original game and module first"
+            );
+        }
+        for ext in ["wdlg", "dlg"] {
+            if let Some(i) = self.docs.iter().position(|other| {
+                let name = Path::new(&other.name);
+                other.origin.is_none()
+                    && other.path.is_none()
+                    && suffix(name) == ext
+                    && matches(name)
+            }) {
+                self.active = i;
+                return Ok(());
+            }
+            let mut candidates = std::collections::BTreeSet::new();
+            if let Some(path) = &local {
+                if let Some(dir) = path.parent() {
+                    let mut dirs = vec![dir.to_owned()];
+                    if dir.file_name().is_some_and(|s| {
+                        s.eq_ignore_ascii_case("scr") || s.eq_ignore_ascii_case("script-sources")
+                    }) {
+                        if let Some(root) = dir.parent() {
+                            dirs.push(root.join("dlg"));
+                        }
+                    }
+                    for dir in dirs {
+                        let exact = dir.join(format!("{stem}.{ext}"));
+                        if exact.is_file() {
+                            return self.open_file(&exact);
+                        }
+                        if !dir.is_dir() {
+                            continue;
+                        }
+                        for entry in fs::read_dir(dir)? {
+                            let entry = entry?;
+                            let p = entry.path();
+                            if suffix(&p) == ext && matches(&p) && entry.file_type()?.is_file() {
+                                candidates.insert(p);
+                            }
+                        }
+                    }
+                }
+            }
+            if candidates.is_empty() {
+                candidates.extend(
+                    self.library
+                        .files
+                        .iter()
+                        .filter(|p| suffix(p) == ext && matches(p))
+                        .cloned(),
+                );
+            }
+            let choices = candidates.into_iter().collect::<Vec<_>>();
+            if !choices.is_empty() {
+                let exact = choices
+                    .iter()
+                    .filter(|p| p.file_stem().is_some_and(|s| s.eq_ignore_ascii_case(&stem)))
+                    .collect::<Vec<_>>();
+                let path = match (exact.as_slice(), choices.as_slice()) {
+                    ([exact], _) => exact.as_path(),
+                    (_, [one]) => one.as_path(),
+                    _ => {
+                        bail!("Multiple project dialogues match {stem}. Choose a unique companion.")
+                    }
+                }
+                .to_path_buf();
+                return self.open_file(&path);
+            }
+        }
+        let id = id.context("Give this script a numeric ID or a matching dialogue file")?;
+        let path = self
+            .assets
+            .as_ref()
+            .and_then(|a| a.dialogue_path(id))
+            .with_context(|| format!("No dialogue found for script {id}"))?;
+        self.open_resource(&path)
+    }
+
+    pub(super) fn follow_dialogue(&mut self, target: DialogueTarget) -> Result<()> {
+        self.open_companion()?;
+        let doc = &mut self.docs[self.active];
+        let Body::Dialogue(dlg) = &doc.body else {
+            bail!("Expected a dialogue")
+        };
+        doc.filter.clear();
+        doc.preview = None;
+        match target {
+            DialogueTarget::Computed => {
+                self.status = format!("{} · The game determines the line at runtime.", doc.name)
+            }
+            DialogueTarget::Line(id) => {
+                if let Some(row) = dlg
+                    .lines
+                    .iter()
+                    .position(|r| r[0].trim().parse::<i32>() == Ok(id))
+                {
+                    doc.row = row;
+                    doc.reveal = true;
+                    self.status = format!("{} · Line {id}", doc.name);
+                } else {
+                    self.status = format!("{} · Dialogue line {id} was not found", doc.name);
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn poll_links(&mut self, ctx: &egui::Context) {
         let Some(inbox) = &self.inbox else { return };
         let interval = Duration::from_millis(180);

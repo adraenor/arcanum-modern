@@ -387,32 +387,37 @@ impl Document {
             })
             .map(|(i, _)| i)
             .collect();
-        egui::ScrollArea::vertical()
+        let mut list = egui::ScrollArea::vertical()
             .id_salt("lines")
-            .max_height(ui.available_height() * 0.35)
-            .show_rows(ui, 20.0, visible.len(), |ui, range| {
-                for i in range {
-                    let index = visible[i];
-                    let line = &rows[index];
-                    let speaker = if line[3].trim().is_empty() {
-                        "NPC"
-                    } else {
-                        "     Reply"
-                    };
-                    let text = format!("{:>5}    {speaker}    {}", line[0], line[1]);
-                    if ui
-                        .add_sized(
-                            [ui.available_width(), 20.0],
-                            egui::Button::new(text)
-                                .truncate()
-                                .selected(index == self.row),
-                        )
-                        .clicked()
-                    {
-                        self.row = index;
-                    }
+            .max_height(ui.available_height() * 0.35);
+        if std::mem::take(&mut self.reveal) {
+            list = list.vertical_scroll_offset(
+                self.row.saturating_sub(2) as f32 * (20. + ui.spacing().item_spacing.y),
+            );
+        }
+        list.show_rows(ui, 20.0, visible.len(), |ui, range| {
+            for i in range {
+                let index = visible[i];
+                let line = &rows[index];
+                let speaker = if line[3].trim().is_empty() {
+                    "NPC"
+                } else {
+                    "     Reply"
+                };
+                let text = format!("{:>5}    {speaker}    {}", line[0], line[1]);
+                if ui
+                    .add_sized(
+                        [ui.available_width(), 20.0],
+                        egui::Button::new(text)
+                            .truncate()
+                            .selected(index == self.row),
+                    )
+                    .clicked()
+                {
+                    self.row = index;
                 }
-            });
+            }
+        });
         ui.separator();
         if rows
             .get(self.row)
@@ -447,6 +452,7 @@ impl Document {
                     if ui.button("Go to line").clicked() {
                         self.row = i;
                         self.filter.clear();
+                        self.reveal = true;
                     }
                 }
             });
@@ -626,32 +632,45 @@ impl Document {
                 );
             }
         });
-        egui::ScrollArea::vertical()
+        let mut list = egui::ScrollArea::vertical()
             .id_salt("instructions")
-            .max_height(ui.available_height() * 0.54)
-            .show_rows(ui, 22.0, self.script.rows.len(), |ui, range| {
-                for row in range {
-                    ui.horizontal(|ui| {
-                        ui.add_sized([40.0, 22.0], egui::Label::new(row.to_string()));
-                        for part in 0..3 {
-                            let op = self.script.operation(row, part).unwrap();
-                            let selected = self.row == row && self.part == part;
-                            let text = summarize(op, part);
-                            let r = ui.add_sized(
-                                [w, 22.0],
-                                egui::Button::new(&text).selected(selected).truncate(),
-                            );
-                            if r.on_hover_text(format!("{}\n{text}", labels.label(part, op.opcode)))
-                                .clicked()
-                            {
-                                self.row = row;
-                                self.part = part;
-                                self.filter.clear();
+            .max_height(ui.available_height() * 0.54);
+        if std::mem::take(&mut self.reveal) {
+            list = list.vertical_scroll_offset(
+                self.row.saturating_sub(2) as f32 * (22. + ui.spacing().item_spacing.y),
+            );
+        }
+        list.show_rows(ui, 22.0, self.script.rows.len(), |ui, range| {
+            for row in range {
+                ui.horizontal(|ui| {
+                    ui.add_sized([40.0, 22.0], egui::Label::new(row.to_string()));
+                    for part in 0..3 {
+                        let op = self.script.operation(row, part).unwrap();
+                        let selected = self.row == row && self.part == part;
+                        let text = summarize(op, part);
+                        let r = ui.add_sized(
+                            [w, 22.0],
+                            egui::Button::new(&text).selected(selected).truncate(),
+                        );
+                        let mut hint = format!("{}\n{text}", labels.label(part, op.opcode));
+                        if let Some(target) = dialogue_target(part, op) {
+                            hint.push_str(&format!(
+                                "\nDouble-click or F12 · {}",
+                                structured::target_label(target)
+                            ));
+                            if r.double_clicked() {
+                                self.follow = Some(target);
                             }
                         }
-                    });
-                }
-            });
+                        if r.on_hover_text(hint).clicked() {
+                            self.row = row;
+                            self.part = part;
+                            self.filter.clear();
+                        }
+                    }
+                });
+            }
+        });
         ui.separator();
         let old = self.script.operation(self.row, self.part)?;
         let mut op = old;
@@ -694,7 +713,19 @@ impl Document {
                 }
             }
         }
-        ui.label(labels.label(self.part, op.opcode));
+        ui.horizontal_wrapped(|ui| {
+            ui.label(labels.label(self.part, op.opcode));
+            if let Some(target) = dialogue_target(self.part, op) {
+                if ui
+                    .button(structured::target_label(target))
+                    .on_hover_text("Follow dialogue    F12")
+                    .clicked()
+                    || ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::F12))
+                {
+                    self.follow = Some(target);
+                }
+            }
+        });
         egui::ScrollArea::vertical()
             .id_salt("operands")
             .show(ui, |ui| operands(ui, labels, self.part, &mut op));
@@ -711,7 +742,23 @@ impl Document {
             self.dialogue(ui);
             return Ok(());
         }
+        let mut switch = None;
         ui.horizontal_wrapped(|ui| {
+            if matches!(self.body, Body::Native) {
+                let active = self.structured.is_some();
+                if ui.selectable_label(!active, "Native").clicked() && active {
+                    switch = Some(false);
+                }
+                if ui
+                    .selectable_label(active, "Structured")
+                    .on_hover_text("Read this script as structured code")
+                    .clicked()
+                    && !active
+                {
+                    switch = Some(true);
+                }
+                ui.separator();
+            }
             if ui.button("Properties…").clicked() {
                 self.props = Some(self.script.properties());
             }
@@ -730,11 +777,19 @@ impl Document {
             }
             ui.label(&self.script.properties().description);
         });
+        if let Some(enabled) = switch {
+            self.set_structured(enabled)?;
+        }
         self.properties_window(ui)?;
-        if matches!(self.body, Body::Native) {
+        if self.structured.is_some() {
+            self.structured_view(ui)?;
+        } else if matches!(self.body, Body::Native) {
             self.instructions(ui, labels, status)?;
         } else {
             self.source(ui);
+            if ui.input_mut(|input| input.consume_key(Modifiers::NONE, Key::F12)) {
+                self.follow_source()?;
+            }
         }
         if let Some(text) = &mut self.listing {
             let mut open = true;

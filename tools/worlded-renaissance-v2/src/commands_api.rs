@@ -233,6 +233,12 @@ pub enum Command {
         diameter: Option<u8>,
         manual: Option<bool>,
     },
+    /// Preview a unanimous terrain correction. Supply the returned [before,after] as apply to commit that exact repair.
+    RepairGround {
+        x: i32,
+        y: i32,
+        apply: Option<(u32, u32)>,
+    },
     /// Set a tile using an exact ground art identifier without affecting its neighbours.
     SetTile { x: i32, y: i32, art: u32 },
     /// Set or clear a movement blocker.
@@ -539,6 +545,16 @@ impl Session {
             StopPlaytest {} => {
                 self.player.stop();
                 return Ok(json!(self.player.status()));
+            }
+            RepairGround { x, y, apply } => {
+                if let Some(pair) = apply {
+                    d.repair_ground((x, y), pair)?;
+                } else {
+                    let m = d.map.as_mut().context("Open a map")?;
+                    let pair = crate::map::ground::repair(m, &mut d.assets, (x, y))
+                        .context("No unambiguous terrain repair at this tile")?;
+                    return Ok(json!({"x":x,"y":y,"apply":pair,"revision":d.history.revision()}));
+                }
             }
             ValidateMap { edited } => {
                 let campaign = d.campaign();

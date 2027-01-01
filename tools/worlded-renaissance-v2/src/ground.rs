@@ -8,7 +8,7 @@ use crate::{
 type Point = (i32, i32);
 const NAMES: &str = "art/tile/tilename.mes";
 // 0041E6E0 in direction order, and the eight words at 0057BCC0.
-const AROUND: [(i32, i32, u32); 8] = [
+pub(super) const AROUND: [(i32, i32, u32); 8] = [
     (-1, -1, 1),
     (-1, 0, 3),
     (-1, 1, 2),
@@ -58,6 +58,67 @@ fn compose(mut first: i32, mut second: i32, mut mask: u32, palette: u32) -> u32 
         | u32::from(raw != mask)
 }
 
+// The three other tiles at each vertex must agree. Leave conflicts,
+// intentional hard edges, unknown art and missing neighbours alone.
+pub(crate) fn repair(m: &mut Map, a: &mut Assets, (x, y): Point) -> Option<(u32, u32)> {
+    if !m.inside(x, y) {
+        return None;
+    }
+    let old = m.tile(a, x, y)?;
+    let (left, right) = tile_indices(old);
+    if left == right || old >> 28 != 0 || old & 0x100 == 0 {
+        return None;
+    }
+    let mut mask = corners(old);
+    for (bit, dx, dy, horizontal, vertical, diagonal) in [
+        (1, 1, 1, 8, 2, 4),
+        (2, 1, -1, 4, 1, 8),
+        (4, -1, -1, 2, 8, 1),
+        (8, -1, 1, 1, 4, 2),
+    ] {
+        let mut sample = |x, y, b: u32| {
+            if !m.inside(x, y) {
+                return None;
+            }
+            let art = m.tile(a, x, y)?;
+            if art >> 28 != 0 || art & 0x100 == 0 {
+                return None;
+            }
+            let (l, r) = tile_indices(art);
+            Some(if corners(art) & b != 0 { l } else { r })
+        };
+        let Some(material) = sample(x + dx, y, horizontal) else {
+            continue;
+        };
+        if sample(x, y + dy, vertical) != Some(material)
+            || sample(x + dx, y + dy, diagonal) != Some(material)
+        {
+            continue;
+        }
+        if material == left {
+            mask |= bit;
+        } else if material == right {
+            mask &= !bit;
+        }
+    }
+    if mask == corners(old) {
+        return None;
+    }
+    let base = compose(left, right, mask, old);
+    let names = a.table(NAMES).ok()?;
+    let choices = std::iter::once(old >> 9 & 7)
+        .chain(0..8)
+        .filter_map(|n| {
+            let art = base | n << 9;
+            Some((art, tile_path(names, art).ok()?))
+        })
+        .collect::<Vec<_>>();
+    choices
+        .into_iter()
+        .find(|(_, path)| a.contains(path))
+        .map(|(art, _)| (old, art))
+}
+
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Plan {
     pub tiles: HashMap<Point, u32>,
@@ -73,6 +134,18 @@ impl Plan {
         Ok(count)
     }
 }
+impl crate::document::Document {
+    pub(crate) fn repair_ground(&mut self, p: Point, expected: (u32, u32)) -> Result<()> {
+        self.edit_map("Repair terrain transition", |m, a, _| {
+            ensure!(
+                repair(m, a, p) == Some(expected),
+                "Terrain changed. Check this edge again."
+            );
+            m.set_tile(a, p.0, p.1, expected.1)
+        })
+    }
+}
+
 pub struct Ground {
     pub choices: Vec<(u32, String)>,
     pub selected: usize,
@@ -368,6 +441,39 @@ mod tests {
         for (x, y) in [(0, 0), (0, 64), (64, 0), (64, 64)] {
             g.fill(&mut m, &mut a, x, y, 1)?;
         }
+        // A bad SE corner is visible only across sector borders. The
+        // repair must be deterministic and must not consume a brush roll.
+        let original = m.tile(&mut a, 63, 63).unwrap();
+        let wrong = compose(0, 1, 1, 0);
+        let seed = g.seed;
+        m.set_tile(&mut a, 63, 63, wrong)?;
+        let report = m.validate(&mut a, &[], true, false)?;
+        let seams: Vec<_> = report
+            .issues
+            .iter()
+            .filter(|i| i.code == "ground_transition")
+            .collect();
+        assert_eq!(seams.len(), 1);
+        assert!(seams[0].message.starts_with("2 "));
+        assert_eq!(seams[0].tile, Some((63, 63)));
+        assert_eq!(seams[0].repair, Some((wrong, original)));
+        assert_eq!(m.tile(&mut a, 63, 63), Some(wrong));
+        assert_eq!(seed, g.seed);
+        // Conflicting corners cannot be resolved by a majority vote.
+        let diagonal = m.tile(&mut a, 64, 64).unwrap();
+        m.set_tile(&mut a, 64, 64, compose(0, 0, 0, 0))?;
+        assert_eq!(repair(&mut m, &mut a, (63, 63)), None);
+        m.set_tile(&mut a, 64, 64, diagonal)?;
+        for mask in 1..15 {
+            let id = compose(0, 1, mask, 0x20);
+            m.set_tile(&mut a, 63, 63, id)?;
+            assert_eq!(
+                repair(&mut m, &mut a, (63, 63)),
+                Some((id, original | 0x20))
+            );
+        }
+        m.set_tile(&mut a, 63, 63, original)?;
+        assert_eq!(repair(&mut m, &mut a, (63, 63)), None);
         // WorldEd 1.0.7.4, top-down. Each digest covers 19x19 triples
         // (first material, second material, decoded corner mask), row first.
         for (brush, stroke, expected) in [

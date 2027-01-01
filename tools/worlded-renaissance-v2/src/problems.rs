@@ -19,6 +19,7 @@ pub(super) struct Checks {
     full: bool,
     report: Option<Report>,
     selected: Option<usize>,
+    thumbnails: Option<[TextureHandle; 2]>,
     scroll: bool,
     message: String,
 }
@@ -49,6 +50,7 @@ impl Editor {
             check.revision = rev;
             check.report = None;
             check.selected = None;
+            check.thumbnails = None;
             check.message.clear();
             check.scheduled =
                 (self.shot.is_none() && m.has_edits()).then_some(now + Duration::from_secs(2));
@@ -81,6 +83,7 @@ impl Editor {
         check.message.clear();
         check.report = None;
         check.selected = None;
+        check.thumbnails = None;
         let (root, module, maps, campaign) = (
             self.d.root.clone(),
             self.d.module.clone(),
@@ -119,6 +122,7 @@ impl Editor {
         self.visit_issue(issue);
     }
     fn visit_issue(&mut self, issue: Issue) {
+        self.studio.checks.thumbnails = None;
         if let Some((x, y)) = issue.tile {
             self.tool(0);
             self.studio.cam.remember(&self.d);
@@ -195,6 +199,8 @@ impl Editor {
             return;
         };
         let mut selected = None;
+        let mut apply = None;
+        let mut cancel = false;
         for (i, issue) in report.issues.iter().enumerate() {
             ui.horizontal(|ui| {
                 if issue.error {
@@ -208,10 +214,20 @@ impl Editor {
                 let row = ui
                     .selectable_label(c.selected == Some(i), format!("{pos}   {}", issue.message));
                 if c.scroll && c.selected == Some(i) {
-                    row.scroll_to_me(Some(egui::Align::Center));
+                    row.scroll_to_me(Some(if issue.repair.is_some() {
+                        egui::Align::Min
+                    } else {
+                        egui::Align::Center
+                    }));
                     c.scroll = false;
                 }
                 if row.clicked() {
+                    selected = Some((i, issue.clone()));
+                }
+                if issue.repair.is_some()
+                    && c.selected != Some(i)
+                    && ui.small_button("Preview repair").clicked()
+                {
                     selected = Some((i, issue.clone()));
                 }
                 if let Some(id) = issue.script {
@@ -222,9 +238,71 @@ impl Editor {
                     }
                 }
             });
+            if let (true, Some(tile), Some(pair)) =
+                (c.selected == Some(i), issue.tile, issue.repair)
+            {
+                let thumbs = c.thumbnails.get_or_insert_with(|| {
+                    [pair.0, pair.1].map(|art| {
+                        let mut data = vec![0x25282b; 160 * 80];
+                        crate::preview::ground_thumbnail(
+                            &mut self.d.assets,
+                            art,
+                            &mut data,
+                            160,
+                            80,
+                        );
+                        ui.ctx().load_texture(
+                            "transition",
+                            pixels(160, 80, &data),
+                            egui::TextureOptions::NEAREST,
+                        )
+                    })
+                });
+                ui.horizontal_wrapped(|ui| {
+                    for (title, texture, art) in [
+                        ("Current", &thumbs[0], pair.0),
+                        ("Suggested", &thumbs[1], pair.1),
+                    ] {
+                        ui.vertical(|ui| {
+                            ui.label(format!("{title}  {art:#010x}"));
+                            ui.image((texture.id(), texture.size_vec2()));
+                        });
+                    }
+                    ui.vertical(|ui| {
+                        if ui
+                            .add_enabled(
+                                !self.studio.review.original(),
+                                egui::Button::new("Apply repair"),
+                            )
+                            .on_hover_text("Change this tile only where all three neighbours agree")
+                            .clicked()
+                        {
+                            apply = Some((tile, pair));
+                        }
+                        if ui.button("Cancel").clicked() {
+                            cancel = true;
+                        }
+                    });
+                });
+            }
+        }
+        if cancel {
+            c.selected = None;
+            c.thumbnails = None;
+        }
+        if let Some((tile, pair)) = apply {
+            match self.d.repair_ground(tile, pair) {
+                Ok(()) => {
+                    self.status = format!("Repaired terrain at {}, {}", tile.0, tile.1);
+                    self.dirty = true;
+                    c.requested = c.full;
+                }
+                Err(e) => c.message = e.to_string(),
+            }
         }
         if let Some((i, issue)) = selected {
             c.selected = Some(i);
+            c.scroll = issue.repair.is_some();
             self.visit_issue(issue);
         }
     }

@@ -17,6 +17,8 @@ pub struct Issue {
     pub error: bool,
     pub tile: Option<Tile>,
     pub script: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repair: Option<(u32, u32)>,
 }
 #[derive(Default, Serialize)]
 pub struct Report {
@@ -48,6 +50,7 @@ impl Report {
                 error,
                 tile,
                 script,
+                repair: None,
             });
         } else {
             self.omitted += 1;
@@ -176,7 +179,10 @@ impl Map {
             .filter(|(_, ms)| ms.iter().any(|m| self.new_mobiles.contains_key(&m.name)))
             .map(|(&id, _)| id)
             .collect();
-        for (sx, sy) in self.populated_sectors() {
+        let sectors = self.populated_sectors();
+        let populated: HashSet<_> = sectors.iter().copied().collect();
+        let mut scanned = HashSet::new();
+        for (sx, sy) in sectors {
             let id = sector_id(sx, sy);
             if edited
                 && !pending.contains(&id)
@@ -187,6 +193,7 @@ impl Map {
             {
                 continue;
             }
+            scanned.insert((sx, sy));
             report.sectors += 1;
             let origin = (sx * 64, sy * 64);
             let mut attached = vec![];
@@ -228,25 +235,69 @@ impl Map {
                 .filter(|o| o.kind == 0)
                 .map(|o| (o.x, o.y))
                 .collect();
-            let mut seams = 0;
-            let mut first = None;
+            let mut seams = Vec::new();
             for i in 0..TILES {
-                let art = tile(i);
-                if i % 64 != 63 && mismatched(art, tile(i + 1), true)
-                    || i < 4032 && mismatched(art, tile(i + 64), false)
-                {
-                    seams += 1;
-                    first.get_or_insert(pos(i));
+                for (offset, east) in [(1, true), (64, false)] {
+                    if (east && i % 64 == 63) || (!east && i >= 4032) {
+                        continue;
+                    }
+                    if mismatched(tile(i), tile(i + offset), east) {
+                        seams.push((pos(i), pos(i + offset)));
+                    }
                 }
             }
-            if seams > 0 {
+            // Scan shared borders once, including west/north if only the
+            // current side was edited. Never expand a sparse world map.
+            let borders: [[u32; 64]; 4] = std::array::from_fn(|side| {
+                std::array::from_fn(|n| tile([n * 64, 4032 + n, n * 64 + 63, n][side]))
+            });
+            for ((dx, dy), border) in AROUND.into_iter().zip(borders) {
+                let other = (sx + dx, sy + dy);
+                if !populated.contains(&other) || scanned.contains(&other) {
+                    continue;
+                }
+                let Ok(neighbor) = self.sector(a, other.0, other.1) else {
+                    continue;
+                };
+                for (n, art) in border.into_iter().enumerate() {
+                    let k = n as i32;
+                    let p = (
+                        origin.0 + if dx == 0 { k } else { dx.max(0) * 63 },
+                        origin.1 + if dy == 0 { k } else { dy.max(0) * 63 },
+                    );
+                    let q = (p.0 + dx, p.1 + dy);
+                    let next = neighbor.value(neighbor.tiles + 4 * index(q.0, q.1));
+                    let (l, r) = if dx + dy < 0 {
+                        (next, art)
+                    } else {
+                        (art, next)
+                    };
+                    if mismatched(l, r, dx != 0) {
+                        seams.push((p, q));
+                    }
+                }
+            }
+            if let Some(&(first, _)) = seams.first() {
+                let mut seen = HashSet::new();
+                let fix = seams
+                    .iter()
+                    .flat_map(|&(p, q)| [p, q])
+                    .filter(|p| seen.insert(*p))
+                    .find_map(|p| ground::repair(self, a, p).map(|pair| (p, pair)));
+                let count = report.issues.len();
                 report.push(
                     "ground_transition",
-                    format!("{seams} possible mismatched terrain edges in this sector"),
+                    format!(
+                        "{} possible mismatched terrain edges near sector {sx}, {sy}",
+                        seams.len()
+                    ),
                     false,
-                    first,
+                    Some(fix.map_or(first, |f| f.0)),
                     None,
                 );
+                if let Some(issue) = report.issues.get_mut(count) {
+                    issue.repair = fix.map(|f| f.1);
+                }
             }
             for (i, o) in objects.into_iter().enumerate() {
                 report.objects += 1;
@@ -276,10 +327,20 @@ impl Map {
                     );
                 }
                 if matches!(o.kind, 2 | 16)
-                    && AROUND.iter().all(|&(dx, dy)| {
+                    && ground::AROUND.iter().all(|&(dx, dy, _)| {
                         let (x, y) = (o.x + dx, o.y + dy);
                         !self.inside(x, y)
                             || occupied.contains(&(x, y))
+                            || ((x >> 6, y >> 6) != (sx, sy)
+                                && self
+                                    .checked_objects(a, x >> 6, y >> 6)
+                                    .is_ok_and(|objects| {
+                                        objects.iter().any(|o| {
+                                            (o.x, o.y) == (x, y)
+                                                && o.blocking
+                                                && !matches!(o.kind, 1 | 15 | 16)
+                                        })
+                                    }))
                             || self.blocked(a, x, y)
                             || self.tile(a, x, y).is_some_and(|id| a.tile_blocks(id))
                     })

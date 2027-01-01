@@ -13,13 +13,44 @@ lists request fields. No desktop control is required.
   `.wdlg`, including the numeric prefix. Build them in one project to resolve labels.
 - Keep project sources separate from output. A matching native SCR beside
   a source supplies its header. Review flags and counters before replacing it.
-- For existing native resources, preserve the original bytes. A reconstructed
-  listing is a reading aid. Recompilation can change instruction offsets.
+- Use the [native editing workflow](#edit-an-existing-scr) to relocate references
+  when changing an existing compiled script.
 - Use [operations.jsonl](operations.jsonl) for the event indexes, conditions
   and actions. Each record has a `kind`, `code` and native `name`. Conditions
   and actions also have ordered `arguments` and a `syntax` entry. Fields
   named `out` or prefixed with `out_` need writable destinations.
   For `encoded_map` operands add 4999 to the plain map ID.
+
+## Edit an existing SCR
+
+Work on a copy of the complete module. Replace `PROJECT` with its root.
+Use the same game and module options for preview and publication if the
+project depends on installed resources.
+
+```sh
+screditor-renaissance --structured PROJECT/scr/01999.scr --output draft.txt
+screditor-renaissance --apply-structured PROJECT/scr/01999.scr --draft draft.txt --project PROJECT
+screditor-renaissance --apply-structured PROJECT/scr/01999.scr --draft draft.txt --project PROJECT --output PROJECT/scr/01999.scr
+```
+
+For a script in game archives, replace the input path in each command
+with `--game GAME_DIR --module Arcanum --script 1009`. Use the original
+filename under the project's existing `scr/` directory as the output.
+After publication, use the loose SCR as the input for subsequent edits.
+
+Edit the UTF-8 draft after the first command. Keep the SCR checksum comment
+and each original `label row_N:` with its instruction. New statements need
+no row label. Use named jumps. Direct self-calls use original row numbers.
+The second command prints a plan without writing files. Check its exit
+status, paths, reference counts and event entry jumps before publishing.
+
+`--project DIR` scans project subfolders. Without it, place the SCR and its
+dependencies together or in sibling `scr/` and `dlg/` folders. Add
+`--game GAME_DIR --module NAME` to include archive resources. Review loose
+outputs for affected dialogues and callers. No archive or saved game is
+rewritten. Resolve errors such as a removed target, a dynamic call or a
+stale draft before retrying. Regenerate the draft after publication.
+See [reference handling](../users/language.md#edit-code-and-update-references).
 
 ## Compile files
 

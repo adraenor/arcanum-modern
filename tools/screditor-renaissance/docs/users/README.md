@@ -6,7 +6,7 @@ open a script directly from [WorldEd](../../../worlded-renaissance-v2/docs/users
 | Task | Guide |
 | --- | --- |
 | Identify a file format | [Choose a document](language.md#choose-a-document) |
-| Read a native script and follow a dialogue call | [Structured view](language.md#read-a-compiled-script) |
+| Edit a native script and follow a dialogue call | [Structured view](language.md#read-a-compiled-script) |
 | Give the player a one-time reward | [Make a chest pay once](language.md#create-a-chest-that-pays-once) |
 | Write conditions, actions and loops | [Language essentials](language.md#language-essentials) |
 | Link a conversation to a script | [Conversation walkthrough](language.md#connect-a-conversation-to-a-reward) |

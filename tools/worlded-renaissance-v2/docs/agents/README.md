@@ -180,7 +180,8 @@ to verify the resulting effective values.
 
 - `read_script` returns the script instructions and defaults. Each row has
   a read-only `structured` rendering alongside the native `parts`. Use
-  `script_references` to find attachments across maps.
+  `script_references` to find attachments across maps. For native file edits
+  that relocate callers, use [ScrEditor](../../../screditor-renaissance/docs/agents/README.md#edit-an-existing-scr).
 - `compile_script` accepts a WScript source string. Pass an existing `id`
   to inherit its header. The reply includes `labels` and base64 `scr` bytes.
 - `read_dialogue` returns the original base64 `dlg` bytes and a WDLG

@@ -31,17 +31,52 @@ and ambiguous native-only copies cause a build error.
 ## Read a compiled script
 
 Open a `.scr` and choose **Structured** beside **Native**. ScrEditor
-reconstructs the current instructions, including unsaved edits, in a
-read-only view. The left gutter gives native instruction numbers. Click a
+reconstructs the current instructions. The left gutter gives native
+instruction numbers. Click a
 number or double-click a regular statement to edit that instruction in
 **Native**. **Copy code** copies the displayed text without the gutter.
 
-Conditions appear as `if` blocks with their actions. Direct jumps use
-labels such as `row_12`. Computed jumps retain their operand. Compiled
-files do not store source comments, variable names or the original loop
-structure. Treat the reconstruction as a reading aid. Recompiling copied
-code can change instruction numbers referenced by dialogues and other
-scripts. Keep the original SCR for exact round trips.
+### Edit code and update references
+
+1. Save any pending Native instruction edits. Choose **Edit code**.
+2. Keep each `label row_N:` with its original instruction when moving code.
+   Add new statements without a row label. Use **Ctrl+Space** to insert a
+   call. To replace a referenced instruction, leave its label on the replacement.
+3. Press **F7** to compile and review the planned files without writing.
+   **F12** follows a single `dialog(...);` statement on the current line.
+4. Save with **Ctrl+S** and review any linked files before confirming.
+   For an archive resource, choose a loose SCR file in the project's `scr/`
+   directory. Keep the same numeric prefix. Return to **Browse** or **Native**
+   after saving or undoing your edits.
+
+For example, inserting an action before an existing reward keeps the old
+reward label on the line where dialogue replies should resume.
+
+```wscript
+label row_0: dialog(1);
+do_nothing();
+label row_1: global(1900) = 1;
+label row_2: return;
+```
+
+If the reward moves from instruction 1 to 2, the matching dialogue target
+changes from `-1` to `-2`. A positive target still identifies a dialogue
+line. A zero target continues after the dialogue call. ScrEditor updates
+local jumps and direct, delayed and scheduled script calls. Literal
+self-call targets use the original numbering. When an object event can
+enter a moved instruction, ScrEditor may add jumps at the beginning of
+the script to preserve those entry points.
+
+Open the full project and select the correct game module before moving
+instructions. A standalone file search covers nearby scripts and dialogues.
+Files outside that scope and events already stored in saved games cannot
+be updated. Missing targets, ambiguous computed calls and conflicting edits
+can block saving. Restore the target label or keep the original numbering.
+
+ScrEditor preserves the native header, unused fields and unchanged rows.
+After saving, the view is rebuilt from the compiled instructions. SCR files
+cannot store comments, custom label names or the original loop structure.
+Keep a `.wscript` source project when you need those details.
 
 ### Follow a dialogue call
 

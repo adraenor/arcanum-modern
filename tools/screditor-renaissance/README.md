@@ -37,7 +37,7 @@ dialogue. Compile the project together so the compiler can resolve the
 target to a native instruction number. Validate the output before using
 it in a module.
 
-## Follow a dialogue or read structured code
+## Follow a dialogue or edit structured code
 
 In a native script, double-click a `dialog(...)` action, or select it and
 choose **Open dialogue** or **F12**. The first number in `dialog(3:1)` is
@@ -47,8 +47,9 @@ press **F12**.
 
 Choose **Structured** above a native script to read its conditions,
 branches and actions. Click an underlined dialogue call to follow it.
-**Native** returns to the instruction editor. See the [view and navigation
-guide](docs/users/language.md#read-a-compiled-script) for details.
+Choose **Edit code** to modify the script. Keep the original `row_N`
+labels with their instructions. **F7** checks the changes and **Save**
+updates affected references. See the [editing and navigation guide](docs/users/language.md#read-a-compiled-script) for details.
 
 ## Work with WorldEd
 

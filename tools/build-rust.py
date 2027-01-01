@@ -65,9 +65,23 @@ def rust_notices(output, target, macos_arch):
     rust = ROOT / "resources/rust"
     sections = {(rust / filename).read_text(encoding="utf-8").strip(): ["Rust standard library"]
                 for filename in ("LICENSE-MIT", "LICENSE-APACHE")}
+    # The game and its native helpers ship separately from the editors.
+    # Trace the resolved target graph so shared dependencies remain included.
+    dependencies = {node["id"]: node["dependencies"] for node in metadata["resolve"]["nodes"]}
+    editors = {"worlded-renaissance-v2", "screditor-renaissance"}
+    pending = [item["id"] for item in metadata["packages"]
+               if item["id"] in metadata["workspace_members"] and item["name"] not in editors]
+    if not pending:
+        raise RuntimeError("No game packages in Cargo metadata")
+    included = set()
+    while pending:
+        current = pending.pop()
+        if current not in included:
+            included.add(current)
+            pending.extend(dependencies[current])
     packages = []
     for item in sorted(metadata["packages"], key=lambda p: p["id"]):
-        if item["source"]:
+        if item["source"] and item["id"] in included:
             packages.append((f'{item["name"]} {item["version"]} ({item["license"]})',
                              Path(item["manifest_path"]).parent))
     for name, folder in packages:

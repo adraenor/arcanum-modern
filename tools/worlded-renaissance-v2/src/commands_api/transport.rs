@@ -69,7 +69,11 @@ fn mcp(session: &mut Session, d: &mut Document, request: Value) -> Option<Value>
                         data.as_object_mut().unwrap().remove("data");
                         json!({"content":[{"type":"image","data":png,"mimeType":"image/png"}],"structuredContent":data})
                     } else {
-                        json!({"content":[{"type":"text","text":data.to_string()}],"structuredContent":data})
+                        let text = data.to_string();
+                        if !data.is_object() {
+                            data = json!({"result":data});
+                        }
+                        json!({"content":[{"type":"text","text":text}],"structuredContent":data})
                     }
                 }
                 Err(e) => {
@@ -225,6 +229,36 @@ fn parse(args: Vec<String>) -> Result<Options> {
             );
         }
     }
+    if opt.mode == "export_patch" {
+        ensure!(
+            !opt.save && opt.attach.is_none(),
+            "Export a campaign patch without --save or --attach"
+        );
+        if let Some(output) = opt.output.take() {
+            ensure!(
+                opt.session.output.is_none(),
+                "Use either --output DIR or --output-root DIR and --id ID"
+            );
+            let id = output
+                .file_name()
+                .and_then(|s| s.to_str())
+                .context("Choose a new directory named after the patch ID")?;
+            ensure!(
+                map::valid_name(id) && output.ends_with(id),
+                "Invalid patch directory"
+            );
+            if let Some(explicit) = opt.args.insert("id".into(), json!(id)) {
+                ensure!(explicit == id, "The directory name must match --id");
+            }
+            opt.session.output = Some(
+                output
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or_else(|| std::path::Path::new("."))
+                    .to_path_buf(),
+            );
+        }
+    }
     Ok(opt)
 }
 
@@ -234,6 +268,10 @@ fn start(mut opt: Options) -> Result<()> {
   --schema                list typed tools and arguments
   --mcp | --jsonl         stateful standard input/output sessions
   batch --input FILE      run a JSON array atomically in memory
+  --campaign validate patch --id ID --input FILE
+  --campaign export patch --input FILE --output DIRECTORY
+                          apply the JSON array in memory and export under the directory name
+  render difference --input FILE --center [x,y] --output FILE.png
   --write --save          explicitly persist pending module changes
   --campaign landmarks [--query NAME]  list world map destinations
   --campaign landmarks go --id ID     centre on a destination
@@ -318,13 +356,30 @@ fn start(mut opt: Options) -> Result<()> {
             io::stdout().lock(),
         );
     }
-    let mut result = if opt.mode == "batch" {
-        ensure!(opt.args.is_empty(), "Unexpected batch argument");
+    let batch = opt.mode == "batch";
+    let mut outputs = Vec::new();
+    if batch || opt.input.is_some() {
+        ensure!(!batch || opt.args.is_empty(), "Unexpected batch argument");
+        ensure!(
+            batch
+                || matches!(
+                    opt.mode.as_str(),
+                    "render_region"
+                        | "render_difference"
+                        | "validate_patch"
+                        | "export_patch"
+                        | "list_changes"
+                        | "validate_map"
+                        | "validate_house"
+                        | "export_house"
+                        | "suggest_house"
+                ),
+            "Use --input with batch, validation, rendering or export"
+        );
         let inputs: Vec<Value> =
             serde_json::from_slice(&std::fs::read(opt.input.context("Expected --input FILE")?)?)?;
         ensure!(!inputs.is_empty(), "Empty command list");
         d.begin_transaction("Batch")?;
-        let mut outputs = Vec::new();
         for (index, item) in inputs.into_iter().enumerate() {
             let op = item["op"].as_str().context("Expected op")?;
             ensure!(
@@ -346,14 +401,17 @@ fn start(mut opt: Options) -> Result<()> {
                 !(op == "compile_script" && item["export"] == true),
                 "Export outside a batch"
             );
-            outputs.push(
-                call(session, &mut d, item).with_context(|| format!("Operation {}", index + 1))?,
-            );
+            let output =
+                call(session, &mut d, item).with_context(|| format!("Operation {}", index + 1))?;
+            if batch {
+                outputs.push(output);
+            }
         }
         d.commit_transaction()?;
+    }
+    let mut result = if batch {
         json!({"results":outputs})
     } else {
-        ensure!(opt.input.is_none(), "Use --input with batch");
         opt.args.insert("op".into(), json!(opt.mode));
         call(session, &mut d, Value::Object(opt.args))?
     };
@@ -389,7 +447,9 @@ fn start(mut opt: Options) -> Result<()> {
         session.execute(&mut d, Command::SaveMap {})?;
         result["saved"] = json!(true);
     }
-    if d.map.as_ref().is_some_and(Map::has_edits) {
+    if matches!(opt.mode.as_str(), "export_patch" | "export_house") {
+        result["campaign_saved"] = json!(false);
+    } else if d.map.as_ref().is_some_and(Map::has_edits) {
         result["in_memory_only"] = json!(true);
     }
     println!("{result}");
@@ -431,6 +491,23 @@ pub fn run() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn cli_patch_directory_is_the_package_name() -> Result<()> {
+        let options =
+            |args: &str| parse(args.split_ascii_whitespace().map(str::to_owned).collect());
+        let opt =
+            options("--campaign export patch --input edits.json --output review/test.garden")?;
+        assert_eq!(opt.mode, "export_patch");
+        assert_eq!(opt.args["id"], "test.garden");
+        assert_eq!(opt.session.output, Some(PathBuf::from("review")));
+        assert!(opt.output.is_none());
+        assert!(options("export patch --id other --output test.garden").is_err());
+        assert!(options("export patch --output-root review --output test.garden").is_err());
+        assert!(options("export patch --output test.garden --save").is_err());
+        assert!(options("export patch --output ..").is_err());
+        Ok(())
+    }
+
     fn fixture() -> (tempfile::TempDir, Document) {
         let root = tempfile::tempdir().unwrap();
         let data = root.path().join("modules/Fixture/terrain");

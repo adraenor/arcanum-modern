@@ -29,7 +29,7 @@ fn main() {
         }
     }
     if let Err(e) = run() {
-        if cli {
+        if cli || env::var_os("SCREDITOR_SCREENSHOT").is_some() {
             eprintln!("{e:#}");
         } else {
             rfd::MessageDialog::new()

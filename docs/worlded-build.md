@@ -4,7 +4,7 @@ Run these commands from the repository root with a current stable Rust
 toolchain, Cargo and Python 3. On Windows, install the Visual Studio C++
 build tools with a Windows SDK and use the MSVC Rust toolchain. On macOS,
 install the Xcode command line tools. On Ubuntu, install `build-essential`,
-`pkg-config`, `libxkbcommon-dev` and `libwayland-dev`.
+`pkg-config`, `libxkbcommon-dev`, `libxkbcommon-x11-0` and `libwayland-dev`.
 
 ```sh
 cargo build --locked --release -p worlded-renaissance-v2 -p screditor-renaissance

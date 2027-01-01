@@ -122,6 +122,9 @@ fn start() -> Result<()> {
 pub fn run() {
     if let Err(err) = start() {
         eprintln!("{err:#}");
+        if env::var_os("WORLDED_SCREENSHOT").is_some() {
+            std::process::exit(1);
+        }
         rfd::MessageDialog::new()
             .set_title(document::TITLE)
             .set_level(rfd::MessageLevel::Error)

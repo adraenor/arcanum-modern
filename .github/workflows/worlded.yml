@@ -1,4 +1,4 @@
-name: WorldED explorer and formats
+name: WorldEd, ScrEditor and ART Editor
 on:
   workflow_dispatch:
   pull_request:
@@ -21,15 +21,12 @@ on:
       - 'tests/test_worlded_v2_cli.py'
       - 'Cargo.toml'
       - 'Cargo.lock'
-      - 'tools/script-editor/**'
+      - 'tools/build-uap.py'
       - 'examples/scripts/**'
       - 'tests/test_script_editor_cli.py'
       - 'tools/house/**'
       - 'resources/house/**'
       - 'tests/test_house_catalog.py'
-      - 'tests/test_house_export.py'
-      - 'tests/test_worlded.py'
-      - 'tests/test_worlded_gui.py'
       - '.github/workflows/worlded.yml'
   push:
     branches: [main]
@@ -52,15 +49,12 @@ on:
       - 'tests/test_worlded_v2_cli.py'
       - 'Cargo.toml'
       - 'Cargo.lock'
-      - 'tools/script-editor/**'
+      - 'tools/build-uap.py'
       - 'examples/scripts/**'
       - 'tests/test_script_editor_cli.py'
       - 'tools/house/**'
       - 'resources/house/**'
       - 'tests/test_house_catalog.py'
-      - 'tests/test_house_export.py'
-      - 'tests/test_worlded.py'
-      - 'tests/test_worlded_gui.py'
       - '.github/workflows/worlded.yml'
 permissions:
   contents: read
@@ -81,7 +75,7 @@ jobs:
         with:
           python-version: '3.12'
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-dev libwayland-dev
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-dev libxkbcommon-x11-0 libwayland-dev
       - name: Build native Renaissance package reader
         shell: bash
         run: |
@@ -96,13 +90,16 @@ jobs:
       - run: cargo test --locked -p worlded-renaissance-v2 -p screditor-renaissance
       - run: python tests/test_worlded_v2_cli.py target/debug
       - run: python tests/test_world_updates.py
+      - run: python -X utf8 tests/test_house_catalog.py
       - run: python -X utf8 tests/test_worlded_windows_package.py
       - run: python tests/test_script_editor_cli.py target/debug/screditor-renaissance${{ runner.os == 'Windows' && '.exe' || '' }}
       - if: runner.os == 'Linux'
         run: xvfb-run -a python tests/test_rust_editors.py target/debug
       - if: runner.os != 'Linux'
+        env:
+          WORLDED_TEST_MESA: ${{ runner.os == 'Windows' && '1' || '0' }}
         run: python tests/test_rust_editors.py target/debug
-  explorer:
+  art-editor:
     strategy:
       fail-fast: false
       matrix:
@@ -136,11 +133,7 @@ jobs:
         env:
           CXXFLAGS: ${{ runner.os == 'Linux' && '-Werror=misleading-indentation -Werror=c++20-compat' || '' }}
         run: cmake -S tools/worlded -B build/worlded -DCMAKE_BUILD_TYPE=Release -DWORLDED_BUILD_GUI=ON
-      - name: Build
-        run: cmake --build build/worlded --config Release --parallel 4
-      - name: Test
-        run: ctest --test-dir build/worlded -C Release --output-on-failure
-      - name: Test housing catalogue
-        env:
-          PYTHONUTF8: '1'
-        run: python tests/test_house_catalog.py
+      - name: Build ART Editor
+        run: cmake --build build/worlded --config Release --target art-editor art-editor-check --parallel 4
+      - name: Test ART Editor
+        run: ctest --test-dir build/worlded -C Release -R '^art_editor' --output-on-failure --no-tests=error

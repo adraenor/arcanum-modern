@@ -44,7 +44,7 @@ enum {HIT_LOC_TORSO,HIT_LOC_HEAD,HIT_LOC_ARM,HIT_LOC_LEG,ITEM_INV_LOC_WEAPON=0,T
 typedef struct {int64_t actor,target,location;int kind,cost,range,count,chance;bool reachable,resources,skill_blocked,in_range,blocked,affordable;} ModernCombatPreview;
 static ModernCombatPreview tactical_preview;
 static struct {int64_t actor;char text[64];unsigned long long time;} combat_refusal;
-static unsigned long long SDL_GetTicks(void){return 10000;}
+static uint64_t clock_now=100000;static uint64_t SDL_GetTicks(void){return clock_now;}
 static struct {bool active;} gamepad;
 static struct {int64_t object;SDL_FRect panel;} hover_hold;
 static float canvas_w=1600,canvas_h=900,mouse_x,mouse_y;
@@ -53,6 +53,7 @@ static int64_t input=1,generation=7;
 static int round_number=3,points=10,held=-1,tactical_count;
 static unsigned long long tactical_preview_time;
 static bool tactical_active(void){return active;}
+static bool realtime;static bool combat_panel_active(void){return active || realtime;}
 static int64_t combat_input_actor(void){return input;}
 static int combat_turn_based_turn_get(void){return round_number;}
 static int combat_action_points_get(void){return points;}
@@ -83,7 +84,7 @@ static bool pad_target_locked(void){return false;}
 static SDL_FPoint tactical_point(int64_t l){(void)l;return (SDL_FPoint){0};}
 static SDL_FRect button_text_bounds(int f,const char* t){(void)f;return (SDL_FRect){0,0,(float)strlen(t)*9,16};}
 static SDL_FRect fight_log_rect(void){return (SDL_FRect){300,400,1000,250};}
-static const char* modern_intgame_text(int n){assert(n==20);return "To Hit:";}
+static const char* modern_intgame_text(int n){assert(n==20 || !n);return n?"To Hit:":"Level";}
 static const char* game_text(const char* t){return t;}
 static void combat_text(int f,const char* t,SDL_FRect r,int align,SDL_Color c,float most){(void)f;(void)r;(void)align;(void)c;(void)most;snprintf(label,sizeof(label),"%s",t);}
 """
@@ -102,6 +103,34 @@ code += "static void combat_aim_clear(void)" + held.split("static void combat_ai
 code += function(combat, "static SDL_FRect tactical_order_frame(void)")
 code += function(intgame, "static int intgame_called_shot(int64_t target)")
 code += r"""
+typedef struct {struct {bool shown;} hit;} ModernDetails;
+enum {STAT_LEVEL,GOLD=0};
+static ModernDetails wolf={{true}};static const ModernDetails* described;static bool message_on,hit_hint_visible;
+static char message_text[2000];static SDL_FRect combat_aim_rect;
+static char shown[5][2000];enum {SUBJECT,ACTOR,CENTER,NOTICE,WINDOW};
+static const ModernDetails* combat_panel_details(void){return described;}
+static void draw_combat_toggles(SDL_FRect r,bool turns){(void)r;assert(!turns);}
+static void draw_combat_subject(const ModernDetails* d,const char* t,SDL_FRect r){(void)r;assert(d);snprintf(shown[SUBJECT],2000,"%s",t?t:"-");}
+static void draw_combat_actor(int64_t a,const char* t,bool refused,SDL_FRect r){(void)r;assert(a==1);snprintf(shown[ACTOR],2000,"%s%s",refused?"!":"",t);}
+static void hover_panel_drawn(SDL_FRect r,bool e){(void)r;assert(e);}
+static bool hud_message_visible(void){return message_on;}
+static float text_line_height(void){return 27;}
+static int menu_paragraph(const char* t,SDL_FRect r,int o,int c){(void)o;(void)c;return (int)ceilf(strlen(t)*9/r.w);}
+static void menu_paragraph_aligned(const char* t,SDL_FRect r,int o,int c,bool m){(void)r;(void)o;(void)c;(void)m;snprintf(shown[CENTER],2000,"%s",t);}
+static void draw_hud_message(void){snprintf(shown[WINDOW],2000,"%s",message_text);}
+static SDL_FRect fight_log_button(void){return (SDL_FRect){300,662,190,30};}
+static void hud_control_hint(const char* t,SDL_FRect a,float x,float w){(void)x;(void)w;assert(a.y==662);snprintf(shown[NOTICE],2000,"%s",t);}
+static int stat_level_get(int64_t o,int s){(void)o;(void)s;return 7;}
+static int datetime_current_hour(void){return 9;}
+static int datetime_current_minute(void){return 5;}
+"""
+for name in ["static void draw_realtime_bottom_content(int64_t actor,SDL_FRect content)"]:
+    code += function(panel, name)
+code += r"""
+static void live(int place,const char* expected)
+{
+    memset(shown,0,sizeof(shown));draw_realtime_bottom_content(1,(SDL_FRect){400,750,700,110});assert(!strcmp(shown[place],expected));
+}
 static void fill(SDL_FRect r,SDL_Color c)
 {
     (void)r;const SDL_Color kinds[]={POINTS_LEFT,POINTS_SPENT,POINTS_MISSING,POINTS_WAITING,POINTS_EMPTY};
@@ -167,9 +196,9 @@ int main(void)
 
     /* A refused order is said for a moment, and only to the character it was given to. */
     assert(!combat_refusal_shown(0));
-    combat_refusal.actor=1;combat_refusal.time=9000;snprintf(combat_refusal.text,sizeof(combat_refusal.text),"2 AP > 0 AP");
+    combat_refusal.actor=1;combat_refusal.time=clock_now-1000;snprintf(combat_refusal.text,sizeof(combat_refusal.text),"2 AP > 0 AP");
     assert(combat_refusal_shown(1) && !combat_refusal_shown(2));
-    combat_refusal.time=6000;assert(!combat_refusal_shown(1));
+    combat_refusal.time=clock_now-4000;assert(!combat_refusal_shown(1));
 
     /* At the pointer the cost alone. With the interface hidden nothing else shows the chance or a refusal. */
     mouse_x=700;mouse_y=880;tactical_preview=fine();tactical_preview.chance=65;
@@ -180,6 +209,16 @@ int main(void)
     tactical_preview.reachable=false;quoted("No path");
     hud_hidden=false;quoted("");
     tactical_preview=fine();over_hud=true;quoted("");over_hud=false;tactical_preview.cost=0;quoted("");
+
+    /* Real time: whoever is pointed at, or who leads. A refusal and a message are always readable. */
+    live(ACTOR,"Level 7   ·   09:05");
+    snprintf(combat_refusal.text,sizeof(combat_refusal.text),"No path");combat_refusal.time=clock_now;live(ACTOR,"!No path");
+    combat_refusal.actor=2;live(ACTOR,"Level 7   ·   09:05");combat_refusal.actor=1; /* Somebody else was refused. */
+    described=&wolf;live(SUBJECT,"No path");clock_now+=4000;live(SUBJECT,"-");live(NOTICE,"");
+    message_on=true;snprintf(message_text,sizeof(message_text),"You have received a curse!");live(NOTICE,message_text);live(SUBJECT,"-");
+    memset(message_text,'x',400);message_text[400]=0;live(WINDOW,message_text);live(NOTICE,"");
+    described=NULL;snprintf(message_text,sizeof(message_text),"You have received a curse!");live(CENTER,message_text);message_on=false;
+    combat_refusal.text[0]=0;
 
     /* The bar and the whole End turn button take their own clicks, only in turns. */
     SDL_FRect bar=combat_points_rect(),end=combat_end_turn_rect();
@@ -194,7 +233,9 @@ int main(void)
     hover_hold.object=5;hover_hold.panel=(SDL_FRect){500,750,400,100};
     mouse_x=100;assert(!combat_panel_held() && !combat_panel_escape(&escape));
     mouse_x=600;mouse_y=800;assert(combat_panel_held()==5 && !combat_panel_escape(&other));
-    active=false;assert(!combat_panel_escape(&escape));active=true;
+    active=false;assert(!combat_panel_escape(&escape));
+    realtime=true;assert(combat_panel_escape(&escape) && !hover_hold.object && !combat_panel_escape(&escape)); /* The same in real time. */
+    realtime=false;active=true;hover_hold.object=5;
     native=true;assert(!combat_panel_escape(&escape));native=false;
     assert(combat_panel_escape(&escape) && !combat_panel_held() && !combat_panel_escape(&escape));
 
@@ -227,6 +268,7 @@ assert aim.startswith("action>=COMBAT_AIM_ACTION && action<COMBAT_AIM_ACTION+4){
 # A portrait aimed at and the explanation of a symbol end with the turns.
 tick = function(combat, "static void tactical_tick(void)")
 over = tick[tick.index("if(!active){"):tick.index("tactical_was_active=false;return;")]
+assert "if(!realtime)combat_refusal.text[0]=0;" in over
 assert "tactical_aimed=OBJ_HANDLE_NULL;hit_hint_visible=false;" in over and "combat_aim_clear();" in over
 # The next turn starts without the refusals of the last one.
 assert "if(combat_refusal.actor!=actor)combat_refusal.text[0]=0;" in tick[tick.index("if(actor!=tactical_actor){"):]

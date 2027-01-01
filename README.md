@@ -309,7 +309,7 @@ with the mouse or right stick to highlight them and preview the attack cost.
 Click or press **A / Cross** to attack or use the selected spell, skill or item.
 If the enemy is off screen, the first press brings them into view. Right-click
 or press **Y / Triangle** to center the camera without acting.
-**End turn** (the green arrow) affects only the selected character. During turns, two round
+**End turn** (the green arrow) affects only the selected character. Two round
 buttons in the panel are lit when on: **manual companions** (off lets the combat AI play them) and
 **turn-based combat** (off is real time, also **Space**). Point at a button to read what
 it does; with a controller, use the right stick and **A / Cross**, or **L3** to end the
@@ -325,11 +325,11 @@ Moves, attacks, spells, and using or picking up something in the world show thei
 first; skills and inventory items do not. With a controller, the cost is that of what
 **A / Cross** would do.
 
-During turns, pointing at an enemy shows your chance to hit on a **bullseye**, with a
+Pointing at an enemy in a fight shows your chance to hit on a **bullseye**, with a
 symbol for each condition that lowers it: low strength for the weapon, range,
 distance, cover, light, injuries, a blocked shot, or conflicting magick and
 technology. Move the pointer onto that panel to read what a symbol or the bullseye
-means; **Escape** returns to your character. Choose **Body, Head, Arm or Leg** there to
+means; **Escape** returns to your character. During turns, choose **Body, Head, Arm or Leg** there to
 aim every attack on that enemy until you choose again or the turn ends. With a controller, point at the
 enemy or select them with R3, move the right stick to the panel and press **A / Cross**.
 

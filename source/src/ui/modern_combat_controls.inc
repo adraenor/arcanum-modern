@@ -53,7 +53,7 @@ static void combat_icons_free(void)
     for(int i=0;i<COMBAT_ICON_COUNT;i++){SDL_DestroyTexture(combat_icons[i]);combat_icons[i]=NULL;}
 }
 
-/* Companions and turn-based: a column at the right of the panel. */
+/* Companions and turn-based: a column at the right of the panel in both modes. */
 static SDL_FRect combat_control_rect(SDL_FRect content,int slot)
 {
     return (SDL_FRect){content.x+content.w-COMBAT_CONTROL_SIZE,content.y+8+slot*46,COMBAT_CONTROL_SIZE,COMBAT_CONTROL_SIZE};
@@ -90,15 +90,19 @@ static void combat_toggle_hint(SDL_FRect r,const char* name,bool on,const char* 
     hud_control_hint(hint,bottom_bar_rect(0,0,0,0),r.x+r.w/2,700);
 }
 
-static void draw_combat_toggles(SDL_FRect content)
+static void draw_combat_toggles(SDL_FRect content,bool turn_based)
 {
-    bool available=!tig_net_is_active(),manual=!combat_companion_ai_get(),pending=combat_companion_ai_pending();
+    bool available=!tig_net_is_active(),manual=!combat_companion_ai_get();
+    /* Real time ignores this setting: show it, but do not offer it. */
+    bool pending=turn_based && combat_companion_ai_pending();
     SDL_FRect companions=combat_control_rect(content,0),turns=combat_control_rect(content,1);
-    combat_toggle(companions,1109,COMBAT_ICON_COMPANIONS,manual,pending,available);
-    combat_toggle(turns,1112,COMBAT_ICON_TURNS,true,false,available && intgame_mode_get()!=INTGAME_MODE_DIALOG);
+    combat_toggle(companions,1109,COMBAT_ICON_COMPANIONS,manual,pending,available && turn_based);
+    combat_toggle(turns,1112,COMBAT_ICON_TURNS,turn_based,false,available && intgame_mode_get()!=INTGAME_MODE_DIALOG);
     combat_toggle_hint(companions,tr("Compagnons manuels","Manual companions"),manual,"",
-        pending?tr("Compagnons : changement après l’action en cours","Companions: change after the current action"):"");
-    combat_toggle_hint(turns,combat_mode_text(1),true,!gamepad.active && key_binding[KB_MODE]?key_name(KB_MODE):"","");
+        pending?tr("Compagnons : changement après l’action en cours","Companions: change after the current action")
+        :turn_based?"":tr("Tour par tour seulement : en temps réel, les autres compagnons agissent seuls",
+            "Turn-based only: in real time, the other companions act on their own"));
+    combat_toggle_hint(turns,combat_mode_text(1),turn_based,!gamepad.active && key_binding[KB_MODE]?key_name(KB_MODE):"","");
 }
 
 /* An action, not a setting: a green arrow, never lit red. A gold rim marks it

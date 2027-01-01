@@ -32,10 +32,10 @@ static const char* tactical_text(int id)
 
 #include "modern_log.inc"
 
-/* Turns use the panel in the middle of the bar. */
+/* Fights use the panel in the middle of the bar. */
 static bool combat_panel_active(void)
 {
-    return tactical_active();
+    return tactical_active() || combat_realtime_active();
 }
 bool modern_combat_panel(void) {return combat_panel_active();}
 
@@ -270,14 +270,14 @@ static bool tactical_preview_over_hud(void)
 }
 static void tactical_tick(void)
 {
-    bool active=tactical_active();
+    bool active=tactical_active(),realtime=combat_realtime_active();
     fight_log_drag_tick();
     if(!active){
         tactical_camera.moving=false;tactical_camera.unlock=0;
         if(tactical_was_active){tactical_portraits_clear();tactical_actor=0;tactical_has_preview=false;}
         tactical_count=0;tactical_pressed_actor=0;tactical_vitals=0;
         memset(tactical_order,0,sizeof(tactical_order));
-        portrait_target_reset();combat_aim_clear();combat_refusal.text[0]=0;
+        portrait_target_reset();combat_aim_clear();if(!realtime)combat_refusal.text[0]=0;
         tactical_aimed=OBJ_HANDLE_NULL;hit_hint_visible=false;combat_aim_rect=(SDL_FRect){0};
         tactical_was_active=false;return;
     }
@@ -354,73 +354,6 @@ static void tactical_button(SDL_FRect r,int action,const char* label,bool select
 }
 
 #include "modern_combat_controls.inc"
-
-typedef struct CombatRow {
-    SDL_FRect allies, mode, end;
-    bool end_key; /* the End turn button has room for its key */
-} CombatRow;
-
-static const char* combat_allies_text(bool automatic)
-{
-    return automatic ? tr("Alliés : IA", "Allies: AI") : tr("Alliés : vous", "Allies: you");
-}
-
-enum { TACTICAL_BOTTOM_CONTROL_HEIGHT=30 };
-
-/* The three buttons share the row by the width of their words, which differ a
- * lot between languages. Both states of a button count, so that a click does
- * not move the row, and Turn-Based stays where Real Time was. */
-static CombatRow combat_row(SDL_FRect content)
-{
-    const float gap = 3, inset = 7, height = TACTICAL_BOTTOM_CONTROL_HEIGHT;
-    float text[3], total = 0, room = content.w - 2 * gap - 3 * inset - 0.5f;
-    char end[160];
-    text[0] = fmaxf(button_text_bounds(BUTTON_FONT, combat_allies_text(true)).w, button_text_bounds(BUTTON_FONT, combat_allies_text(false)).w);
-    text[1] = button_text_bounds(BUTTON_FONT, combat_mode_text(0)).w;
-    text[1] = fmaxf(text[1], button_text_bounds(BUTTON_FONT, combat_mode_text(1)).w);
-    snprintf(end, sizeof(end), "%s [%s]", tactical_text(TC_END), key_name(KB_END));
-    text[2] = button_text_bounds(BUTTON_FONT, end).w;
-    for (int i = 0; i < 3; i++)
-        total += text[i];
-    CombatRow row = { .end_key = total <= room };
-    if (!row.end_key) {
-        total -= text[2];
-        text[2] = button_text_bounds(BUTTON_FONT, tactical_text(TC_END)).w;
-        total += text[2];
-    }
-    if (total > room) {
-        /* Shorten the longest words only; the short ones stay whole. */
-        float limit = room / 3;
-        for (int pass = 0; pass < 3; pass++) {
-            float left = room;
-            int wide = 0;
-            for (int i = 0; i < 3; i++) {
-                if (text[i] > limit)
-                    wide++;
-                else
-                    left -= text[i];
-            }
-            if (wide) limit = left / wide;
-        }
-        for (int i = 0; i < 3; i++)
-            text[i] = fminf(text[i], limit);
-        total = room;
-    }
-    float x = content.x, spare = (room + 0.5f - total) / 3; /* never lose a letter to rounding */
-    SDL_FRect* slots[] = { &row.allies, &row.mode, &row.end };
-    for (int i = 0; i < 3; i++) {
-        float width = text[i] + inset + spare;
-        *slots[i] = (SDL_FRect) { x, content.y + content.h - height, width, height };
-        x += width + gap;
-    }
-    return row;
-}
-
-static void draw_combat_mode_button(SDL_FRect content, bool turn_based)
-{
-    tactical_button(combat_row(content).mode, 1112, combat_mode_text(turn_based ? 0 : 1), false,
-        !tig_net_is_active() && intgame_mode_get() != INTGAME_MODE_DIALOG);
-}
 
 static SDL_FRect tactical_order_rect(int column)
 {

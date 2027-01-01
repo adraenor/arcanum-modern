@@ -148,6 +148,14 @@ static const char* hit_penalty_name(int kind)
     }
 }
 
+static void hit_penalty_label(const struct ModernHit* hit,int index,char* text,size_t capacity)
+{
+    const char* name=hit_penalty_name(hit->penalties[index].kind);
+    int amount=hit->penalties[index].amount;
+    if(amount>0)snprintf(text,capacity,"%s -%d",name,amount);
+    else snprintf(text,capacity,"%s",name);
+}
+
 /* Figures come from the calculation in skill.c and names from the game files. */
 static void hit_penalty_help(const struct ModernHit* hit,int kind,char* text,size_t capacity)
 {

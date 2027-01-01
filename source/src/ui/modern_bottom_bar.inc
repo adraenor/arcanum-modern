@@ -256,7 +256,7 @@ static void bottom_bar_ammo(int64_t owner,bool combat)
 }
 
 static void draw_tactical_bottom_content(int64_t actor,bool ready,SDL_FRect content);
-static void draw_combat_mode_button(SDL_FRect content,bool turn_based);
+static void draw_realtime_bottom_content(int64_t actor,SDL_FRect content);
 
 static void draw_bottom_bar(int64_t pc,bool available,bool combat,int64_t vitals)
 {
@@ -298,16 +298,13 @@ static void draw_bottom_bar(int64_t pc,bool available,bool combat,int64_t vitals
     } else top_bar_native_button(bottom_bar_rect(1774,258,134,136),8,471,true,available);
 
     draw_art(474,bottom_bar_rect(163,193,82,62),true);
-    /* During turns the purse is the hero's, whoever is acting. */
-    char gold[32];snprintf(gold,sizeof(gold),"%d",item_gold_get(combat?player_get_local_pc_obj():pc));
+    /* In fights the purse is the hero's, whoever is acting. */
+    char gold[32];snprintf(gold,sizeof(gold),"%d",item_gold_get(combat || combat_realtime_active()?player_get_local_pc_obj():pc));
     bottom_bar_number(gold,bottom_bar_rect(245,198,175,51));
 
     SDL_FRect content=bottom_bar_message_rect();
-    if(!combat && combat_realtime_active()){
-        draw_combat_mode_button(content,false);
-        content.h-=36;
-    }
     if(combat)draw_tactical_bottom_content(pc,available,content);
+    else if(combat_realtime_active())draw_realtime_bottom_content(pc,content);
     else if(draw_bottom_hover(content)) {
         /* Hover inspection has priority over transient messages. */
     } else if(hud_message_visible()) {
@@ -322,7 +319,7 @@ static void draw_bottom_bar(int64_t pc,bool available,bool combat,int64_t vitals
         button_label(0,status,content,true,MUTED);
     }
     /* Ammunition stays visible even while a game message occupies the panel. */
-    bottom_bar_ammo(combat?bottom_bar_ammo_owner(pc):pc,combat);
+    bottom_bar_ammo(combat || combat_realtime_active()?bottom_bar_ammo_owner(pc):pc,combat);
     draw_experience_gauge(pc,bottom_bar_rect(547,116,1023,25));
     bottom_bar_vitals(vitals);
 }

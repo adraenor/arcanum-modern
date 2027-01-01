@@ -248,8 +248,8 @@ static int64_t modern_portrait_target(void){return chosen;}
 static int64_t pad_locked_portrait(void){return gamepad.active?locked:0;}
 static int64_t modern_combat_subject(void){return chosen?chosen:pad_locked_portrait();}
 static bool parked;static bool modern_gamepad_pointer_parked(void){return parked;}
-static bool enabled=true,turns=true;static bool tactical_active(void){return turns;}
-static bool combat_panel_active(void){return turns;}
+static bool enabled=true,turns=true,realtime;static bool tactical_active(void){return turns;}
+static bool combat_panel_active(void){return turns || realtime;}
 enum { HIT_LOC_TORSO, SDL_SCANCODE_UNKNOWN=0, SDL_SCANCODE_COMMA=54, SDL_SCANCODE_PERIOD, SDL_SCANCODE_SLASH, SDL_KMOD_NONE=0 };
 typedef int SDL_Scancode;
 static int64_t actor=1;static int64_t combat_input_actor(void){return actor;}
@@ -337,8 +337,9 @@ int main(void)
     aim();buttons=1;assert(at(800,320,4,16)==4);
     aim();assert(at(800,555,0,16)==3 && at(800,600,0,16)==3);buttons=1;assert(at(800,600,4,16)==3);
     /* A panel that opens under the pointer does not hide the characters behind it. */
-    /* Outside turns nothing is held and nothing covers the ground. */
-    aim();turns=false;assert(!at(800,600,0,16) && !hover_hold.object && !covers(0) && at(800,600,4,16)==4 && !covers(4));turns=true;
+    /* Real time holds the target too; outside fights nothing is held and nothing covers the ground. */
+    aim();turns=false;realtime=true;assert(at(800,555,0,16)==3 && at(800,700,0,16)==3 && covers(0));
+    realtime=false;assert(!at(800,600,0,16) && !hover_hold.object && !covers(0) && at(800,600,4,16)==4 && !covers(4));turns=true;
     aim();now+=5000;at(10,10,0,0);assert(at(800,620,5,16)==5 && at(790,620,4,16)==4 && at(780,620,0,16)==4);
     /* Nothing stale. */
     aim();dead[3]=true;assert(!at(800,320,0,16));
@@ -439,7 +440,7 @@ int main(void)
     char text[2048],other[2048];
     for(int k=0;k<8;k++)for(french=false;;french=true) {
         hit_penalty_help(&hit,k,text,sizeof(text));assert(strlen(text)>40);
-        snprintf(other,sizeof(other),"%s",hit_penalty_name(k));assert(*other);
+        hit_penalty_label(&hit,k,other,sizeof(other));assert(!amounts[k]==!strstr(other,"-"));
         if(french){french=false;break;}
     }
     hit_penalty_help(&hit,MODERN_HIT_STRENGTH,text,sizeof(text));assert(strstr(text,"Strength: 9.") && strstr(text,"needs 13."));

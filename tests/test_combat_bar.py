@@ -74,7 +74,8 @@ static float canvas_w=1600,mouse_x,mouse_y;
 static int tactical_page;
 static const int purse_of[LAST]={0,405,30,0,999},ammo_of[LAST]={0,12,7,3,88};
 static bool armed[LAST];
-static bool parked;
+static bool parked,realtime;
+static bool combat_realtime_active(void){return realtime;}
 static int64_t aimed;
 static int gold_shown,ammo_shown,ammo_art,hints;
 static char hint[64],drawn[4096];
@@ -138,7 +139,7 @@ int main(void)
     /* Outside fights the bar shows whoever is led, as it always did. */
     for(int64_t o=HERO;o<=ALLY;o++){bar(o,false);assert(gold_shown==purse_of[o] && ammo_shown==ammo_of[o]);}
     for(int turns=0;turns<2;turns++)for(int64_t o=HERO;o<LAST;o++) {
-        if(!turns)continue;
+        realtime=!turns;
         bar(o,turns);assert(gold_shown==405);
         assert(ammo_shown==(o==ALLY?7:12) && ammo_art==(o==ALLY?250:251));
     }

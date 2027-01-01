@@ -6,6 +6,7 @@ the main story, or **Edwin Harrow** for a property that players can buy.
 
 ## Documentation
 
+- **[Editor’s guide](../../worlded-renaissance-guide.html)** — open the HTML file in a browser for step-by-step projects with WorldEd and ScrEditor.
 - **[User guide](docs/users/README.md)** — workspace controls, the atlas, projects and distribution.
 - **[LLM agent guide](docs/agents/README.md)** — CLI, JSONL, MCP, transactions and unattended workflows.
 
@@ -217,10 +218,11 @@ prepare a mod ZIP and a matching pull request directory.
 2. Place the room, doors, chests, furniture and guards. Check routes and
    preserve existing objects. The property key operates the doors and chests.
 3. Open **Price, keys and guards…**. If prompted, select
-   `resources/house/catalog.json` from the Renaissance repository.
+   `resources/house/catalog.json` from the extracted editor ZIP or the Renaissance repository.
    Enter the required localized text, price and scene ID. Select guards
    from the added NPCs. Check proposed IDs against scripts and other
-   contributions. **Test purchase** prepares a temporary sale using Python 3.
+   contributions. Choose a language under **Test purchase**. WorldEd uses
+   Python 3 to start a private game with Harrow beside the buyer on the plot.
 4. Choose **Export for review…** and select a new folder. Integrate the
    catalog and new scene folder under `resources/house/` in a working copy.
    Follow the [housing guide](../../docs/housing.md) before submitting a

@@ -14,8 +14,9 @@ Each has a different delivery format.
 | [Review a proposed change](#review-a-proposed-change) | An open shared map | A private proposal the author can inspect |
 
 See the [workspace guide](workspace.md) for controls. Use a test installation
-and disposable saves. Run any packaging commands from the repository root.
-Replace `OUT` with your output directory and `TEST_GAME` with your test installation.
+and disposable saves. Run the package commands with Python 3 from the extracted
+Windows editor folder or the repository root. Create an `OUT` folder beside
+`tools/`. Replace `TEST_GAME` with the path to your test installation.
 
 ## Create a standalone adventure
 
@@ -27,15 +28,16 @@ Start a new character on a small map with a trail leading to a chest.
 2. Choose **File → New map…**. Make a 128 × 128 tile map with grass as its
    base terrain. This gives you four 64 × 64 sectors.
 3. Go to tile `24, 24` with **Ctrl+G**. Set it as the start location. In
-   **Terrain**, select dirt and draw a line from there to `38, 24`. In the
-   library search for `3044`, check the chest preview and place it at `39, 24`.
+   **Terrain**, select dirt and draw a line from there to `38, 24`. Choose
+   **Tools → Environment → Container**. Select **All** in the library, search
+   for `3044`, check the chest preview and place it at `39, 24`.
 4. Save the map as `Landing`. Reopen it from **File → Open map…**. Check
    that the start is walkable and the chest is beside the end of the trail.
 5. Press **F7** and review **Activity → Problems**. Start a test with **F5**
    near the trail. Walk to the chest, open it and stop the test with **Shift+F5**.
    Also start a new character in the module to check the actual spawn point.
-6. After saving in WorldEd, close or switch modules to package eligible
-   modules. Check the resulting `modules/WillowTrail.dat` in a clean test
+6. Save the map. Choose **File → Pack saved module** when available or switch
+   modules and accept the packing prompt. Test `modules/WillowTrail.dat` in a clean
    installation. Loose files take precedence and can hide missing content.
    Keep the source project separately. Exclude saves, players and caches.
 
@@ -50,12 +52,13 @@ separately. For publication, choose a site, name and ID unique to your project.
 1. Open **Arcanum campaign**. Use the [atlas](atlas.md) to find a landmark,
    or press **Ctrl+G** and enter `62808, 64024` for this example.
 2. Inspect the tile and its surroundings. Choose a free tile away from doors,
-   jump points, paths and scripted ground. Place a single chest (`3044`).
+   jump points, paths and scripted ground. Choose **Tools → Environment → Container**.
+   Select **All** in the library, search for `3044` and place one wooden chest.
 3. Press **Ctrl+S** to review **Activity → Changes**. Compare the saved and
    edited views. Expect one added object at the chosen tile. If you see a
    terrain change or the removal of an existing object, investigate before export.
 4. Select only the intended change. Choose **Export selected…** and name a
-   new directory `willow.cache`. Keep `manifest.json`, `runtime.rwp` and
+   new directory `OUT/willow.cache`. Keep `manifest.json`, `runtime.rwp` and
    `objects/` together. Export leaves the editing session open.
 5. Run the package checker below. Read the operation list and resolve errors
    before sharing the folder. To test it, close the game and use the installer
@@ -63,7 +66,7 @@ separately. For publication, choose a site, name and ID unique to your project.
 
 ```sh
 python tools/world-updates/package.py check OUT/willow.cache
-python tools/world-updates/package.py install OUT/willow.cache TEST_GAME
+python tools/world-updates/package.py install OUT/willow.cache "TEST_GAME"
 ```
 
 Verify the site with a new character and an existing test save. Visit the
@@ -104,9 +107,11 @@ a storage chest. Test the purchase and prepare the files for a contributor revie
    suggested slot, key and both global variables against other projects.
    Complete every text field in each catalog column. Select only NPCs
    you added as guards. Doors and chests use the property key.
-6. Choose **Test purchase**. This requires Python 3 and a playable Renaissance
-   installation. Check the price, buy the property, inspect the key and try
-   both the door and chest. Confirm the guard behavior and test a return visit.
+6. Under **Test purchase**, choose a language. WorldEd uses Python 3 and a playable
+   Renaissance installation to start a private game on the plot. Edwin Harrow
+   appears beside a character who can afford the property. Check the price,
+   buy the house and use the key on the door and chest. Check the guard’s
+   response and return after leaving the area.
 7. Choose **Export for review…** and select a fresh folder. Inspect the new
    `resources/house/willow_lodge/` scene and the added entry in
    `resources/house/catalog.json`. Merge the entry into the current catalog

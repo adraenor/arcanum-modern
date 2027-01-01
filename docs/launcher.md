@@ -15,6 +15,8 @@ The News tab shows the five latest stable releases, grouped by version.
 Drag a window edge or corner to enlarge the launcher at its original 45:31
 aspect ratio. The panel fits more text across and shows more lines without
 enlarging the font.
+The window opens at the display's scale setting, for example 200%, and keeps
+its size on screen when moved to a display with another setting.
 Scroll with the wheel, arrow keys, Page Up, Page Down or the scrollbar.
 The launcher formats Markdown headings, lists, emphasis, strikethrough and code.
 Links show their destination as text. No external images or HTML are loaded.

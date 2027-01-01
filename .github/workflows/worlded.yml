@@ -5,6 +5,14 @@ on:
     paths:
       - '.gitattributes'
       - 'tools/worlded/**'
+      - 'tools/worlded-renaissance-v2/**'
+      - 'tools/world-updates/**'
+      - 'tests/world_updates_codec/**'
+      - 'shared/world_updates_*'
+      - 'tools/screditor-renaissance/**'
+      - 'tests/test_rust_editors.py'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
       - 'tools/script-editor/**'
       - 'examples/scripts/**'
       - 'tests/test_script_editor_cli.py'
@@ -20,6 +28,14 @@ on:
     paths:
       - '.gitattributes'
       - 'tools/worlded/**'
+      - 'tools/worlded-renaissance-v2/**'
+      - 'tools/world-updates/**'
+      - 'tests/world_updates_codec/**'
+      - 'shared/world_updates_*'
+      - 'tools/screditor-renaissance/**'
+      - 'tests/test_rust_editors.py'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
       - 'tools/script-editor/**'
       - 'examples/scripts/**'
       - 'tests/test_script_editor_cli.py'
@@ -33,6 +49,40 @@ on:
 permissions:
   contents: read
 jobs:
+  native-editors:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      WORLDED_TEST_PYTHON: python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xvfb xauth libgl1-mesa-dri libxkbcommon-dev libwayland-dev
+      - name: Build native Renaissance package reader
+        shell: bash
+        run: |
+          cmake -S tests/world_updates_codec -B build/editor-codec -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/editor-codec --config Release
+          codec=build/editor-codec/world-update-codec-check
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            codec=build/editor-codec/Release/world-update-codec-check.exe
+          fi
+          echo "WORLDED_TEST_CODEC=$GITHUB_WORKSPACE/$codec" >> "$GITHUB_ENV"
+      - run: cargo build --locked -p worlded-renaissance-v2 -p screditor-renaissance
+      - run: cargo test --locked -p worlded-renaissance-v2 -p screditor-renaissance
+      - run: python tests/test_script_editor_cli.py target/debug/screditor-renaissance${{ runner.os == 'Windows' && '.exe' || '' }}
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a python tests/test_rust_editors.py target/debug
+      - if: runner.os != 'Linux'
+        run: python tests/test_rust_editors.py target/debug
   explorer:
     strategy:
       fail-fast: false

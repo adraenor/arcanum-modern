@@ -1,0 +1,1688 @@
+//! Native window and input for all three desktop platforms. Map operations,
+//! asset decoding and viewport projection are shared with the resource UI.
+use crate::{
+    document::{self, Document, Move, TITLE},
+    map::{self, drag::Selection, lighting::Light, Jump, Placement},
+    palette::{self, Proto},
+    render, Options,
+};
+use anyhow::{ensure, Context, Result};
+use eframe::egui::{self, vec2, Color32, Context as Ctx, TextureHandle, Ui};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
+
+const TABS: [(&str, &[usize]); 5] = [
+    ("Edit", &[0, 3, 21, 16, 25]),
+    ("Build", &[0, 3, 4, 5, 11, 14, 7]),
+    ("Environment", &[0, 3, 1, 2, 9, 24, 12, 6]),
+    ("Items", &[0, 3, 15, 10, 13, 18, 20, 23, 17, 19, 22]),
+    ("Critters", &[0, 3, 8]),
+];
+const NAMES: [&str; 26] = [
+    "Select",
+    "Ground",
+    "Scenery",
+    "Erase",
+    "Structure",
+    "Door",
+    "Light",
+    "Damage",
+    "NPC",
+    "Container",
+    "Weapon",
+    "Window",
+    "Facade",
+    "Armor",
+    "Arch",
+    "Generic",
+    "Jump",
+    "Ammo",
+    "Food",
+    "Gold",
+    "Written",
+    "Script",
+    "Key",
+    "Scroll",
+    "Trap",
+    "Block",
+];
+type Tile = (i32, i32);
+type ThumbnailKey = (Option<u32>, usize, usize, Option<u32>, usize);
+type Rows = Vec<(u32, String)>;
+
+#[derive(Default)]
+struct Palette {
+    tab: usize,
+    slots: [usize; 5],
+    protos: Vec<Proto>,
+    categories: Rows,
+    rows: Rows,
+    ids: Vec<usize>,
+    choices: [usize; 26],
+    variants: [usize; 26],
+    page: Option<usize>,
+    thumbs: BTreeMap<ThumbnailKey, TextureHandle>,
+    selected: usize,
+    appearances: [Option<u32>; 26],
+    alternates: Option<Rows>,
+}
+impl Palette {
+    // The Edit tab has two independent Select buttons (1110 and 1116).
+    fn slot_tool(tab: usize, slot: usize) -> Option<usize> {
+        match (tab, slot) {
+            (0, 11) => Some(0),
+            _ => TABS[tab].1.get(slot).copied(),
+        }
+    }
+    fn tool(&self) -> usize {
+        Self::slot_tool(self.tab, self.slots[self.tab]).expect("enabled palette slot")
+    }
+    fn select_tool(&mut self, tool: usize) {
+        self.slots[self.tab] = TABS[self.tab]
+            .1
+            .iter()
+            .position(|&id| id == tool)
+            .expect("tool present on tab");
+    }
+    fn variant(&self) -> usize {
+        self.variants[self.tool()]
+    }
+    fn art(&self) -> u32 {
+        self.rows.get(self.variant()).map_or(0, |v| v.0)
+    }
+    fn activate(&mut self, d: &mut Document, tool: usize) {
+        self.select_tool(tool);
+        self.refresh(d);
+    }
+    fn refresh(&mut self, d: &mut Document) {
+        let tool = self.tool();
+        if self.protos.is_empty() && palette::tool_kind(tool).is_some() {
+            self.protos = palette::objects(&mut d.assets);
+        }
+        self.categories = palette::categories(&mut d.assets, tool);
+        self.categories
+            .sort_by_cached_key(|(_, name)| name.to_lowercase());
+        if let Some(ix) = self.categories.iter().position(|(id, _)| {
+            if tool == 19 {
+                *id == 8001
+            } else {
+                id % 1000 == 0 && self.protos.iter().any(|p| p.category_id == *id)
+            }
+        }) {
+            if self.choices[tool] == 0 {
+                self.choices[tool] = ix + 1;
+            }
+        }
+        self.choices[tool] = self.choices[tool].max(1);
+        self.populate(d);
+    }
+    fn populate(&mut self, d: &mut Document) {
+        self.page = None;
+        self.alternates = None;
+        self.ids.clear();
+        self.rows.clear();
+        let t = self.tool();
+        if t == 1 {
+            self.rows = d.ground.choices.clone();
+            self.variants[t] = d.ground.selected;
+        } else if let Some(kind) = palette::tool_kind(t) {
+            let Some((id, _)) = self.categories.get(self.choices[t] - 1) else {
+                return;
+            };
+            for (i, p) in self
+                .protos
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.kind == kind && p.category_id == *id)
+            {
+                self.ids.push(i);
+                self.rows.push((
+                    p.preview,
+                    if p.name.is_empty() {
+                        p.category.clone()
+                    } else {
+                        p.name.clone()
+                    },
+                ));
+            }
+        } else {
+            self.rows = palette::art_choices(&mut d.assets, t);
+        }
+        if self.variants[t] >= self.rows.len() {
+            self.variants[t] = 0;
+        }
+    }
+}
+#[path = "classic.rs"]
+mod classic;
+#[path = "commands.rs"]
+mod commands;
+#[path = "inspector.rs"]
+mod inspector;
+fn pixels(w: usize, h: usize, data: &[u32]) -> egui::ColorImage {
+    egui::ColorImage {
+        size: [w, h],
+        pixels: data
+            .iter()
+            .map(|&v| Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8))
+            .collect(),
+    }
+}
+fn show_texture(ui: &Ui, tex: &TextureHandle, rect: egui::Rect) {
+    ui.painter().image(
+        tex.id(),
+        rect,
+        egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.)),
+        Color32::WHITE,
+    );
+}
+
+#[derive(Default)]
+struct Stroke {
+    start: Option<Tile>,
+    last: Option<Tile>,
+    moving: Option<Move>,
+    block: bool,
+    pan: Option<Tile>,
+}
+#[path = "light_sheet.rs"]
+mod light_sheet;
+#[path = "map_forms.rs"]
+mod map_forms;
+use light_sheet::LightSheet;
+enum Marker {
+    Jump(document::JumpDialog),
+    Script(document::ScriptDialog, Option<map::SectorProperties>),
+    Sector(u32, map::SectorProperties, Vec<(u32, String)>),
+}
+enum Action {
+    Load(String),
+    Module(String),
+    Campaign(bool),
+    New,
+    Sized(i32, i32, u32),
+    CreateModule(String, bool),
+    Quit,
+    SaveAs,
+    Batch(u32, String),
+    SaveBeforeTownmaps,
+    NameBeforeTownmaps,
+    Townmaps(map::townmaps::Prompt),
+    Report(String, String),
+    Marker(Tile, Marker),
+}
+#[path = "estate.rs"]
+mod estate;
+struct Editor {
+    d: Document,
+    house: bool,
+    listing: Option<estate::Form>,
+    modules: Vec<String>,
+    icons: Vec<TextureHandle>,
+    minimap_selected: Option<Tile>,
+    minimap_hover: Option<Tile>,
+    edit: Option<usize>,
+    previous_title: String,
+    terrain: Option<classic::Terrain>,
+    controls: commands::Controls,
+    context: inspector::ContextState,
+    palette: Palette,
+    tab_rows: [usize; 3],
+    stroke: Stroke,
+    dirty: bool,
+    canvas: Option<TextureHandle>,
+    mini: Option<TextureHandle>,
+    pending: Option<Action>,
+    save_name: String,
+    status: String,
+    location: Tile,
+    light: [u8; 3],
+    gold: i32,
+    allow_close: bool,
+    shot: Option<PathBuf>,
+}
+fn modules(root: &Path) -> Result<Vec<String>> {
+    let mut names = BTreeMap::new();
+    for file in std::fs::read_dir(root.join("modules"))? {
+        let path = file?.path();
+        let name = if path.is_dir() {
+            path.file_name()
+        } else if path
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("dat"))
+        {
+            path.file_stem()
+        } else {
+            None
+        };
+        if let Some(name) = name.and_then(|v| v.to_str()).filter(|s| map::valid_name(s)) {
+            names.insert(name.to_lowercase(), name.to_owned());
+        }
+    }
+    Ok(names.into_values().collect())
+}
+pub(super) fn run(opts: Options) -> Result<()> {
+    let Options {
+        root,
+        module,
+        map,
+        reference,
+        ..
+    } = opts;
+    let modules = modules(&root)?;
+    let choose_module = module.is_empty() && map.is_none();
+    let module = if module.is_empty() && !choose_module {
+        modules
+            .iter()
+            .find(|m| !m.eq_ignore_ascii_case("Arcanum"))
+            .or_else(|| modules.first())
+            .context("No module")?
+    } else {
+        &module
+    };
+    let mut d = Document::open(&root, module)?;
+    if let Some(name) = map {
+        d.load(&name)?;
+    } else if !choose_module {
+        d.blank()?;
+    }
+    let native = eframe::NativeOptions {
+        // The CPU renderer has already quantized every channel to DIB values.
+        dithering: false,
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size(if std::env::var_os("WORLDED_SCREENSHOT").is_some() {
+                [1136., 861.]
+            } else {
+                [1240., 820.]
+            })
+            .with_min_inner_size([680., 480.]),
+        ..Default::default()
+    };
+    let mut editor = Editor::new(d, modules);
+    editor.house = opts.house;
+    if editor.house {
+        editor.d.house_view();
+    }
+    if choose_module {
+        editor.edit = Some(40179);
+    }
+    eframe::run_native(
+        TITLE,
+        native,
+        Box::new(move |cc| {
+            editor.setup(&cc.egui_ctx, reference.as_deref());
+            Ok(Box::new(editor))
+        }),
+    )
+    .map_err(|e| anyhow::anyhow!("{e}"))
+}
+impl Editor {
+    fn new(d: Document, modules: Vec<String>) -> Self {
+        let location = (d.view.x, d.view.y);
+        Self {
+            d,
+            modules,
+            icons: Vec::new(),
+            minimap_selected: None,
+            minimap_hover: None,
+            edit: None,
+            previous_title: String::new(),
+            house: false,
+            listing: None,
+            terrain: None,
+            controls: Default::default(),
+            context: Default::default(),
+            palette: Palette::default(),
+            tab_rows: [0, 1, 2],
+            stroke: Stroke::default(),
+            dirty: true,
+            canvas: None,
+            mini: None,
+            pending: None,
+            save_name: String::new(),
+            status: String::new(),
+            location,
+            light: [255; 3],
+            gold: 50,
+            allow_close: false,
+            shot: std::env::var_os("WORLDED_SCREENSHOT").map(PathBuf::from),
+        }
+    }
+    fn clear_drag(&mut self) {
+        self.stroke = Stroke::default();
+        let v = &mut self.d.view;
+        v.hidden = None;
+        v.preview = None;
+        v.placement = None;
+        v.facade = None;
+        self.dirty = true;
+    }
+    fn stroke(
+        &mut self,
+        pixel: Tile,
+        pressed: bool,
+        released: bool,
+        mods: egui::Modifiers,
+    ) -> Result<()> {
+        let (px, py) = pixel;
+        let d = &mut self.d;
+        let v = &mut d.view;
+        let a = &mut d.assets;
+        let m = d.map.as_mut().context("No map")?;
+        let tool = self.palette.tool();
+        if m.patrols.placing() {
+            if pressed {
+                self.stroke.start = Some(v.pick(px, py));
+            }
+            if released {
+                m.append_waypoint(a, v.pick(px, py))?;
+            }
+            return Ok(());
+        }
+        if pressed && map::building::targets_sprite(tool, v.top_down) {
+            let hit = d.renderer.hit(v, px, py);
+            if !map::building::click(m, a, tool, hit, mods.ctrl)? {
+                self.stroke.pan = Some(pixel);
+            }
+            return Ok(());
+        }
+        let pos @ (x, y) = v.pick(px, py);
+        if !(0..m.width).contains(&x) || !(0..m.height).contains(&y) {
+            return Ok(());
+        }
+        let pal = &self.palette;
+        let t = pal.tool();
+        let s = &mut self.stroke;
+        if pressed {
+            s.start = Some(pos);
+            if matches!(t, 0 | 3) {
+                let roof = d.renderer.roof_at(v, m, a, px, py);
+                let sprite = roof.is_none().then(|| d.renderer.hit(v, px, py)).flatten();
+                let lamp = if roof.is_none() && sprite.is_none() {
+                    d.renderer.light_at(v, px, py)
+                } else {
+                    None
+                };
+                m.selected = sprite;
+                if t == 3 {
+                    if let Some((u, w)) = roof.filter(|_| mods.ctrl) {
+                        m.erase_roof(a, u, w)?;
+                    } else if let Some(o) = sprite {
+                        if o.kind <= 1 {
+                            m.erase_structure(a, o, mods.ctrl)?;
+                        } else {
+                            m.delete_object(a, o.x, o.y)?;
+                        }
+                    } else if let Some(l) = lamp {
+                        m.replace_light(a, l, None)?;
+                    } else if !m.erase_facade(a, &mut d.ground, x, y)? && !v.top_down {
+                        if m.has_jump(x, y) {
+                            m.set_jump(x, y, None)?;
+                        } else if m.has_script(a, x, y) {
+                            m.set_script(a, x, y, None)?;
+                        }
+                    }
+                    return Ok(());
+                }
+                let selected = if v.top_down {
+                    None
+                } else if let Some(o) = sprite {
+                    (o.kind != 0).then_some(Selection::Object(o))
+                } else if let Some(l) = lamp {
+                    Some(Selection::Light(l))
+                } else if m.has_jump(x, y) {
+                    Some(Selection::Jump(pos))
+                } else {
+                    m.has_script(a, x, y).then_some(Selection::Script(pos))
+                };
+                if let Some(sel) = selected {
+                    if let Selection::Jump((x, y)) = sel {
+                        d.remembered = m.jump(x, y);
+                    }
+                    if let Selection::Script((x, y)) = sel {
+                        d.last_script = document::ScriptData::read(m, a, x, y);
+                    }
+                    let mv = Move::new(sel, pixel, mods.ctrl);
+                    v.hidden = (!mv.copy).then_some(sel);
+                    s.moving = Some(mv);
+                } else {
+                    d.center(x, y);
+                    return Ok(());
+                }
+            } else if t == 25 {
+                s.block = !m.blocked(a, x, y);
+            } else if t == 12 {
+                v.facade = Some(map::eraser::Facade::load(a, pal.art())?);
+            } else if t == 6 || palette::tool_kind(t).is_some() {
+                ensure!(!v.top_down, "Select isometric view");
+                ensure!(!pal.rows.is_empty(), "Choose a prototype");
+                v.placement = Some(if t == 6 {
+                    let [r, g, b] = self.light;
+                    Placement::Light(Light {
+                        art: pal.art(),
+                        color: u32::from_be_bytes([0, r, g, b]),
+                        flags: if mods.shift { 2 } else { 0 },
+                        ..Default::default()
+                    })
+                } else {
+                    let p = &pal.protos[pal.ids[pal.variant()]];
+                    m.prototype_brush(a, p, pal.appearances[t], self.gold)?
+                });
+            }
+        }
+        let Some(start) = s.start else { return Ok(()) };
+        let (u, w) = v.origin(x, y);
+        if let Some(mv) = &s.moving {
+            let (target, off) = mv.dest(v, px, py);
+            v.preview = Some(mv.sel.at(target, off));
+            if released && (mv.copy || pixel != mv.start) {
+                if let Selection::Object(o) = mv.sel {
+                    if let Some(other) = d.renderer.hit_except(v, px, py, Some(o.kind)) {
+                        if m.transfer_at(a, o, other, (target, off), mv.copy, mods.shift)? {
+                            return Ok(());
+                        }
+                    }
+                }
+                m.drag_to(a, mv.sel, target, off, mv.copy)?;
+            }
+        } else if let Some(brush) = &mut v.placement {
+            brush.position(pos, (px - u - 40, py - w - 20));
+            if released {
+                m.commit_brush(a, *brush)?;
+            }
+        } else if matches!(t, 16 | 21) {
+            v.preview = Some(if t == 16 {
+                Selection::Jump(pos)
+            } else {
+                Selection::Script(pos)
+            });
+            if released {
+                let marker = if t == 16 {
+                    if let Some(j) = m.jump(x, y) {
+                        d.remembered = Some(j);
+                    }
+                    Marker::Jump(document::JumpDialog::new(a, d.remembered, true)?)
+                } else {
+                    // Placement and editing are separate operations in 0040E720.
+                    d.last_script.apply(m, a, x, y)?;
+                    Marker::tile(d.last_script)
+                };
+                self.pending = Some(Action::Marker(pos, marker));
+            }
+        } else if matches!(t, 4 | 12) && released {
+            map::building::apply(m, a, t, pal.art(), start, pos, v.top_down)?;
+        } else if s.last != Some(pos) {
+            if t == 1 {
+                d.ground.paint(m, a, pos, mods.ctrl)?;
+            }
+            if t == 25 {
+                m.set_blocked(a, x, y, s.block)?;
+            }
+        }
+        s.last = Some(pos);
+        Ok(())
+    }
+    fn pan(&mut self, delta: Tile) {
+        if let Some(m) = &self.d.map {
+            document::pan(&mut self.d.view, m.width, m.height, delta);
+            self.location = (self.d.view.x, self.d.view.y);
+            self.dirty = true;
+        }
+    }
+    fn viewport(&mut self, ui: &mut Ui) {
+        let size = ui.available_size().max(vec2(1., 1.)).floor();
+        let (area, r) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
+        let v = &mut self.d.view;
+        if (v.width, v.height) != (size.x as usize, size.y as usize) {
+            (v.width, v.height) = (size.x as usize, size.y as usize);
+            self.dirty = true;
+        }
+        let (mouse, mods) = ui.input(|i| (i.pointer.clone(), i.modifiers));
+        let px = mouse
+            .interact_pos()
+            .map(|p| p - area.min)
+            .map(|p| (p.x.floor() as i32, p.y.floor() as i32));
+        let save_area = egui::Rect::from_min_size(area.min, vec2(56., 56.));
+        if r.secondary_clicked() && self.d.map.as_ref().is_some_and(|m| m.patrols.placing()) {
+            self.dirty = true;
+            self.context.target = None;
+            let d = &mut self.d;
+            match d.map.as_mut().unwrap().finish_patrol(&mut d.assets) {
+                Ok(true) => {}
+                Ok(false) => self.status = "Waypoints Invalid".into(),
+                Err(e) => self.status = format!("{e:#}"),
+            }
+        } else {
+            self.context.pointer(&r, px, &mut self.d);
+        }
+        let v = &mut self.d.view;
+        let active = self.listing.is_none()
+            && !self.context.busy()
+            && self.edit.is_none()
+            && !mouse.interact_pos().is_some_and(|p| save_area.contains(p))
+            && self.pending.is_none()
+            && self.palette.page.is_none();
+        let over = active
+            && (r.hovered() || r.is_pointer_button_down_on())
+            && mouse.interact_pos().is_some_and(|p| area.contains(p));
+        let hover = px.filter(|_| over).map(|(x, y)| v.pick(x, y));
+        if v.hover != hover {
+            if let Some((x, y)) = hover {
+                if self
+                    .d
+                    .map
+                    .as_ref()
+                    .is_some_and(|m| (0..m.width).contains(&x) && (0..m.height).contains(&y))
+                {
+                    self.location = (x, y);
+                }
+            }
+            v.hover = hover;
+            self.dirty = true;
+        }
+        if over && v.top_down {
+            let wheel = ui.input(|i| i.raw_scroll_delta.y);
+            if wheel != 0. {
+                v.zoom = (v.zoom + wheel.signum() as i32 * 2).clamp(12, 64);
+                self.dirty = true;
+            }
+        }
+        if let Some(p) = px.filter(|_| over) {
+            if mouse.middle_down() || (mouse.primary_down() && self.stroke.pan.is_some()) {
+                if let Some(old) = self.stroke.pan.replace(p) {
+                    self.pan((p.0 - old.0, p.1 - old.1));
+                }
+            } else if mouse.primary_pressed() || self.stroke.start.is_some() {
+                self.dirty = true;
+                if let Err(e) =
+                    self.stroke(p, mouse.primary_pressed(), mouse.primary_released(), mods)
+                {
+                    self.status = format!("{e:#}");
+                    self.clear_drag();
+                }
+            }
+        }
+        if !active || (!mouse.middle_down() && !mouse.primary_down()) {
+            self.stroke.pan = None;
+        }
+        if self.stroke.start.is_some() && (!mouse.primary_down() || !active) {
+            self.clear_drag();
+        }
+        if self.dirty {
+            let d = &mut self.d;
+            if let Some(m) = &mut d.map {
+                let image = pixels(
+                    d.view.width,
+                    d.view.height,
+                    d.renderer.draw(m, &mut d.assets, &d.view),
+                );
+                update_texture(ui, &mut self.canvas, "map", image);
+                let mini = d.renderer.minimap(m, &mut d.assets, &d.view, 156, 153);
+                update_texture(ui, &mut self.mini, "overview", pixels(156, 153, &mini));
+                ui.ctx().request_repaint();
+            }
+            self.dirty = false;
+        }
+        if let Some(canvas) = &self.canvas {
+            show_texture(ui, canvas, area);
+        }
+        self.context_menu(&r);
+    }
+
+    fn has_edits(&self) -> bool {
+        self.d.map.as_ref().is_some_and(map::Map::has_edits)
+    }
+    fn request(&mut self, ctx: &Ctx, action: Action) {
+        if self.d.campaign() && matches!(action, Action::New | Action::Sized(..)) {
+            return;
+        }
+        if matches!(action, Action::SaveAs) {
+            if self.d.campaign() {
+                self.save();
+                return;
+            }
+            self.controls.init_name = true;
+        }
+        if self.has_edits() || matches!(action, Action::SaveAs) {
+            self.pending = Some(action);
+        } else if let Err(e) = self.perform(ctx, action) {
+            self.status = format!("{e:#}");
+        }
+    }
+    fn finish_module(&mut self) -> Result<()> {
+        use rfd::{MessageButtons, MessageDialog, MessageDialogResult, MessageLevel};
+        let d = &mut self.d;
+        let Some(target) = d.archive_target()? else {
+            return Ok(());
+        };
+        let prompt = || {
+            MessageDialog::new()
+                .set_title(TITLE)
+                .set_level(MessageLevel::Warning)
+        };
+        if map::registry::start_map(&mut d.assets)?.is_none() {
+            prompt()
+                .set_description(
+                    "No start map. The module files remain on disk without a new archive.",
+                )
+                .show();
+            return Ok(());
+        }
+        let replace = target.try_exists()?;
+        if replace
+            && prompt()
+                .set_description(format!("Replace {}?", target.display()))
+                .set_buttons(MessageButtons::OkCancel)
+                .show()
+                != MessageDialogResult::Ok
+        {
+            return Ok(());
+        }
+        let size = crate::assets::Assets::pack_module(&d.root, &d.module, replace)?;
+        d.pending_pack = false;
+        MessageDialog::new()
+            .set_title(TITLE)
+            .set_description(format!("{} ({size} bytes)", target.display()))
+            .show();
+        Ok(())
+    }
+    fn perform(&mut self, ctx: &Ctx, action: Action) -> Result<()> {
+        if matches!(
+            action,
+            Action::Quit | Action::Module(_) | Action::Campaign(_) | Action::CreateModule(..)
+        ) {
+            self.finish_module()?;
+        }
+        self.clear_drag();
+        if matches!(
+            &action,
+            Action::New
+                | Action::Load(_)
+                | Action::Module(_)
+                | Action::Campaign(_)
+                | Action::Sized(..)
+        ) {
+            self.minimap_selected = None;
+            self.minimap_hover = None;
+            self.context = Default::default();
+            self.terrain = None;
+        }
+        match action {
+            Action::Module(_) | Action::Campaign(_) => {
+                let house = matches!(action, Action::Campaign(true));
+                self.d = match action {
+                    Action::Module(name) if !name.eq_ignore_ascii_case("Arcanum") => {
+                        let mut next = Document::open(&self.d.root, &name)?;
+                        next.blank()?;
+                        next
+                    }
+                    _ => Document::open_campaign(&self.d.root, house)?,
+                };
+                self.house = house;
+                self.controls.reset_document();
+                self.light = [255; 3];
+                self.gold = 50;
+                self.listing = None;
+                self.palette = Palette::default();
+                self.dirty = true;
+                self.canvas = None;
+                self.mini = None;
+            }
+            Action::Load(name) => self.d.load(&name)?,
+            Action::New => self.edit = Some(40003),
+            Action::Sized(w, h, terrain) => {
+                let info = map::MapInfo {
+                    id: 0,
+                    name: "untitled".into(),
+                    x: w * 32,
+                    y: h * 32,
+                };
+                self.d
+                    .select(map::Map::new(info, w * 64, h * 64, terrain)?, true);
+            }
+            Action::CreateModule(name, multi) => {
+                ensure!(
+                    map::valid_name(&name)
+                        && !self.modules.iter().any(|n| n.eq_ignore_ascii_case(&name)),
+                    "Invalid module name"
+                );
+                let path = self.d.root.join("modules").join(&name);
+                crate::assets::Assets::open(&self.d.root, "")?
+                    .create_module(&path, multi.then_some("Boo!"))?;
+                self.modules = modules(&self.d.root)?;
+                return self.perform(ctx, Action::Module(name));
+            }
+            Action::Quit => {
+                self.allow_close = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+            Action::Batch(id, _) => return self.batch(id),
+            Action::Report(..)
+            | Action::SaveBeforeTownmaps
+            | Action::NameBeforeTownmaps
+            | Action::Townmaps(_) => return Ok(()),
+            Action::SaveAs => {
+                self.d.save(Some(&self.save_name))?;
+                self.save_name.clear();
+            }
+            Action::Marker((x, y), marker) => {
+                let m = self.d.map.as_mut().context("No map")?;
+                match marker {
+                    Marker::Jump(jump) => {
+                        self.d
+                            .finish_jump((x, y), jump.placing, Some(jump.destination()?))?
+                    }
+                    Marker::Script(s, None) => {
+                        s.data.apply(m, &mut self.d.assets, x, y)?;
+                        self.d.last_script = s.data.remember();
+                    }
+                    Marker::Script(s, Some(mut props)) => {
+                        props.script = s.data.id;
+                        props.flags = s.data.flags;
+                        props.counters = s.data.counters;
+                        self.apply_sector(40155, props, (x, y))?;
+                    }
+                    Marker::Sector(id, p, _) => self.apply_sector(id, p, (x, y))?,
+                }
+            }
+        }
+        self.location = (self.d.view.x, self.d.view.y);
+        self.status.clear();
+        Ok(())
+    }
+    fn dialog(&mut self, ctx: &Ctx) {
+        if matches!(
+            self.pending,
+            Some(Action::SaveAs | Action::NameBeforeTownmaps)
+        ) {
+            self.file_dialog(ctx, 40006);
+            return;
+        }
+        let Some(mut action) = self.pending.take() else {
+            return;
+        };
+        if matches!(action, Action::SaveBeforeTownmaps | Action::Townmaps(_)) {
+            if let Err(e) = self.townmap_prompt(ctx, action) {
+                self.status = format!("{e:#}");
+            }
+            return;
+        }
+        if let Action::Report(title, text) = &action {
+            let mut open = true;
+            let mut ok = false;
+            let width = if text.contains('\n') { 224. } else { 154. };
+            let height = 74. + (text.lines().count() as f32) * 15.;
+            egui::Window::new(title.as_str())
+                .id(egui::Id::new(("tool_result", text.lines().count())))
+                .frame(egui::Frame::window(&ctx.style()).inner_margin(0.))
+                .default_pos(ctx.screen_rect().center() - vec2(width, height + 27.) * 0.5)
+                .default_size(vec2(width, height + 27.))
+                .title_bar(false)
+                .resizable(false)
+                .show(ctx, |ui| {
+                    classic::caption_bar(ui, title, width, &mut open);
+                    let o = ui.cursor().min;
+                    ui.set_min_size(vec2(width, height));
+                    classic::wrapped_text(
+                        ui,
+                        classic::rect(o, 11, 16, width as i32 - 22, height as i32 - 51),
+                        text,
+                    );
+                    ok = classic::button(
+                        ui,
+                        classic::rect(o, (width as i32 - 75) / 2, height as i32 - 33, 75, 23),
+                        "OK",
+                        true,
+                        false,
+                    )
+                    .clicked();
+                });
+            if open
+                && !ok
+                && !ctx
+                    .input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter))
+            {
+                self.pending = Some(action);
+            }
+            return;
+        }
+        if let Action::Marker(pos, mut marker) = action {
+            match self.map_form(ctx, &mut marker) {
+                Some(true) => {
+                    if let Err(e) = self.perform(ctx, Action::Marker(pos, marker)) {
+                        self.status = format!("{e:#}");
+                    }
+                }
+                Some(false) => {
+                    if let Marker::Jump(j) = marker {
+                        self.dirty = true;
+                        if let Err(e) = self.d.finish_jump(pos, j.placing, None) {
+                            self.status = format!("{e:#}");
+                        }
+                    }
+                }
+                None => self.pending = Some(Action::Marker(pos, marker)),
+            }
+            return;
+        }
+        let mut cancel = false;
+        let mut ok = false;
+        egui::Modal::new("confirm".into()).show(ctx, |ui| {
+            let accept = match &mut action {
+                Action::CreateModule(name, _) => {
+                    ui.heading(format!("Create module {name}?"));
+                    "Create"
+                }
+                Action::Batch(id, name) => {
+                    ui.heading(name.as_str());
+                    if matches!(*id, 40182 | 40191 | 40192 | 40194 | 40202) {
+                        ui.label("This operation writes files for the entire module.");
+                    }
+                    if *id == 40156 {
+                        ui.label("Save map as");
+                        ui.text_edit_singleline(&mut self.save_name);
+                    }
+                    "Continue"
+                }
+                Action::SaveAs => {
+                    ui.heading("Save map as");
+                    ui.text_edit_singleline(&mut self.save_name);
+                    "Save"
+                }
+                _ => {
+                    ui.heading("Discard unsaved changes?");
+                    "Discard"
+                }
+            };
+            ui.horizontal(|ui| {
+                cancel = ui.button("Cancel").clicked();
+                ok = ui.button(accept).clicked();
+            });
+        });
+        if ok {
+            if let Err(e) = self.perform(ctx, action) {
+                self.status = format!("{e:#}");
+            }
+        } else if !cancel && !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.pending = Some(action);
+        }
+    }
+    fn save(&mut self) {
+        if self.house {
+            if let Err(e) = self.open_listing() {
+                self.status = format!("{e:#}");
+            }
+        } else if self.d.campaign() {
+            match document::export_update(&mut self.d) {
+                Ok(Some(folder)) => {
+                    self.status = format!(
+                        "Exported {}. The map is still open with unsaved edits.",
+                        folder.display()
+                    )
+                }
+                Ok(None) => {}
+                Err(e) => self.status = format!("{e:#}"),
+            }
+        } else if self.d.untitled {
+            self.controls.init_name = true;
+            self.pending = Some(Action::SaveAs);
+        } else if let Err(e) = self.d.save(None) {
+            self.status = format!("{e:#}");
+        }
+    }
+    fn menu(&mut self, ui: &mut Ui) {
+        if self.native_menu(ui) {
+            return;
+        }
+        let mut action = None;
+        let mut save = false;
+        egui::menu::bar(ui, |ui| {
+            ui.menu_button("File", |ui| {
+                if ui.button("Load original interface...").clicked() {
+                    ui.close_menu();
+                    if let Some(path) = rfd::FileDialog::new()
+                        .set_title("Select WorldEd.exe 1.0.7.4")
+                        .pick_file()
+                    {
+                        self.setup(ui.ctx(), Some(&path));
+                        if self.controls.data.is_empty() {
+                            self.status = "Expected WorldEd.exe 1.0.7.4".into();
+                        }
+                    }
+                }
+                ui.menu_button("Module", |ui| {
+                    for name in &self.modules {
+                        if ui.selectable_label(&self.d.module == name, name).clicked() {
+                            action = Some(Action::Module(name.clone()));
+                            ui.close_menu();
+                        }
+                    }
+                });
+                if ui.button("New map").clicked() {
+                    action = Some(Action::New);
+                    ui.close_menu();
+                }
+                ui.menu_button("Open map", |ui| {
+                    egui::ScrollArea::vertical()
+                        .max_height(380.)
+                        .show(ui, |ui| {
+                            for m in &self.d.maps {
+                                if ui.button(&m.name).clicked() {
+                                    action = Some(Action::Load(m.name.clone()));
+                                    ui.close_menu();
+                                }
+                            }
+                        });
+                });
+                if ui.button("Save").clicked() {
+                    save = true;
+                    ui.close_menu();
+                }
+                if ui.button("Save as…").clicked() {
+                    action = Some(Action::SaveAs);
+                    ui.close_menu();
+                }
+                for (id, title) in document::MODES {
+                    if ui.button(title).clicked() {
+                        action = Some(Action::Campaign(id == 41002));
+                        ui.close_menu();
+                    }
+                }
+                if ui.button("Exit").clicked() {
+                    action = Some(Action::Quit);
+                    ui.close_menu();
+                }
+            });
+            ui.menu_button("Edit", |ui| {
+                for (i, (tab, tools)) in TABS.iter().enumerate() {
+                    ui.menu_button(*tab, |ui| {
+                        for &t in *tools {
+                            if ui.button(NAMES[t]).clicked() {
+                                self.palette.tab = i;
+                                self.palette.activate(&mut self.d, t);
+                                ui.close_menu();
+                            }
+                        }
+                    });
+                }
+            });
+            ui.menu_button("View", |ui| {
+                let v = &mut self.d.view;
+                for (name, flag) in [
+                    ("Grid", &mut v.grid),
+                    ("Crosshair", &mut v.crosshair),
+                    ("Sectors", &mut v.sectors),
+                    ("Tile blockers", &mut v.blockers),
+                    ("Tiles", &mut v.tiles),
+                    ("Roofs", &mut v.roofs),
+                    ("Lights", &mut v.lights),
+                    ("Ambient", &mut v.ambient),
+                    ("Objects", &mut v.objects),
+                    ("Walls", &mut v.walls),
+                    ("Portals", &mut v.portals),
+                    ("Scenery", &mut v.scenery),
+                    ("Items", &mut v.items),
+                    ("Critters", &mut v.critters),
+                    ("Scripts", &mut v.scripts),
+                    ("Jump points", &mut v.jumps),
+                    ("Game window", &mut v.game_window),
+                ] {
+                    self.dirty |= ui.checkbox(flag, name).changed();
+                }
+            });
+            ui.menu_button("Tools", |ui| {
+                if ui.button("ScrEditor…").clicked() {
+                    if let Err(e) = self.d.launch_scripts() {
+                        self.status = format!("{e:#}");
+                    }
+                    ui.close_menu();
+                }
+                if ui.button("Export terrain…").clicked() {
+                    if let (Some(m), Some(path)) = (
+                        &self.d.map,
+                        rfd::FileDialog::new()
+                            .set_file_name("terrain.bmp")
+                            .save_file(),
+                    ) {
+                        self.status = render::export_terrain(&path, m, &mut self.d.assets)
+                            .map_or_else(|e| format!("{e:#}"), |_| "Terrain exported".into());
+                    }
+                    ui.close_menu();
+                }
+            });
+            ui.menu_button("Help", |ui| {
+                ui.label(TITLE);
+                ui.label("Use the numeric keypad or drag with the middle button to pan.");
+                ui.label("Hold Ctrl for single tiles or to copy a selection.");
+            });
+        });
+        if save {
+            self.save();
+        }
+        if let Some(action) = action {
+            self.request(ui.ctx(), action);
+        }
+    }
+    fn keys(&mut self, ctx: &Ctx) {
+        if self.context.busy()
+            || self.listing.is_some()
+            || self.edit.is_some()
+            || ctx.wants_keyboard_input()
+            || self.pending.is_some()
+            || self.palette.page.is_some()
+        {
+            return;
+        }
+        use egui::Key::*;
+        self.shortcuts(ctx);
+        for (key, n) in [
+            (Num1, 1),
+            (Num2, 2),
+            (Num3, 3),
+            (Num4, 4),
+            (Num6, 6),
+            (Num7, 7),
+            (Num8, 8),
+            (Num9, 9),
+        ] {
+            // Count OS repeats, not rendered frames. A quick press and release can share one frame.
+            for _ in 0..ctx.input(|i| i.num_presses(key)) {
+                self.pan(document::keypad(96 + n, self.controls.speed).unwrap());
+            }
+        }
+    }
+    fn draw(&mut self, ctx: &Ctx) {
+        if ctx.input(|i| i.viewport().close_requested())
+            && !self.allow_close
+            && (self.has_edits() || self.d.pending_pack)
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.request(ctx, Action::Quit);
+        }
+        self.keys(ctx);
+        self.classic(ctx);
+        self.dialog(ctx);
+        self.draw_listing(ctx);
+    }
+}
+fn update_texture(ui: &Ui, tex: &mut Option<TextureHandle>, name: &str, image: egui::ColorImage) {
+    if let Some(existing) = tex {
+        existing.set(image, egui::TextureOptions::NEAREST);
+    } else {
+        *tex = Some(
+            ui.ctx()
+                .load_texture(name, image, egui::TextureOptions::NEAREST),
+        );
+    }
+}
+impl eframe::App for Editor {
+    fn update(&mut self, ctx: &Ctx, _frame: &mut eframe::Frame) {
+        self.draw(ctx);
+        if let Some(path) = &self.shot {
+            if let Some(image) = ctx.input(|i| {
+                i.events.iter().find_map(|e| {
+                    if let egui::Event::Screenshot { image, .. } = e {
+                        Some(image.clone())
+                    } else {
+                        None
+                    }
+                })
+            }) {
+                let bytes: Vec<_> = image.pixels.iter().flat_map(|p| p.to_array()).collect();
+                image::save_buffer(
+                    path,
+                    &bytes,
+                    image.width() as u32,
+                    image.height() as u32,
+                    image::ColorType::Rgba8,
+                )
+                .expect("Cannot save screenshot");
+                self.shot = None;
+                self.allow_close = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            } else if ctx.cumulative_pass_nr() >= 3 {
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+            } else {
+                ctx.request_repaint();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, PointerButton, Pos2, RawInput};
+    fn frame(e: &mut Editor, ctx: &Ctx, events: Vec<Event>) {
+        let _ = ctx.run(
+            RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, vec2(900., 800.))),
+                events,
+                ..Default::default()
+            },
+            |ctx| e.draw(ctx),
+        );
+    }
+    fn click(e: &mut Editor, ctx: &Ctx, x: f32, y: f32) {
+        let pos = egui::pos2(x, y);
+        frame(e, ctx, vec![Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            frame(
+                e,
+                ctx,
+                vec![Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                }],
+            );
+        }
+    }
+    #[test]
+    fn minimap_hover_selection_and_location_are_separate() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut d = Document::open(temp.path(), "Fixture")?;
+        d.blank()?;
+        let mut e = Editor::new(d, vec!["Fixture".into()]);
+        let ctx = Ctx::default();
+        e.setup(&ctx, None);
+        for _ in 0..3 {
+            frame(&mut e, &ctx, vec![]);
+        }
+        let point = |x, y| vec![Event::PointerMoved(egui::pos2(x, y))];
+        frame(&mut e, &ctx, point(614., 416.));
+        assert_eq!(e.location, (2047, 2049));
+        frame(&mut e, &ctx, point(10., 560.));
+        assert_eq!(e.minimap_hover, Some((61, 0)));
+        assert_eq!(e.minimap_selected, None);
+        click(&mut e, &ctx, 84., 644.);
+        assert_eq!(e.minimap_selected, Some((31, 35)));
+        assert_eq!((e.d.view.x, e.d.view.y), (2016, 2272));
+        frame(&mut e, &ctx, point(138., 674.));
+        assert_eq!(e.minimap_selected, Some((31, 35)));
+        assert_eq!(e.minimap_hover, Some((9, 48)));
+        assert_eq!(e.location, (2047, 2049));
+        frame(&mut e, &ctx, point(534., 416.));
+        assert_eq!(e.location, (2016, 2272));
+        Ok(())
+    }
+
+    #[test]
+    fn edit_tab_remembers_which_select_button_was_pressed() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut d = Document::open(temp.path(), "Fixture")?;
+        d.blank()?;
+        let mut e = Editor::new(d, vec!["Fixture".into()]);
+        let ctx = Ctx::default();
+        e.setup(&ctx, None);
+        for _ in 0..3 {
+            frame(&mut e, &ctx, vec![]);
+        }
+        for (x, y, tab, slot, tool) in [
+            (63., 101., 0, 1, 3),
+            (135., 179., 0, 11, 0),
+            (112., 68., 1, 0, 0),
+            (37., 68., 0, 11, 0),
+            (27., 101., 0, 0, 0),
+            (37., 31., 2, 0, 0),
+            (37., 48., 0, 0, 0),
+            (37., 31., 3, 0, 0),
+            (112., 68., 4, 0, 0),
+            (37., 48., 0, 0, 0),
+        ] {
+            click(&mut e, &ctx, x, y);
+            let p = &e.palette;
+            assert_eq!((p.tab, p.slots[p.tab], p.tool()), (tab, slot, tool));
+        }
+        Ok(())
+    }
+    #[test]
+    fn script_flags_counters_and_mode_change_are_transactional() -> Result<()> {
+        use document::ScriptData;
+        let ctx = Ctx::default();
+        let temp = tempfile::tempdir()?;
+        std::fs::create_dir_all(temp.path().join("data/terrain"))?;
+        std::fs::write(temp.path().join("data/terrain/terrain.mes"), b"{0}{grass}")?;
+        let mut d = Document::open(temp.path(), "Fixture")?;
+        d.blank()?;
+        let mut e = Editor::new(d, vec!["Fixture".into()]);
+        e.setup(&ctx, None);
+        let script = ScriptData {
+            id: 70,
+            flags: 0x80000001,
+            counters: [1, 2, 3, 255],
+        };
+        e.pending = Some(Action::Marker((9, 10), Marker::tile(script)));
+        for _ in 0..3 {
+            frame(&mut e, &ctx, vec![]);
+        }
+        click(&mut e, &ctx, 438., 391.);
+        let Some(Action::Marker(_, Marker::Script(ref s, _))) = e.pending else {
+            panic!("missing script number dialog")
+        };
+        assert_eq!(s.number, Some(71));
+        click(&mut e, &ctx, 495., 396.);
+        let Some(Action::Marker(_, Marker::Script(ref s, _))) = e.pending else {
+            panic!("missing script data dialog")
+        };
+        assert_eq!(s.number, None);
+        frame(&mut e, &ctx, vec![]);
+        click(&mut e, &ctx, 655., 370.);
+        assert!(e.pending.is_none());
+        assert!(!e.d.map.as_mut().unwrap().has_script(&mut e.d.assets, 9, 10));
+        e.perform(&ctx, Action::Marker((9, 10), Marker::tile(script)))?;
+        e.request(&ctx, Action::Campaign(true));
+        assert!(matches!(e.pending, Some(Action::Campaign(true))));
+        e.pending = None;
+        let d = &mut e.d;
+        let m = d.map.as_mut().unwrap();
+        assert_eq!(ScriptData::read(m, &mut d.assets, 9, 10), script);
+        ScriptData::default().apply(m, &mut d.assets, 9, 10)?;
+        assert!(!m.has_script(&mut d.assets, 9, 10));
+        Ok(())
+    }
+    #[test]
+    fn jump_point_dialog_uses_the_registry_and_remembers_the_last_destination() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let rules = temp.path().join("modules/Fixture/rules");
+        std::fs::create_dir_all(&rules)?;
+        std::fs::write(
+            rules.join("maplist.mes"),
+            b"{5000}{ShopMap,31,29}{5001}{start,2048,2048}{5002}{Atelier,512,512}{5004}{Gap,10,10}",
+        )?;
+        let mut d = Document::open(temp.path(), "Fixture")?;
+        assert!(d.maps.is_empty());
+        d.blank()?;
+        let mut e = Editor::new(d, vec!["Fixture".into()]);
+        let ctx = Ctx::default();
+        e.setup(&ctx, None);
+        e.palette.tab = 0;
+        e.palette.activate(&mut e.d, 16);
+        let place = |e: &mut Editor, y: i32| -> Result<()> {
+            let (x0, y0) = e.d.view.origin(e.d.view.x, y);
+            let at = (x0 + 40, y0 + 20);
+            e.stroke(at, true, false, Default::default())?;
+            assert!(e.pending.is_none());
+            e.stroke(at, false, true, Default::default())?;
+            e.clear_drag();
+            for _ in 0..3 {
+                frame(e, &ctx, vec![]);
+            }
+            Ok(())
+        };
+        e.d.center(512, 512);
+        place(&mut e, 512)?;
+        let Some(Action::Marker(_, Marker::Jump(j))) = &mut e.pending else {
+            panic!("missing jump dialog")
+        };
+        assert_eq!(
+            j.choices,
+            vec![
+                (u32::MAX, "<this map>".into()),
+                (3, "Atelier".into()),
+                (1, "ShopMap".into()),
+                (2, "start".into())
+            ]
+        );
+        assert_eq!(
+            j.destination()?,
+            Jump {
+                map: -1,
+                x: 0,
+                y: 0,
+                flags: 0
+            }
+        );
+        j.dest.map = 1;
+        j.x = "107".into();
+        j.y = "72".into();
+        let wanted = j.destination()?;
+        click(&mut e, &ctx, 463., 493.);
+        assert_eq!(e.d.remembered, Some(wanted));
+        assert_eq!(e.d.map.as_ref().unwrap().jump(512, 512), Some(wanted));
+        place(&mut e, 513)?;
+        let Some(Action::Marker(_, Marker::Jump(j))) = &mut e.pending else {
+            panic!("missing repeated jump")
+        };
+        assert_eq!(j.destination()?, wanted);
+        j.y.clear();
+        assert_eq!(j.destination()?.y, 0);
+        click(&mut e, &ctx, 548., 493.);
+        assert!(e.pending.is_none());
+        assert_eq!(e.d.remembered, Some(wanted));
+        assert!(!e.d.map.as_ref().unwrap().has_jump(512, 513));
+        e.d.finish_jump((512, 512), false, None)?;
+        assert_eq!(e.d.map.as_ref().unwrap().jump(512, 512), Some(wanted));
+        e.palette.activate(&mut e.d, 0);
+        let (u, v) = e.d.view.origin(512, 512);
+        let ctrl = egui::Modifiers {
+            ctrl: true,
+            ..Default::default()
+        };
+        e.stroke((u + 40, v + 20), true, false, ctrl)?;
+        e.stroke((u + 40, v + 100), false, true, ctrl)?;
+        e.clear_drag();
+        assert_eq!(e.d.map.as_ref().unwrap().jump(512, 512), None);
+        assert_eq!(e.d.map.as_ref().unwrap().jump(514, 514), Some(wanted));
+        e.palette.activate(&mut e.d, 16);
+        e.d.center(514, 514);
+        place(&mut e, 514)?;
+        click(&mut e, &ctx, 548., 493.);
+        assert!(!e.d.map.as_ref().unwrap().has_jump(514, 514));
+        Ok(())
+    }
+
+    #[test]
+    fn picking_a_script_sets_the_brush_and_cancel_keeps_the_placement() -> Result<()> {
+        use document::ScriptData;
+        let temp = tempfile::tempdir()?;
+        std::fs::create_dir_all(temp.path().join("data/terrain"))?;
+        std::fs::write(temp.path().join("data/terrain/terrain.mes"), b"{0}{grass}")?;
+        let mut d = Document::open(temp.path(), "Fixture")?;
+        d.blank()?;
+        let copied = ScriptData {
+            id: 894,
+            flags: 0x80000006,
+            counters: [255, 1, 2, 3],
+        };
+        copied.apply(d.map.as_mut().unwrap(), &mut d.assets, 9, 10)?;
+        ScriptData::initial().apply(d.map.as_mut().unwrap(), &mut d.assets, 9, 11)?;
+        let mut e = Editor::new(d, vec!["Fixture".into()]);
+        let ctx = Ctx::default();
+        e.setup(&ctx, None);
+        e.d.center(9, 10);
+        e.palette.tab = 0;
+        for (tool, y) in [(0, 10), (21, 11)] {
+            e.palette.activate(&mut e.d, tool);
+            let (x0, y0) = e.d.view.origin(9, y);
+            let at = (x0 + 40, y0 + 20);
+            e.stroke(at, true, false, Default::default())?;
+            e.stroke(at, false, true, Default::default())?;
+            e.stroke = Default::default();
+            assert_eq!(e.d.last_script, copied);
+        }
+        let Some(Action::Marker(_, Marker::Script(ref mut dialog, _))) = e.pending else {
+            panic!("missing dialog")
+        };
+        dialog.number = Some(0);
+        assert_eq!(dialog.cancel(), Some(false));
+        let m = e.d.map.as_mut().unwrap();
+        for y in [10, 11] {
+            assert_eq!(ScriptData::read(m, &mut e.d.assets, 9, y), copied);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn native_keypad_counts_os_repeats_and_respects_dialogs() -> Result<()> {
+        let ctx = Ctx::default();
+        let mut d = Document::open(Path::new("nonexistent-worlded-fixture"), "Fixture")?;
+        d.blank()?;
+        let mut e = Editor::new(d, vec!["Fixture".into()]);
+        e.setup(&ctx, None);
+        frame(&mut e, &ctx, vec![]);
+        let key = |pressed: bool, repeat: bool| Event::Key {
+            key: egui::Key::Num8,
+            physical_key: Some(egui::Key::Num8),
+            pressed,
+            repeat,
+            modifiers: Default::default(),
+        };
+        let mut expected = render::View {
+            x: e.d.view.x,
+            y: e.d.view.y,
+            ..Default::default()
+        };
+        let position = |v: &render::View| (v.x, v.y, v.shift);
+        for events in [
+            vec![key(true, false)],
+            vec![key(true, true)],
+            vec![key(true, true), key(false, false)],
+        ] {
+            frame(&mut e, &ctx, events);
+            document::pan(&mut expected, 4096, 4096, document::keypad(104, 3).unwrap());
+            assert_eq!(position(&e.d.view), position(&expected));
+            frame(&mut e, &ctx, vec![]);
+            assert_eq!(position(&e.d.view), position(&expected));
+        }
+        e.edit = Some(40179);
+        frame(&mut e, &ctx, vec![key(true, false), key(false, false)]);
+        assert_eq!(position(&e.d.view), position(&expected));
+        Ok(())
+    }
+
+    fn press(e: &mut Editor, ctx: &Ctx, key: egui::Key) {
+        let event = |pressed| Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        frame(e, ctx, vec![event(true)]);
+        frame(e, ctx, vec![event(false)]);
+    }
+
+    #[test]
+    fn townmap_confirmations_preserve_the_open_map_on_cancel() -> Result<()> {
+        use egui::Key::*;
+        use map::townmaps::Prompt::*;
+        let ctx = Ctx::default();
+        let mut d = Document::open(Path::new("nonexistent-worlded-fixture"), "Fixture")?;
+        d.blank()?;
+        let mut e = Editor::new(d, Vec::new());
+        e.shot = None;
+        e.setup(&ctx, None);
+        e.controls.data = vec![0; 0x179150];
+        e.pending = Some(Action::SaveBeforeTownmaps);
+        for _ in 0..3 {
+            frame(&mut e, &ctx, vec![]);
+        }
+        press(&mut e, &ctx, N);
+        assert!(matches!(e.pending, Some(Action::Townmaps(Start))));
+        press(&mut e, &ctx, Y);
+        assert!(matches!(e.pending, Some(Action::Townmaps(Overwrite))));
+        press(&mut e, &ctx, Y);
+        assert!(matches!(e.pending, Some(Action::Townmaps(Replace))));
+        press(&mut e, &ctx, N);
+        assert!(e.pending.is_none());
+        e.pending = Some(Action::SaveBeforeTownmaps);
+        press(&mut e, &ctx, Y);
+        assert!(matches!(e.pending, Some(Action::NameBeforeTownmaps)));
+        press(&mut e, &ctx, Escape);
+        assert!(e.pending.is_none());
+        assert!(e.d.untitled && e.d.map.is_some() && !e.d.pending_pack);
+        Ok(())
+    }
+
+    #[test]
+    fn opening_list_handles_keys_until_name_field_takes_focus() -> Result<()> {
+        let ctx = Ctx::default();
+        let mut d = Document::open(Path::new("nonexistent-worlded-fixture"), "Fixture")?;
+        d.blank()?;
+        let mut e = Editor::new(d, (0..21).rev().map(|n| format!("Demo {n:02}")).collect());
+        e.shot = None;
+        e.setup(&ctx, None);
+        e.edit = Some(40179);
+        for _ in 0..3 {
+            frame(&mut e, &ctx, vec![]);
+        }
+        use egui::Key::*;
+        let initial = (e.d.view.x, e.d.view.y);
+        assert_eq!(e.controls.name, "Demo 00");
+        for (key, index) in [
+            (ArrowDown, 1),
+            (End, 20),
+            (ArrowDown, 20),
+            (ArrowUp, 19),
+            (PageUp, 12),
+            (Home, 0),
+            (PageDown, 7),
+        ] {
+            press(&mut e, &ctx, key);
+            assert_eq!(e.controls.name, format!("Demo {index:02}"));
+        }
+        press(&mut e, &ctx, Tab);
+        press(&mut e, &ctx, Home);
+        frame(&mut e, &ctx, vec![Event::Text("Pré".into())]);
+        assert_eq!(e.controls.name, "PréDemo 07");
+        // Clicking the scroll bar gives the list, not the text box, the next key.
+        click(&mut e, &ctx, 581., 315.);
+        press(&mut e, &ctx, End);
+        assert_eq!(e.controls.name, "Demo 20");
+        assert_eq!((e.d.view.x, e.d.view.y), initial);
+        press(&mut e, &ctx, Escape);
+        assert_eq!(e.edit, None);
+        Ok(())
+    }
+
+    #[test]
+    fn cancel_gold_and_light_keeps_previous_values() -> Result<()> {
+        let ctx = Ctx::default();
+        let mut d = Document::open(Path::new("nonexistent-worlded-fixture"), "Fixture")?;
+        d.blank()?;
+        let mut e = Editor::new(d, vec!["Fixture".into()]);
+        e.setup(&ctx, None);
+        e.controls.pending_gold = e.gold;
+        e.edit = Some(19);
+        for _ in 0..3 {
+            frame(&mut e, &ctx, vec![]);
+        }
+        click(&mut e, &ctx, 517., 391.);
+        assert_eq!(e.controls.pending_gold, 60);
+        click(&mut e, &ctx, 483., 433.);
+        assert!(e.edit.is_none());
+        assert_eq!(e.gold, 50);
+
+        let original = Light {
+            flags: 0x10000,
+            offset_x: 5,
+            ..Default::default()
+        };
+        e.context.show_light(original, &mut e.d.assets);
+        for _ in 0..3 {
+            frame(&mut e, &ctx, vec![]);
+        }
+        click(&mut e, &ctx, 506., 324.);
+        click(&mut e, &ctx, 484., 412.);
+        assert_eq!(
+            e.context.edited_light(),
+            Some(Light {
+                flags: 0x1000a,
+                ..original
+            })
+        );
+        click(&mut e, &ctx, 565., 524.);
+        assert!(!e.context.busy());
+        assert!(!e.has_edits());
+        Ok(())
+    }
+    #[test]
+    fn native_panel_routes_real_button_rectangles() -> Result<()> {
+        let ctx = Ctx::default();
+        let mut d = Document::open(Path::new("nonexistent-worlded-fixture"), "Fixture")?;
+        d.blank()?;
+        let mut e = Editor::new(d, vec!["Fixture".into()]);
+        e.shot = None;
+        e.setup(&ctx, None);
+        for _ in 0..3 {
+            frame(&mut e, &ctx, vec![]);
+        }
+        assert_eq!((e.d.view.width, e.d.view.height), (732, 780));
+        click(&mut e, &ctx, 77., 31.);
+        assert_eq!(e.palette.tab, 2);
+        click(&mut e, &ctx, 99., 101.);
+        assert_eq!(e.palette.tool(), 1);
+        click(&mut e, &ctx, 120., 455.);
+        assert!(e.d.view.top_down);
+        click(&mut e, &ctx, 192., 42.);
+        assert!(matches!(e.pending, Some(Action::SaveAs)));
+        assert!(!e.d.map.as_ref().unwrap().has_edits());
+        Ok(())
+    }
+    #[test]
+    #[ignore = "requires local Arcanum game data"]
+    fn installed_native_editor_controls() -> Result<()> {
+        let ctx = Ctx::default();
+        let root = PathBuf::from(std::env::var("WORLDED_GAME")?);
+        let reference = PathBuf::from(std::env::var("WORLDED_REFERENCE")?);
+        let module = std::env::var("WORLDED_MODULE").unwrap_or_else(|_| "Arcanum".into());
+        let mut d = Document::open(&root, &module)?;
+        d.blank()?;
+        let mut e = Editor::new(d, vec![module]);
+        e.shot = None;
+        e.setup(&ctx, Some(&reference));
+        assert_eq!(e.icons.len(), 26);
+        let exe = std::fs::read(&reference)?;
+        for tab in 0..5 {
+            for slot in 0..12 {
+                let offset = 0x1762d0 + 56 * tab + 4 * slot;
+                let id = i32::from_le_bytes(exe[offset..offset + 4].try_into()?);
+                assert_eq!(
+                    Palette::slot_tool(tab, slot),
+                    usize::try_from(id).ok(),
+                    "tab {tab} slot {slot}"
+                );
+            }
+        }
+        for (tool, label) in NAMES.iter().enumerate() {
+            if let Some(kind) = palette::tool_kind(tool) {
+                let offset = 0x176e70 + 4 * kind as usize;
+                let start =
+                    u32::from_le_bytes(exe[offset..offset + 4].try_into()?) as usize - 0x400000;
+                let expected = std::ffi::CStr::from_bytes_until_nul(&exe[start..])?.to_str()?;
+                assert_eq!(*label, expected, "prototype title for tool {tool}");
+            }
+        }
+        for (x, house) in [(380., false), (520., true)] {
+            e.edit = Some(40179);
+            for _ in 0..3 {
+                frame(&mut e, &ctx, vec![]);
+            }
+            click(&mut e, &ctx, x, 255.);
+            assert!(e.d.campaign(), "{} {}", e.d.module, e.status);
+            assert_eq!(e.house, house);
+            assert_eq!(e.d.view.top_down, house);
+            assert!(e.edit.is_none());
+        }
+        let name = e.modules[0].clone();
+        e.perform(&ctx, Action::Module(name))?;
+        assert!(!e.house);
+        for _ in 0..3 {
+            frame(&mut e, &ctx, vec![]);
+        }
+        click(&mut e, &ctx, 77., 31.);
+        click(&mut e, &ctx, 27., 161.);
+        assert_eq!(e.palette.tool(), 9);
+        assert_eq!(e.palette.ids.len(), 23);
+        click(&mut e, &ctx, 48., 414.);
+        assert_eq!(e.palette.page, Some(0));
+        for _ in 0..4 {
+            frame(&mut e, &ctx, vec![]);
+        }
+        click(&mut e, &ctx, 403., 545.);
+        assert_eq!(e.palette.page, Some(10));
+        click(&mut e, &ctx, 403., 545.);
+        assert_eq!(e.palette.page, Some(20));
+        click(&mut e, &ctx, 548., 545.);
+        assert_eq!(e.palette.page, None);
+        assert_eq!(e.palette.variant(), 20);
+        click(&mut e, &ctx, 48., 414.);
+        assert_eq!(e.palette.page, Some(0));
+        assert_eq!(e.palette.selected, 0);
+        for _ in 0..4 {
+            frame(&mut e, &ctx, vec![]);
+        }
+        click(&mut e, &ctx, 625., 545.);
+        assert_eq!(e.palette.page, None);
+        assert_eq!(e.palette.variant(), 20);
+        e.prototype()?;
+        frame(&mut e, &ctx, vec![]);
+        assert!(e.context.busy());
+        assert!(!e.d.map.as_ref().unwrap().has_edits());
+        Ok(())
+    }
+}

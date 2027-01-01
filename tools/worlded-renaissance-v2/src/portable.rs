@@ -1765,6 +1765,38 @@ mod tests {
     }
 
     #[test]
+    fn studio_picker_filters_projects_and_handles_navigation_without_panning() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut d = Document::open(temp.path(), "")?;
+        d.blank()?;
+        let mut e = Editor::new(
+            d,
+            vec![
+                "West".into(),
+                "Arcanum".into(),
+                "East".into(),
+                "West Two".into(),
+            ],
+        );
+        e.modern = true;
+        let ctx = Ctx::default();
+        e.setup(&ctx, None);
+        e.edit = Some(40179);
+        let original = (e.d.view.x, e.d.view.y);
+        for _ in 0..3 {
+            frame(&mut e, &ctx, vec![]);
+        }
+        assert_eq!(e.controls.name, "East");
+        frame(&mut e, &ctx, vec![Event::Text("wes".into())]);
+        assert_eq!(e.controls.name, "West");
+        press(&mut e, &ctx, egui::Key::ArrowDown);
+        assert_eq!(e.controls.name, "West Two");
+        assert_eq!(original, (e.d.view.x, e.d.view.y));
+        assert_eq!(e.edit, Some(40179));
+        Ok(())
+    }
+
+    #[test]
     fn opening_list_handles_keys_until_name_field_takes_focus() -> Result<()> {
         let ctx = Ctx::default();
         let mut d = Document::open(Path::new("nonexistent-worlded-fixture"), "Fixture")?;

@@ -51,6 +51,7 @@ pub(super) struct Controls {
     pub(super) speed: i32,
     search: Option<(u64, bool, Vec<Tile>, usize)>,
     pub(super) init_name: bool,
+    picker: Picker,
     pub(super) name: String,
     pub(super) multi: bool,
     pub(super) size: Tile,
@@ -799,132 +800,158 @@ impl Editor {
         let mut delete = false;
         let editable = !self.d.campaign();
         let mut mode = None;
-        egui::Window::new(title)
-            .title_bar(false)
-            .collapsible(false)
-            .resizable(false)
-            .default_size(vec2(296., if module { 390. } else { 350. }))
-            .default_pos(ctx.screen_rect().center() - vec2(148., if module { 195. } else { 175. }))
-            .frame(egui::Frame::window(&ctx.style()).inner_margin(0.))
-            .show(ctx, |ui| {
-                classic::caption_bar(ui, title, 296., &mut open);
-                let mut o = ui.cursor().min;
-                if module {
-                    for (i, (cmd, name)) in document::START_CHOICES.into_iter().enumerate() {
-                        if button(
-                            ui,
-                            rect(o, 8 + 142 * i as i32, 8, 136, 25),
-                            name,
-                            true,
-                            false,
-                        )
-                        .clicked()
-                        {
-                            mode = Some(cmd);
-                        }
-                    }
-                    o.y += 40.;
-                }
-                let caption = |r, s| text(ui, r, s, egui::Align2::LEFT_CENTER, Color32::BLACK);
-                caption(
-                    rect(o, 8, 8, 200, 16),
+        if self.modern {
+            if initial {
+                control.picker = Picker {
+                    focus: true,
+                    ..Default::default()
+                };
+            }
+            let response = control.pick_document(
+                ctx,
+                id,
+                &list,
+                editable,
+                start.as_deref(),
+                self.studio.is_dark(),
+            );
+            ok = response.accept;
+            cancel = response.cancel;
+            mode = response.mode;
+            delete = response.delete;
+            if response.toggle_theme {
+                self.studio.toggle_theme(ctx);
+            }
+        } else {
+            egui::Window::new(title)
+                .title_bar(false)
+                .collapsible(false)
+                .resizable(false)
+                .default_size(vec2(296., if module { 390. } else { 350. }))
+                .default_pos(
+                    ctx.screen_rect().center() - vec2(148., if module { 195. } else { 175. }),
+                )
+                .frame(egui::Frame::window(&ctx.style()).inner_margin(0.))
+                .show(ctx, |ui| {
+                    classic::caption_bar(ui, title, 296., &mut open);
+                    let mut o = ui.cursor().min;
                     if module {
-                        "Select module:"
-                    } else {
-                        "Select map:"
-                    },
-                );
-                caption(
-                    rect(o, 8, 187, 190, 16),
-                    if module {
-                        "Enter module name:"
-                    } else {
-                        "Enter map name:"
-                    },
-                );
-                for y in [171, 268] {
-                    bevel(ui, rect(o, 15, y, 263, 2), true);
-                }
-                let (focus, accept) = name_list(
-                    ui,
-                    rect(o, 8, 33, 278, 122),
-                    &list,
-                    &mut control.name,
-                    initial,
-                );
-                ok |= accept;
-                if load {
-                    delete = button(
-                        ui,
-                        rect(o, 218, 179, 68, 24),
-                        "Delete Map",
-                        editable && !list.is_empty(),
-                        false,
-                    )
-                    .clicked();
-                }
-                let r = rect(o, 8, 219, 278, 24);
-                bevel(ui, r, true);
-                if load {
-                    text(
-                        ui,
-                        r.shrink(3.),
-                        &control.name,
-                        egui::Align2::LEFT_CENTER,
-                        Color32::BLACK,
-                    );
-                } else {
-                    let edit = ui.put(
-                        r.shrink(2.),
-                        egui::TextEdit::singleline(&mut control.name).desired_width(274.),
-                    );
-                    // ScrollArea registers its scroll bar as a separate focus
-                    // target. Native list boxes tab directly to the name field.
-                    if initial && list.is_empty()
-                        || focus.lost_focus()
-                            && ui.input(|i| i.key_pressed(egui::Key::Tab) && !i.modifiers.shift)
-                    {
-                        edit.request_focus();
-                    } else if edit.lost_focus()
-                        && !list.is_empty()
-                        && ui.input(|i| i.key_pressed(egui::Key::Tab) && i.modifiers.shift)
-                    {
-                        focus.request_focus();
-                    }
-                }
-                if module || load {
-                    let mut active = if load {
-                        start
-                            .as_ref()
-                            .is_some_and(|s| s.eq_ignore_ascii_case(&control.name))
-                    } else {
-                        control.multi
-                    };
-                    ui.scope_builder(
-                        egui::UiBuilder::new()
-                            .max_rect(rect(o, 8, 244, 225, 17))
-                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                        |ui| {
-                            let label = if module {
-                                "Allow Multiplayer"
-                            } else {
-                                "Start Map"
-                            };
-                            if ui
-                                .add_enabled(module, egui::Checkbox::new(&mut active, label))
-                                .changed()
+                        for (i, (cmd, name)) in document::START_CHOICES.into_iter().enumerate() {
+                            if button(
+                                ui,
+                                rect(o, 8 + 142 * i as i32, 8, 136, 25),
+                                name,
+                                true,
+                                false,
+                            )
+                            .clicked()
                             {
-                                control.multi = active;
+                                mode = Some(cmd);
                             }
+                        }
+                        o.y += 40.;
+                    }
+                    let caption = |r, s| text(ui, r, s, egui::Align2::LEFT_CENTER, Color32::BLACK);
+                    caption(
+                        rect(o, 8, 8, 200, 16),
+                        if module {
+                            "Select module:"
+                        } else {
+                            "Select map:"
                         },
                     );
-                }
-                let valid = map::valid_name(&control.name);
-                cancel = button(ui, rect(o, 135, 284, 75, 23), "Cancel", true, false).clicked();
-                ok |= button(ui, rect(o, 210, 284, 75, 23), "OK", valid, false).clicked()
-                    || valid && ctx.input(|i| i.key_pressed(egui::Key::Enter));
-                ui.advance_cursor_after_rect(rect(o, 0, 0, 296, 319));
-            });
+                    caption(
+                        rect(o, 8, 187, 190, 16),
+                        if module {
+                            "Enter module name:"
+                        } else {
+                            "Enter map name:"
+                        },
+                    );
+                    for y in [171, 268] {
+                        bevel(ui, rect(o, 15, y, 263, 2), true);
+                    }
+                    let (focus, accept) = name_list(
+                        ui,
+                        rect(o, 8, 33, 278, 122),
+                        &list,
+                        &mut control.name,
+                        initial,
+                    );
+                    ok |= accept;
+                    if load {
+                        delete = button(
+                            ui,
+                            rect(o, 218, 179, 68, 24),
+                            "Delete Map",
+                            editable && !list.is_empty(),
+                            false,
+                        )
+                        .clicked();
+                    }
+                    let r = rect(o, 8, 219, 278, 24);
+                    bevel(ui, r, true);
+                    if load {
+                        text(
+                            ui,
+                            r.shrink(3.),
+                            &control.name,
+                            egui::Align2::LEFT_CENTER,
+                            Color32::BLACK,
+                        );
+                    } else {
+                        let edit = ui.put(
+                            r.shrink(2.),
+                            egui::TextEdit::singleline(&mut control.name).desired_width(274.),
+                        );
+                        // ScrollArea registers its scroll bar as a separate focus
+                        // target. Native list boxes tab directly to the name field.
+                        if initial && list.is_empty()
+                            || focus.lost_focus()
+                                && ui.input(|i| i.key_pressed(egui::Key::Tab) && !i.modifiers.shift)
+                        {
+                            edit.request_focus();
+                        } else if edit.lost_focus()
+                            && !list.is_empty()
+                            && ui.input(|i| i.key_pressed(egui::Key::Tab) && i.modifiers.shift)
+                        {
+                            focus.request_focus();
+                        }
+                    }
+                    if module || load {
+                        let mut active = if load {
+                            start
+                                .as_ref()
+                                .is_some_and(|s| s.eq_ignore_ascii_case(&control.name))
+                        } else {
+                            control.multi
+                        };
+                        ui.scope_builder(
+                            egui::UiBuilder::new()
+                                .max_rect(rect(o, 8, 244, 225, 17))
+                                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+                            |ui| {
+                                let label = if module {
+                                    "Allow Multiplayer"
+                                } else {
+                                    "Start Map"
+                                };
+                                if ui
+                                    .add_enabled(module, egui::Checkbox::new(&mut active, label))
+                                    .changed()
+                                {
+                                    control.multi = active;
+                                }
+                            },
+                        );
+                    }
+                    let valid = map::valid_name(&control.name);
+                    cancel = button(ui, rect(o, 135, 284, 75, 23), "Cancel", true, false).clicked();
+                    ok |= button(ui, rect(o, 210, 284, 75, 23), "OK", valid, false).clicked()
+                        || valid && ctx.input(|i| i.key_pressed(egui::Key::Enter));
+                    ui.advance_cursor_after_rect(rect(o, 0, 0, 296, 319));
+                });
+        }
         if !open || cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.edit = None;
             if module && self.d.module.is_empty() {
@@ -988,5 +1015,236 @@ impl Editor {
                 self.pending = Some(Action::Townmaps(map::townmaps::Prompt::Start));
             }
         }
+    }
+}
+
+#[derive(Default)]
+struct Picker {
+    filter: String,
+    creating: bool,
+    focus: bool,
+}
+
+#[derive(Default)]
+struct PickResult {
+    accept: bool,
+    cancel: bool,
+    mode: Option<u32>,
+    delete: bool,
+    toggle_theme: bool,
+}
+
+impl Controls {
+    fn pick_document(
+        &mut self,
+        ctx: &Ctx,
+        id: usize,
+        list: &[(String, String)],
+        editable: bool,
+        start: Option<&str>,
+        dark: bool,
+    ) -> PickResult {
+        use egui::Key;
+        let module = id == 40179;
+        let load = id == 40004;
+        let title = if module {
+            "Open project"
+        } else if load {
+            "Open map"
+        } else {
+            "Save map as"
+        };
+        let mut result = PickResult::default();
+        let size = ctx.screen_rect().size();
+        let picker = &mut self.picker;
+        let name = &mut self.name;
+        let modal = egui::Modal::new(egui::Id::new(("project-picker", id))).show(ctx, |ui| {
+            ui.set_width((size.x - 52.).clamp(240., 500.));
+            ui.horizontal(|ui| {
+                ui.heading(title);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    result.toggle_theme = ui
+                        .button(if dark { "Light theme" } else { "Dark theme" })
+                        .clicked();
+                });
+            });
+            ui.separator();
+            if module {
+                ui.columns(2, |columns| {
+                    for (col, (mode, label)) in columns.iter_mut().zip(document::START_CHOICES) {
+                        let button = egui::Button::new(egui::RichText::new(label).strong());
+                        let help = if mode == 41001 {
+                            "Edit the main campaign and review changes for export"
+                        } else {
+                            "Design a property for sale and test the purchase"
+                        };
+                        if col
+                            .add_sized([col.available_width(), 36.], button)
+                            .on_hover_text(help)
+                            .clicked()
+                        {
+                            result.mode = Some(mode);
+                        }
+                    }
+                });
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.strong("Modules");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .button(if picker.creating {
+                                "Existing modules"
+                            } else {
+                                "+ New module"
+                            })
+                            .clicked()
+                        {
+                            picker.creating = !picker.creating;
+                            picker.focus = true;
+                            name.clear();
+                        }
+                    });
+                });
+            }
+            let create = module && picker.creating;
+            let edit = if create || (!module && !load) {
+                let hint = if create {
+                    "New module name"
+                } else {
+                    "Map name"
+                };
+                ui.add(
+                    egui::TextEdit::singleline(name)
+                        .hint_text(hint)
+                        .desired_width(f32::INFINITY),
+                )
+            } else {
+                let hint = if module {
+                    "Find a module"
+                } else {
+                    "Find a map by name or number"
+                };
+                ui.add(
+                    egui::TextEdit::singleline(&mut picker.filter)
+                        .hint_text(hint)
+                        .desired_width(f32::INFINITY),
+                )
+            };
+            if std::mem::take(&mut picker.focus) {
+                edit.request_focus();
+            }
+            let filter = picker.filter.to_lowercase();
+            let rows: Vec<_> = list
+                .iter()
+                .filter(|(label, _)| label.to_lowercase().contains(&filter))
+                .collect();
+            let mut selected = rows.iter().position(|row| row.1 == *name);
+            if create {
+                ui.checkbox(&mut self.multi, "Allow multiplayer");
+            } else {
+                let available = (size.y - if module { 288. } else { 205. }).clamp(50., 294.);
+                let height = available.min(list.len().max(3) as f32 * 27.);
+                let mut scroll = edit.changed() && (module || load);
+                if (module || load) && selected.is_none() {
+                    selected = (!rows.is_empty()).then_some(0);
+                    *name = rows.first().map_or_else(String::new, |row| row.1.clone());
+                }
+                if !rows.is_empty() {
+                    let step = ((height / 27.).floor() as usize).max(1);
+                    let pos = selected.unwrap_or(0);
+                    let last = rows.len() - 1;
+                    let to = ctx.input(|i| {
+                        if i.key_pressed(Key::ArrowDown) {
+                            Some((pos + 1).min(last))
+                        } else if i.key_pressed(Key::ArrowUp) {
+                            Some(pos.saturating_sub(1))
+                        } else if i.key_pressed(Key::PageDown) {
+                            Some((pos + step).min(last))
+                        } else if i.key_pressed(Key::PageUp) {
+                            Some(pos.saturating_sub(step))
+                        } else {
+                            None
+                        }
+                    });
+                    if let Some(to) = to {
+                        selected = Some(to);
+                        name.clone_from(&rows[to].1);
+                        scroll = true;
+                    }
+                }
+                egui::Frame::group(ui.style()).show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt(("files", id))
+                        .auto_shrink([false, false])
+                        .max_height(height)
+                        .show(ui, |ui| {
+                            if rows.is_empty() {
+                                ui.label(if module {
+                                    "No matching modules"
+                                } else {
+                                    "No matching maps"
+                                });
+                            }
+                            for (index, (label, value)) in rows.iter().enumerate() {
+                                let active = selected == Some(index);
+                                let label = if start.is_some_and(|s| s.eq_ignore_ascii_case(value))
+                                {
+                                    format!("{label}   ·   Start map")
+                                } else {
+                                    label.clone()
+                                };
+                                let row = ui.add_sized(
+                                    [ui.available_width(), 22.],
+                                    egui::SelectableLabel::new(active, label),
+                                );
+                                if active && scroll {
+                                    row.scroll_to_me(None);
+                                }
+                                if row.clicked() {
+                                    name.clone_from(value);
+                                }
+                                if row.double_clicked() {
+                                    result.accept = true;
+                                }
+                            }
+                        });
+                });
+            }
+            let duplicate = create
+                && (name.eq_ignore_ascii_case("Arcanum")
+                    || list.iter().any(|r| r.1.eq_ignore_ascii_case(name)));
+            if duplicate {
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    "A module with this name already exists.",
+                );
+            }
+            let valid = map::valid_name(name) && !duplicate;
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                if load && editable {
+                    result.delete = ui
+                        .add_enabled(valid, egui::Button::new("Delete map…"))
+                        .clicked();
+                    ui.separator();
+                }
+                let action = if create {
+                    "Create module"
+                } else if module {
+                    "Open module"
+                } else if load {
+                    "Open map"
+                } else {
+                    "Save as"
+                };
+                let confirm = ui.add_enabled(valid, egui::Button::new(action)).clicked();
+                result.accept =
+                    valid && (result.accept || confirm || ctx.input(|i| i.key_pressed(Key::Enter)));
+                result.cancel = ui.button("Cancel").clicked();
+            });
+        });
+        // Clicking outside the project chooser must never quit WorldEd.
+        result.cancel |= !module && modal.should_close();
+        result
     }
 }

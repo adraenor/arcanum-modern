@@ -194,7 +194,7 @@ impl Editor {
             s.spacing.interact_size.y = 22.;
             s.spacing.button_padding = vec2(7., 4.);
         });
-        self.theme(ctx);
+        self.studio.theme(ctx);
         self.d.view.logical = true;
         self.d.view.blockers = false;
         self.d.view.sectors = false;
@@ -205,8 +205,19 @@ impl Editor {
             self.open_atlas();
         }
     }
+}
+impl Workspace {
+    pub fn is_dark(&self) -> bool {
+        self.prefs.dark
+    }
+    pub fn toggle_theme(&mut self, ctx: &Ctx) {
+        self.prefs.dark = !self.prefs.dark;
+        self.theme(ctx);
+        self.persist();
+        ctx.request_repaint();
+    }
     fn theme(&self, ctx: &Ctx) {
-        let mut v = if self.studio.prefs.dark {
+        let mut v = if self.prefs.dark {
             ctx.set_theme(egui::Theme::Dark);
             egui::Visuals::dark()
         } else {
@@ -238,7 +249,8 @@ impl Editor {
         );
         ctx.set_visuals(v);
     }
-
+}
+impl Editor {
     pub(super) fn switch_map(&mut self, name: &str) -> Result<()> {
         if self.d.map.as_ref().is_some_and(|m| m.info.name == name) {
             return Ok(());
@@ -971,7 +983,7 @@ impl Editor {
                                     .radio_value(&mut self.studio.prefs.dark, dark, label)
                                     .clicked()
                                 {
-                                    self.theme(ui.ctx());
+                                    self.studio.theme(ui.ctx());
                                     self.studio.persist();
                                     ui.ctx().request_repaint();
                                     ui.close_menu();
@@ -1504,7 +1516,7 @@ mod theme_tests {
             editor.studio.persist();
             editor.studio.prefs = serde_json::from_slice(&std::fs::read(&path)?)?;
             let ctx = Ctx::default();
-            editor.theme(&ctx);
+            editor.studio.theme(&ctx);
             let _ = ctx.run(
                 egui::RawInput {
                     system_theme: Some(system),

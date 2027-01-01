@@ -225,7 +225,9 @@ The new directory name becomes the package ID. To export a subset in a
 session, run `validate_patch` and pass `selection` to `export_patch` with
 the report's `revision` and the selected row `keys`. `revert_patch` accepts the
 same selection for an in-memory reversal. Session exports require
-`--output-root DIR`.
+`--output-root DIR`. After export, run
+`python tools/world-updates/package.py prepare tarant.docks ready` to build
+both [distribution formats](distribution.md#campaign-change).
 
 For an Edwin Harrow property, start with `--house` and
 `--catalog resources/house/catalog.json`. Set the sector with

@@ -6,6 +6,7 @@ the main story, or **Edwin Harrow** for a property that players can buy.
 
 - [Workspace guide](docs/workspace.md) covers editing tools and shortcuts.
 - [Scenarios](docs/scenarios.md) walks through complete projects.
+- [Distribution](docs/distribution.md) covers DAT files, mod ZIPs and pull requests.
 - [Campaign atlas](docs/atlas.md) covers world map navigation.
 - [Agent guide](docs/agents.md) explains the CLI, JSON Lines and MCP.
 - [Command reference](docs/reference.md) lists operations and arguments.
@@ -211,9 +212,9 @@ Export leaves your edits in memory.
 The package starts at revision one. Ground, roof and blocking changes are
 conditional. Supported changes include adding objects, hiding scenery,
 moving a chest or mobile scenery within its sector, and editing selected
-fields. Incompatible changes prevent export. Never reuse a published
-package ID. See the [update format](../../docs/world-updates.md) for
-compatibility and validation rules.
+fields. Incompatible changes prevent export. Reserve each published ID for its original package.
+Follow the [distribution guide](docs/distribution.md#campaign-change) to
+prepare a mod ZIP and a matching pull request directory.
 
 ### Edwin Harrow properties
 

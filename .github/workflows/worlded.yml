@@ -8,6 +8,8 @@ on:
       - 'tools/worlded-renaissance-v2/**'
       - 'source/src/game/obj.h'
       - 'tools/world-updates/**'
+      - 'resources/world-updates/**'
+      - 'tests/test_world_updates.py'
       - 'tests/world_updates_codec/**'
       - 'shared/world_updates_*'
       - 'tools/screditor-renaissance/**'
@@ -33,6 +35,8 @@ on:
       - 'tools/worlded-renaissance-v2/**'
       - 'source/src/game/obj.h'
       - 'tools/world-updates/**'
+      - 'resources/world-updates/**'
+      - 'tests/test_world_updates.py'
       - 'tests/world_updates_codec/**'
       - 'shared/world_updates_*'
       - 'tools/screditor-renaissance/**'
@@ -83,6 +87,7 @@ jobs:
       - run: cargo build --locked -p worlded-renaissance-v2 -p screditor-renaissance
       - run: cargo test --locked -p worlded-renaissance-v2 -p screditor-renaissance
       - run: python tests/test_worlded_v2_cli.py target/debug
+      - run: python tests/test_world_updates.py
       - run: python tests/test_script_editor_cli.py target/debug/screditor-renaissance${{ runner.os == 'Windows' && '.exe' || '' }}
       - if: runner.os == 'Linux'
         run: xvfb-run -a python tests/test_rust_editors.py target/debug

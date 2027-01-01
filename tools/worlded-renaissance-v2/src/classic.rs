@@ -883,7 +883,14 @@ impl Palette {
     ) {
         let t = self.tool();
         let (w, h) = (r.width() as usize, r.height() as usize);
-        let bg = if panel.is_none() { 0x3c } else { 0 };
+        let transparent = d.view.logical && panel.is_none() && self.page.is_none();
+        let bg = if transparent {
+            u32::MAX
+        } else if panel.is_none() {
+            0x3c
+        } else {
+            0
+        };
         if art.is_none() && panel.is_none() {
             fill(ui, r, Color32::from_rgb(0, 0, bg as u8));
             return;
@@ -891,39 +898,47 @@ impl Palette {
         if self.thumbs.len() > 128 {
             self.thumbs.clear();
         }
-        let tex = self.thumbs.entry((art, w, h, panel, t)).or_insert_with(|| {
-            let mut data = vec![bg; w * h];
-            if let Some(art) = art {
-                if t == 1 {
-                    preview::ground_thumbnail(&mut d.assets, art, &mut data, w, h);
-                } else if let Some(color) = panel.filter(|_| t == 6) {
-                    data = render::light_thumbnail(
-                        &mut d.assets,
-                        Light {
-                            art,
-                            color,
-                            ..Default::default()
-                        },
-                        &d.view,
-                        w,
-                        h,
-                        0,
-                    );
-                } else if panel.is_some() {
-                    preview::panel_thumbnail(&mut d.assets, art, &mut data, w, h, t);
-                } else {
-                    preview::thumbnail(&mut d.assets, art, &mut data, w, h);
+        let tex = self
+            .thumbs
+            .entry((art, w, h, panel, t, transparent))
+            .or_insert_with(|| {
+                let mut data = vec![bg; w * h];
+                if let Some(art) = art {
+                    if t == 1 {
+                        preview::ground_thumbnail(&mut d.assets, art, &mut data, w, h);
+                    } else if let Some(color) = panel.filter(|_| t == 6) {
+                        data = render::light_thumbnail(
+                            &mut d.assets,
+                            Light {
+                                art,
+                                color,
+                                ..Default::default()
+                            },
+                            &d.view,
+                            w,
+                            h,
+                            0,
+                        );
+                    } else if panel.is_some() {
+                        preview::panel_thumbnail(&mut d.assets, art, &mut data, w, h, t);
+                    } else {
+                        preview::thumbnail(&mut d.assets, art, &mut data, w, h);
+                    }
                 }
-            }
-            if panel.is_some() {
-                preview::panel_frame(&mut data, w, h);
-            }
-            ui.ctx().load_texture(
-                format!("art-{art:?}"),
-                pixels(w, h, &data),
-                egui::TextureOptions::NEAREST,
-            )
-        });
+                if panel.is_some() {
+                    preview::panel_frame(&mut data, w, h);
+                }
+                let mut image = pixels(w, h, &data);
+                if transparent {
+                    for (raw, pixel) in data.iter().zip(&mut image.pixels) {
+                        if *raw == bg {
+                            *pixel = Color32::TRANSPARENT;
+                        }
+                    }
+                }
+                ui.ctx()
+                    .load_texture(format!("art-{art:?}"), image, egui::TextureOptions::NEAREST)
+            });
         show_texture(ui, tex, r);
     }
     pub(super) fn picker(&mut self, ctx: &Ctx, d: &mut Document) -> Option<usize> {

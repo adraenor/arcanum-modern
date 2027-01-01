@@ -7,6 +7,8 @@ mod atlas;
 mod autosave;
 #[path = "construction.rs"]
 mod construction;
+#[path = "library.rs"]
+mod library;
 #[path = "problems.rs"]
 mod problems;
 #[path = "quick.rs"]
@@ -41,6 +43,8 @@ pub(super) struct Preferences {
     right: f32,
     height: f32,
     pub snap: bool,
+    names_from: Option<PathBuf>,
+    groups: BTreeMap<String, BTreeSet<u32>>,
     favorites: BTreeSet<u32>,
     recent: Vec<u32>,
 }
@@ -65,6 +69,8 @@ impl Default for Preferences {
             right: 242.,
             height: 148.,
             snap: true,
+            groups: Default::default(),
+            names_from: None,
             favorites: Default::default(),
             recent: vec![],
         }
@@ -85,6 +91,7 @@ pub(super) struct Workspace {
     bottom: usize,
     query: String,
     filter: usize,
+    shelf: library::Shelf,
     pub gesture: bool,
     selection: selection::SelectionState,
     pub terrain: terrain_tool::TerrainTool,
@@ -126,6 +133,7 @@ impl Workspace {
         self.tile = None;
         self.gesture = false;
         self.query.clear();
+        self.shelf = Default::default();
     }
     pub fn has_edits(&self) -> bool {
         self.tabs.values().any(|t| t.map.has_edits())
@@ -289,7 +297,8 @@ impl Editor {
                 self.palette.activate(&mut self.d, t);
             }
             self.studio.query.clear();
-            self.studio.filter = 0;
+            self.studio.shelf.global = t == 0;
+            self.studio.filter = usize::from(t == 0);
             self.clear_drag();
         }
     }
@@ -475,7 +484,13 @@ impl Editor {
                 }
             }
         }
+        let t = self.palette.tool();
+        let variant = self.palette.appearances[t];
         self.classic(ctx);
+        if self.palette.appearances[t] != variant {
+            self.studio.selection.reset_tool();
+            self.clear_drag();
+        }
         self.recovery_dialog(ctx);
         self.quick_dialog(ctx);
         self.atlas_dialog(ctx);
@@ -1064,262 +1079,6 @@ impl Editor {
         }
         if let Some(name) = choose {
             self.request(ui.ctx(), Action::Load(name));
-        }
-    }
-
-    fn library(&mut self, ui: &mut Ui) {
-        ui.horizontal(|ui| {
-            ui.strong("Library");
-            egui::ComboBox::from_id_salt("type")
-                .width((ui.available_width() - 22.).max(96.))
-                .selected_text(NAMES[self.palette.tool()])
-                .show_ui(ui, |ui| {
-                    for (id, name) in NAMES.iter().enumerate() {
-                        if ui
-                            .selectable_label(id == self.palette.tool(), *name)
-                            .clicked()
-                        {
-                            self.tool(id);
-                        }
-                    }
-                });
-        });
-        let t = self.palette.tool();
-        let kind = palette::tool_kind(t);
-        if kind.is_none() && !matches!(t, 1 | 4 | 12) && self.palette.rows.is_empty() {
-            if t == 0 {
-                ui.label("Choose a brush or click an object to inspect it.");
-            }
-            if matches!(t, 5 | 11 | 14) {
-                ui.label("The wall style determines which openings are available.");
-            }
-            for (tab, items) in TABS {
-                ui.separator();
-                ui.strong(tab);
-                ui.horizontal_wrapped(|ui| {
-                    for &n in items {
-                        if n != 0 && ui.selectable_label(t == n, NAMES[n]).clicked() {
-                            self.tool(n);
-                        }
-                    }
-                });
-            }
-            return;
-        }
-        let p = &mut self.palette;
-        ui.add(
-            egui::TextEdit::singleline(&mut self.studio.query)
-                .hint_text("Name, ID or category")
-                .desired_width(f32::INFINITY),
-        );
-        let q = self.studio.query.to_lowercase();
-        let prefs = &mut self.studio.prefs;
-        let mut rows: Vec<(usize, u32, u32, String)> = vec![];
-        if let Some(kind) = kind {
-            if p.protos.is_empty() && self.studio.quick.preload.is_some() {
-                ui.horizontal(|ui| {
-                    ui.spinner();
-                    ui.label("Loading prototypes…");
-                });
-                return;
-            }
-            let mut choice = p.choices[t];
-            egui::ComboBox::from_id_salt("category")
-                .width(ui.available_width() - 10.)
-                .selected_text(
-                    p.categories
-                        .get(choice.saturating_sub(1))
-                        .map_or("Categories", |r| &r.1),
-                )
-                .show_ui(ui, |ui| {
-                    for (i, (_, label)) in p.categories.iter().enumerate() {
-                        ui.selectable_value(&mut choice, i + 1, label);
-                    }
-                });
-            if choice != p.choices[t] {
-                p.choices[t] = choice;
-                self.studio.selection.reset_tool();
-                p.variants[t] = 0;
-                p.appearances[t] = None;
-                p.populate(&mut self.d);
-                self.studio.filter = 0;
-            }
-            ui.horizontal_wrapped(|ui| {
-                for (i, s) in ["Category", "All", "Recent", "Stars"].iter().enumerate() {
-                    ui.selectable_value(&mut self.studio.filter, i, *s);
-                }
-            });
-            for (i, proto) in p.protos.iter().enumerate().filter(|(_, r)| r.kind == kind) {
-                let show = match self.studio.filter {
-                    0 => {
-                        !q.is_empty()
-                            || p.categories
-                                .get(choice.saturating_sub(1))
-                                .is_some_and(|r| r.0 == proto.category_id)
-                    }
-                    2 => prefs.recent.contains(&proto.id),
-                    3 => prefs.favorites.contains(&proto.id),
-                    _ => true,
-                };
-                if !show {
-                    continue;
-                }
-                let name = format!(
-                    "{} {}",
-                    proto.id,
-                    if proto.name.is_empty() {
-                        &proto.category
-                    } else {
-                        &proto.name
-                    }
-                );
-                if !q.is_empty()
-                    && !name.to_lowercase().contains(&q)
-                    && !proto.category.to_lowercase().contains(&q)
-                    && !proto.internal.to_lowercase().contains(&q)
-                {
-                    continue;
-                }
-                rows.push((i, proto.preview, proto.id, name));
-            }
-            if self.studio.filter == 2 {
-                rows.sort_by_key(|r| prefs.recent.iter().position(|&id| id == r.2));
-            }
-        } else {
-            rows.extend(
-                p.rows
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, r)| {
-                        q.is_empty()
-                            || r.1.to_lowercase().contains(&q)
-                            || r.0.to_string().contains(&q)
-                    })
-                    .map(|(i, r)| (i, r.0, r.0, r.1.clone())),
-            );
-        }
-        if t == 1 {
-            self.studio.terrain.controls(ui);
-            ui.add(
-                egui::Slider::new(&mut prefs.brush, 1..=64)
-                    .text("Size")
-                    .suffix(" tiles"),
-            )
-            .on_hover_text("Ctrl + wheel");
-        }
-        if kind.is_some() {
-            ui.checkbox(&mut prefs.snap, "Snap to tile centre");
-        }
-        ui.horizontal(|ui| {
-            ui.weak(format!("{} results", rows.len()));
-            ui.add(
-                egui::Slider::new(&mut prefs.thumbs, 44.0..=110.)
-                    .show_value(false)
-                    .step_by(4.),
-            )
-            .on_hover_text("Thumbnail size");
-        });
-        ui.separator();
-        let width = (ui.available_width() - 14.).max(96.);
-        let cols = ((width / (prefs.thumbs + 4.)).floor() as usize).max(1);
-        let cell = (width / cols as f32).floor();
-        let height = prefs.thumbs + 23.;
-        let selected = if kind.is_some() {
-            p.ids.get(p.variant()).copied()
-        } else {
-            Some(p.variant())
-        };
-        let mut clicked = None;
-        egui::ScrollArea::vertical()
-            .id_salt(("grid", t, p.choices[t], self.studio.filter, &q))
-            .show_rows(ui, height, rows.len().div_ceil(cols), |ui, range| {
-                for row in range {
-                    let (r, _) = ui.allocate_exact_size(vec2(width, height), egui::Sense::hover());
-                    for col in 0..cols {
-                        let Some((i, art, id, name)) = rows.get(row * cols + col) else {
-                            break;
-                        };
-                        let rect = egui::Rect::from_min_size(
-                            r.min + vec2(col as f32 * cell, 0.),
-                            vec2(cell - 4., height),
-                        );
-                        let hit =
-                            ui.interact(rect, ui.make_persistent_id((t, *i)), egui::Sense::click());
-                        let fill = if selected == Some(*i) {
-                            ui.visuals().selection.bg_fill
-                        } else if hit.hovered() {
-                            ui.visuals().widgets.hovered.bg_fill
-                        } else {
-                            ui.visuals().extreme_bg_color
-                        };
-                        ui.painter().rect_filled(rect, 4., fill);
-                        let frame = egui::Rect::from_center_size(
-                            rect.center_top() + vec2(0., prefs.thumbs * 0.5 + 2.),
-                            vec2(rect.width() - 6., prefs.thumbs - 2.),
-                        );
-                        p.preview(ui, &mut self.d, frame, Some(*art), None);
-                        let caption = egui::Rect::from_min_size(
-                            rect.left_bottom() + vec2(3., -20.),
-                            vec2(rect.width() - 6., 20.),
-                        );
-                        ui.painter()
-                            .with_clip_rect(caption.intersect(ui.clip_rect()))
-                            .text(
-                                caption.left_center(),
-                                egui::Align2::LEFT_CENTER,
-                                name,
-                                egui::FontId::proportional(11.),
-                                ui.visuals().text_color(),
-                            );
-                        if kind.is_some() && prefs.favorites.contains(id) {
-                            ui.painter().circle_filled(
-                                rect.right_top() + vec2(-8., 8.),
-                                4.,
-                                Color32::GOLD,
-                            );
-                        }
-                        if hit.clicked() {
-                            clicked = Some(*i);
-                        }
-                        if hit.secondary_clicked() && kind.is_some() && !prefs.favorites.remove(id)
-                        {
-                            prefs.favorites.insert(*id);
-                        }
-                        hit.on_hover_text(if kind.is_some() {
-                            format!(
-                                "{name}\n{}\nRight-click to toggle favourite",
-                                p.protos[*i].internal
-                            )
-                        } else {
-                            name.clone()
-                        });
-                    }
-                }
-            });
-        if let Some(i) = clicked {
-            self.studio.selection.reset_tool();
-            if kind.is_some() {
-                let id = p.protos[i].id;
-                if let Some(j) = p
-                    .categories
-                    .iter()
-                    .position(|r| r.0 == p.protos[i].category_id)
-                {
-                    p.choices[t] = j + 1;
-                    p.populate(&mut self.d);
-                    p.variants[t] = p.ids.iter().position(|&v| v == i).unwrap_or_default();
-                    p.appearances[t] = None;
-                    prefs.recent.retain(|&n| n != id);
-                    prefs.recent.insert(0, id);
-                    prefs.recent.truncate(50);
-                }
-            } else {
-                p.variants[t] = i;
-                if t == 1 {
-                    self.d.ground.selected = i;
-                }
-            }
-            self.clear_drag();
         }
     }
 

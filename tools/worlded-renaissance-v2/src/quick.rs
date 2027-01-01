@@ -84,9 +84,15 @@ impl Editor {
         if !q.started && self.palette.protos.is_empty() {
             q.started = true;
             let (root, module, ctx) = (self.d.root.clone(), self.d.module.clone(), ctx.clone());
+            let other = self.studio.prefs.names_from.clone();
             q.preload = Some(std::thread::spawn(move || {
-                let result = crate::assets::Assets::open(&root, &module)
-                    .map(|mut a| palette::objects(&mut a));
+                let result = crate::assets::Assets::open(&root, &module).map(|mut a| {
+                    let mut list = palette::objects(&mut a);
+                    if let Some(other) = other {
+                        let _ = palette::alternate_names(&mut list, &other, &module);
+                    }
+                    list
+                });
                 ctx.request_repaint();
                 result
             }));
@@ -139,31 +145,7 @@ impl Editor {
                 }
                 Target::Dialogue { id } => self.d.launch_resource(Some((id, true)))?,
                 Target::Prototype { id } => {
-                    let p = self
-                        .palette
-                        .protos
-                        .iter()
-                        .find(|p| p.id == id)
-                        .context("Prototype not available")?;
-                    let t = (0..NAMES.len())
-                        .find(|&t| palette::tool_kind(t) == Some(p.kind))
-                        .context("Use the Build tools for this prototype")?;
-                    let category = p.category_id;
-                    self.tool(t);
-                    let p = &mut self.palette;
-                    p.choices[t] = p
-                        .categories
-                        .iter()
-                        .position(|c| c.0 == category)
-                        .context("Category not found")?
-                        + 1;
-                    p.populate(&mut self.d);
-                    p.variants[t] = p
-                        .ids
-                        .iter()
-                        .position(|&i| p.protos[i].id == id)
-                        .context("Prototype not found")?;
-                    p.appearances[t] = None;
+                    self.choose_prototype(id)?;
                     self.studio.query = id.to_string();
                     self.studio.prefs.library = true;
                     self.studio.hidden = false;

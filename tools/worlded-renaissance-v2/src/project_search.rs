@@ -145,10 +145,11 @@ pub fn search(
     }
     let mut ids = HashSet::new();
     let names: HashMap<_, _> = protos.iter().map(|p| (p.id, &p.name)).collect();
+    let folded = crate::landmarks::fold(&query);
     for p in protos {
         let kind = if p.kind == 16 { "NPC" } else { "object" };
         let label = format!("#{} · {} · {}", p.id, p.name, p.category);
-        if matches(&format!("{label} {kind} {}", p.internal)) {
+        if p.matches(&folded) || matches(&format!("{label} {kind} {} {}", p.internal, p.alias)) {
             ids.insert(p.id);
             hits.push(Hit {
                 label: format!("Prototype · {label}"),

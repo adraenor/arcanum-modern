@@ -126,6 +126,7 @@ fn serve(
 struct Options {
     game: Option<PathBuf>,
     attach: Option<String>,
+    names_from: Option<PathBuf>,
     module: String,
     map: Option<String>,
     mode: String,
@@ -147,6 +148,7 @@ fn parse(args: Vec<String>) -> Result<Options> {
         match token.as_str() {
             "--game" => opt.game = Some(next()?.into()),
             "--attach" => opt.attach = Some(next()?),
+            "--names-from" => opt.names_from = Some(next()?.into()),
             "--module" => opt.module = next()?,
             "--map" => opt.map = Some(next()?),
             "--campaign" | "--house" => {
@@ -207,6 +209,7 @@ fn parse(args: Vec<String>) -> Result<Options> {
         "landmarks_list" | "landmarks" => "list_landmarks",
         "landmarks_go" => "go_landmark",
         "objects_search" => "search_objects",
+        "prototypes_search" => "search_prototypes",
         "inspect" => "inspect_region",
         "place" => "place_object",
         "terrain_paint" => "paint_ground",
@@ -214,6 +217,14 @@ fn parse(args: Vec<String>) -> Result<Options> {
         _ => &opt.mode,
     }
     .to_owned();
+    if matches!(opt.mode.as_str(), "search_objects" | "search_prototypes") {
+        if let Some(name) = opt.args.remove("name") {
+            ensure!(
+                opt.args.insert("query".into(), name).is_none(),
+                "Specify either --name or --query"
+            );
+        }
+    }
     Ok(opt)
 }
 
@@ -226,6 +237,7 @@ fn start(mut opt: Options) -> Result<()> {
   --write --save          explicitly persist pending module changes
   --campaign landmarks [--query NAME]  list world map destinations
   --campaign landmarks go --id ID     centre on a destination
+  --names-from DIR        include translated prototype names from another edition
   --attach SESSION        use the private copy shared by the desktop editor
   --allow-playtest        allow an isolated Renaissance game in stateful sessions
   --output-root DIR       allow new patch and house packages under DIR
@@ -281,6 +293,11 @@ fn start(mut opt: Options) -> Result<()> {
         "Use --allow-playtest with --jsonl or --mcp"
     );
     let session = &mut opt.session;
+    if let Some(other) = opt.names_from {
+        let mut list = palette::objects(&mut d.assets);
+        palette::alternate_names(&mut list, &other, &d.module)?;
+        session.prototypes = Some(list);
+    }
     if let Some(name) = opt.attach {
         ensure!(
             !session.allow_save && !session.allow_playtest && session.output.is_none(),

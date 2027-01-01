@@ -188,28 +188,7 @@ impl Editor {
     pub(in crate::portable) fn sample_at(&mut self, p: Tile) -> Result<()> {
         let pos = self.d.view.pick(p.0, p.1);
         if let Some(o) = self.d.renderer.hit(&self.d.view, p.0, p.1) {
-            let t = (0..NAMES.len())
-                .find(|&t| palette::tool_kind(t) == Some(o.kind))
-                .context("No matching brush")?;
-            self.tool(t);
-            let pal = &mut self.palette;
-            let i = pal
-                .protos
-                .iter()
-                .position(|v| v.id == o.proto)
-                .context("Unknown prototype")?;
-            pal.choices[t] = pal
-                .categories
-                .iter()
-                .position(|c| c.0 == pal.protos[i].category_id)
-                .context("Unknown category")?
-                + 1;
-            pal.populate(&mut self.d);
-            pal.variants[t] = pal
-                .ids
-                .iter()
-                .position(|&id| id == i)
-                .context("Missing prototype")?;
+            self.choose_prototype(o.proto)?;
             self.studio.selection.remembered = Some(Prefab::selection(
                 self.d.map.as_mut().unwrap(),
                 &mut self.d.assets,

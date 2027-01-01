@@ -261,6 +261,12 @@ pub fn structure_preview(assets: &mut Assets, art: u32) -> Result<Sprite> {
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Proto {
     pub internal: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub alias: String,
+    #[serde(skip)]
+    description: i32,
+    #[serde(skip)]
+    search_text: String,
     pub id: u32,
     pub name: String,
     pub art: u32,
@@ -269,6 +275,60 @@ pub struct Proto {
     pub kind: u32,
     pub category_id: u32,
     pub category: String,
+}
+
+fn description_path(kind: u32, entry: i32) -> &'static str {
+    if kind == 11 {
+        "mes/gamekey.mes"
+    } else if entry < 30000 {
+        "mes/description.mes"
+    } else {
+        "mes/gamedesc.mes"
+    }
+}
+
+impl Proto {
+    pub(crate) fn index_names(&mut self) {
+        self.search_text = crate::landmarks::fold(&format!(
+            "#{} {} {} {} {}",
+            self.id, self.name, self.alias, self.internal, self.category
+        ));
+    }
+    pub fn matches(&self, query: &str) -> bool {
+        query
+            .split_whitespace()
+            .all(|word| self.search_text.contains(word))
+    }
+    pub fn tool(&self) -> Option<usize> {
+        (0..26).find(|&t| tool_kind(t) == Some(self.kind))
+    }
+}
+
+/// An optional second installation supplies labels only. Always use the current
+/// module for art, placement and saving, even if both installations share IDs.
+pub fn alternate_names(
+    prototypes: &mut [Proto],
+    root: &std::path::Path,
+    module: &str,
+) -> Result<()> {
+    let mut language = Assets::open(root, module)?;
+    ensure!(
+        language.contains("mes/description.mes"),
+        "No game descriptions in this folder"
+    );
+    for p in prototypes {
+        let file = description_path(p.kind, p.description);
+        p.alias = language
+            .table(file)
+            .ok()
+            .and_then(|table| table.get(&p.description))
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case(&p.name))
+            .unwrap_or_default()
+            .to_owned();
+        p.index_names();
+    }
+    Ok(())
 }
 
 pub fn group(prototypes: &[Proto], kind: u32, category: u32) -> impl Iterator<Item = &Proto> {
@@ -303,13 +363,7 @@ pub fn objects(assets: &mut Assets) -> Vec<Proto> {
             .and_then(|table| table.get(&(category_id as i32)))
             .cloned()
             .unwrap_or_default();
-        let descriptions = if kind == 11 {
-            "mes/gamekey.mes"
-        } else if style.description < 30000 {
-            "mes/description.mes"
-        } else {
-            "mes/gamedesc.mes"
-        };
+        let descriptions = description_path(kind, style.description);
         let name = assets
             .table(descriptions)
             .ok()
@@ -321,6 +375,9 @@ pub fn objects(assets: &mut Assets) -> Vec<Proto> {
             id,
             Proto {
                 internal: stem.trim_start_matches("proto/").to_owned(),
+                alias: String::new(),
+                search_text: String::new(),
+                description: style.description,
                 id,
                 name: name.to_owned(),
                 art: style.art,
@@ -332,7 +389,13 @@ pub fn objects(assets: &mut Assets) -> Vec<Proto> {
             },
         );
     }
-    entries.into_values().collect()
+    entries
+        .into_values()
+        .map(|mut p| {
+            p.index_names();
+            p
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -472,4 +535,38 @@ fn palette_steps_follow_original_wrap_and_missing_facades() {
     assert_eq!(step_art(12, &facades, 6, true, true), Some(7));
     assert_eq!(step_art(12, &facades, 8, true, true), Some(3));
     assert_eq!(step_art(12, &facades, 0, false, true), Some(7));
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::*;
+    #[test]
+    fn search_combines_local_and_alternate_names_without_changing_prototype() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let data = dir.path().join("data/mes");
+        std::fs::create_dir_all(&data)?;
+        std::fs::write(data.join("description.mes"), b"{90}{Coffre verrouill\xe9}")?;
+        let mut list = [Proto {
+            internal: "003044-blue".into(),
+            id: 3044,
+            name: "Wood chest".into(),
+            category: "Treasure".into(),
+            category_id: 2002,
+            kind: 2,
+            art: 91,
+            preview: 92,
+            base_art: 93,
+            alias: String::new(),
+            search_text: String::new(),
+            description: 90,
+        }];
+        alternate_names(&mut list, dir.path(), "Fixture")?;
+        let p = &list[0];
+        assert_eq!(p.name, "Wood chest");
+        assert_eq!((p.art, p.preview, p.base_art), (91, 92, 93));
+        assert_eq!(p.tool(), Some(9));
+        assert!(p.matches("coffre 3044 verrouille chest blue treasure"));
+        assert!(!p.matches("coffre 3045"));
+        Ok(())
+    }
 }

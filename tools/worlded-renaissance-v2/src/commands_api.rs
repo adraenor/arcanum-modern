@@ -687,7 +687,7 @@ impl Session {
                 offset,
                 limit,
             } => {
-                let q = query.unwrap_or_default().to_lowercase();
+                let q = crate::landmarks::fold(&query.unwrap_or_default());
                 let rows: Vec<_> = self
                     .prototypes(&mut d.assets)
                     .iter()
@@ -875,7 +875,7 @@ impl Session {
                     "Invalid search bounds"
                 );
                 let ids = query.map(|q| {
-                    let q = q.to_lowercase();
+                    let q = crate::landmarks::fold(&q);
                     self.prototypes(a)
                         .iter()
                         .filter(|p| matches_query(p, &q))
@@ -1294,11 +1294,7 @@ fn page<T: serde::Serialize>(
     )
 }
 fn matches_query(p: &Proto, q: &str) -> bool {
-    q.is_empty()
-        || p.id.to_string().contains(q)
-        || p.name.to_lowercase().contains(q)
-        || p.internal.to_lowercase().contains(q)
-        || p.category.to_lowercase().contains(q)
+    p.matches(q)
 }
 
 fn inspect(d: &mut Document, (x, y): Tile, w: u32, h: u32) -> Result<Value> {

@@ -49,7 +49,7 @@ const NAMES: [&str; 26] = [
     "Block",
 ];
 type Tile = (i32, i32);
-type ThumbnailKey = (Option<u32>, usize, usize, Option<u32>, usize);
+type ThumbnailKey = (Option<u32>, usize, usize, Option<u32>, usize, bool);
 type Rows = Vec<(u32, String)>;
 
 #[derive(Default)]
@@ -102,6 +102,18 @@ impl Palette {
             self.protos = palette::objects(&mut d.assets);
         }
         self.categories = palette::categories(&mut d.assets, tool);
+        if d.view.logical {
+            if let Some(kind) = palette::tool_kind(tool) {
+                let mut known: std::collections::BTreeSet<_> =
+                    self.categories.iter().map(|r| r.0).collect();
+                for p in self.protos.iter().filter(|p| p.kind == kind) {
+                    if known.insert(p.category_id) {
+                        self.categories
+                            .push((p.category_id, format!("Category #{}", p.category_id)));
+                    }
+                }
+            }
+        }
         self.categories
             .sort_by_cached_key(|(_, name)| name.to_lowercase());
         if let Some(ix) = self.categories.iter().position(|(id, _)| {

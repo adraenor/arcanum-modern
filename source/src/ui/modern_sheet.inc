@@ -182,7 +182,24 @@ static void sheet_surface(SDL_FRect board)
     }
     if(sheet_category!=1) {
         const SDL_FRect frames[]={{0,0,615,851},{616,0,615,851},{1232,0,615,851}};
-        SDL_RenderTexture(renderer,sheet_panels,&frames[sheet_category-2],&pane);
+        const SDL_FRect* frame=&frames[sheet_category-2];
+        SDL_RenderTexture(renderer,sheet_panels,frame,&pane);
+        if(sheet_category==4) {
+            /* Pagination replaces the original scrollbar. Extend the black
+             * inset and its horizontal trim up to the outer gold frame. */
+            /* Keep the same vertical sampling as the surrounding frame. */
+            SDL_FRect inset={frame->x+468,frame->y,60,frame->h};
+            SDL_FRect track={pane.x+529*pane.w/frame->w,pane.y,inset.w*pane.w/frame->w,pane.h};
+            SDL_Rect clip={(int)pane.x,(int)(pane.y+140*pane.h/frame->h),(int)pane.w,(int)(692*pane.h/frame->h)};
+            SDL_Rect saved;
+            bool clipped=SDL_RenderClipEnabled(renderer);
+            SDL_GetRenderClipRect(renderer,&saved);
+            if(!clipped || SDL_GetRectIntersection(&saved,&clip,&clip)) {
+                SDL_SetRenderClipRect(renderer,&clip);
+                SDL_RenderTexture(renderer,sheet_panels,&inset,&track);
+                SDL_SetRenderClipRect(renderer,clipped?&saved:NULL);
+            }
+        }
     }
 }
 
@@ -451,19 +468,25 @@ static void sheet_schemes(int64_t obj,SDL_FRect board)
     int current=auto_level_scheme_get(obj);
     const char* name=auto_level_scheme_name(current);
     sheet_readout(1,name?game_text(name):"",sheet_rect(board,531,81,178,22),true,SHEET_GOLD);
+    /* The list frame is slightly to the right of the title plate. Use its
+     * inset for both the selectable rows and the pagination controls. */
+    const int list_x=518,list_width=209;
     bool editable=modern_charedit_scheme_editable();
     for(int row=0;row<8 && sheet_scheme_page*8+row<count;row++) {
         int id=modern_charedit_scheme_id(sheet_scheme_page*8+row);
-        SDL_FRect r=sheet_rect(board,518,123+row*27,205,27);
+        SDL_FRect r=sheet_rect(board,list_x,123+row*27,list_width,27);
         if(editable)sheet_region(r,660+row);
         if(id==current || (editable && inside(r,mouse_x,mouse_y)))fill(r,(SDL_Color){95,65,21,140});
         button_label(BUTTON_FONT,game_text(auto_level_scheme_name(id)),
             (SDL_FRect){r.x+6,r.y+1,r.w-12,r.h-2},true,id==current?SHEET_GOLD:SHEET_IVORY);
     }
-    menu_button(sheet_rect(board,519,344,37,29),655,"<",sheet_scheme_page>0);
-    menu_button(sheet_rect(board,684,344,37,29),656,">",sheet_scheme_page+1<pages);
+    SDL_FRect footer=sheet_rect(board,list_x,344,list_width,29);
+    SDL_FRect prev=sheet_rect(board,list_x+1,344,37,29),next=prev;
+    next.x=footer.x+footer.w-(prev.x-footer.x)-prev.w;
+    menu_button(prev,655,"<",sheet_scheme_page>0);
+    menu_button(next,656,">",sheet_scheme_page+1<pages);
     char page[32];snprintf(page,sizeof(page),"%d / %d",sheet_scheme_page+1,pages);
-    sheet_readout(1,page,sheet_rect(board,560,344,120,29),true,SHEET_IVORY);
+    sheet_readout(1,page,footer,true,SHEET_IVORY);
 }
 
 static SkillProgress sheet_progress(int64_t obj,int index)

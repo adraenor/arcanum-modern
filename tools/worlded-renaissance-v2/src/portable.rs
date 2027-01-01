@@ -748,7 +748,9 @@ impl Editor {
                         d.renderer.draw(draft, &mut d.assets, &d.view),
                     )
                 } else {
-                    self.studio.review.draw(d)
+                    self.studio
+                        .review
+                        .draw(d, self.studio.host.as_mut().and_then(|h| h.offer.as_mut()))
                 };
                 let m = d.map.as_mut().unwrap();
                 update_texture(ui, &mut self.canvas, "map", image);

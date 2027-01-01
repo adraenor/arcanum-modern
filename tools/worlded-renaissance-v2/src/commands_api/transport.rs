@@ -125,6 +125,7 @@ fn serve(
 #[derive(Default)]
 struct Options {
     game: Option<PathBuf>,
+    attach: Option<String>,
     module: String,
     map: Option<String>,
     mode: String,
@@ -145,6 +146,7 @@ fn parse(args: Vec<String>) -> Result<Options> {
         };
         match token.as_str() {
             "--game" => opt.game = Some(next()?.into()),
+            "--attach" => opt.attach = Some(next()?),
             "--module" => opt.module = next()?,
             "--map" => opt.map = Some(next()?),
             "--campaign" | "--house" => {
@@ -218,6 +220,7 @@ fn start(mut opt: Options) -> Result<()> {
   --mcp | --jsonl         stateful standard input/output sessions
   batch --input FILE      run a JSON array atomically in memory
   --write --save          explicitly persist pending module changes
+  --attach SESSION        use the private copy shared by the desktop editor
   --allow-playtest        allow an isolated Renaissance game in stateful sessions
   --output-root DIR       allow new patch and house packages under DIR
   render --center [x,y] --output FILE.png");
@@ -257,11 +260,9 @@ fn start(mut opt: Options) -> Result<()> {
         "Unexpected --output"
     );
     let mut d = Document::open(&game, &opt.module)?;
-    if let Some(name) = opt
-        .map
-        .as_deref()
-        .or_else(|| d.campaign().then_some(map::updates::housing::MAIN_MAP))
-    {
+    if let Some(name) = opt.map.as_deref().or_else(|| {
+        (opt.attach.is_none() && d.campaign()).then_some(map::updates::housing::MAIN_MAP)
+    }) {
         let resolved = name
             .parse::<i32>()
             .ok()
@@ -274,6 +275,13 @@ fn start(mut opt: Options) -> Result<()> {
         "Use --allow-playtest with --jsonl or --mcp"
     );
     let session = &mut opt.session;
+    if let Some(name) = opt.attach {
+        ensure!(
+            !session.allow_save && !session.allow_playtest && session.output.is_none(),
+            "Use --attach without write, export or launch permissions"
+        );
+        session.attachment = Some(live::Client::connect(&mut d, &name)?);
+    }
     if opt.mode == "mcp" || opt.mode == "jsonl" {
         ensure!(
             opt.args.is_empty() && !opt.save && opt.output.is_none() && opt.input.is_none(),
@@ -303,6 +311,8 @@ fn start(mut opt: Options) -> Result<()> {
                         | "rollback"
                         | "begin_transaction"
                         | "open_map"
+                        | "propose_changes"
+                        | "refresh_attachment"
                         | "save_map"
                         | "export_house"
                         | "export_patch"

@@ -187,7 +187,7 @@ pub fn preview(a: &mut Assets, id: i32, offset: usize, limit: usize) -> Result<s
 // A per-installation inbox carries typed editor navigation only. No listener,
 // OS-specific window handles, external file paths or commands are accepted.
 #[derive(Clone, Debug)]
-pub struct Inbox(std::path::PathBuf);
+pub struct Inbox(pub(crate) std::path::PathBuf);
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Navigation {
     Script(i32),

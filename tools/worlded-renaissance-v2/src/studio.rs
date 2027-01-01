@@ -91,6 +91,7 @@ pub(super) struct Workspace {
     layer_tab: bool,
     drafts: autosave::Copies,
     pub review: review::Review,
+    pub host: Option<crate::commands_api::live::Host>,
     checks: problems::Checks,
     quick: quick::Quick,
     pub room: construction::Construction,
@@ -106,6 +107,7 @@ impl Workspace {
         self.tabs.keys().any(|key| key.eq_ignore_ascii_case(name))
     }
     pub fn clear_module(&mut self) {
+        self.host = None;
         self.test = Default::default();
         self.testing = false;
         self.paused = None;
@@ -244,6 +246,7 @@ impl Editor {
                 },
             );
         }
+        self.studio.host = None;
         self.studio.review = Default::default();
         self.studio.room = Default::default();
         d.view = next.view;
@@ -369,6 +372,7 @@ impl Editor {
 
     pub(super) fn workspace(&mut self, ctx: &Ctx) {
         self.poll_test(ctx);
+        self.poll_host(ctx);
         if self.studio.testing && ctx.input(|i| i.modifiers.shift && i.key_pressed(Key::F5)) {
             self.studio.test.stop();
         }
@@ -586,7 +590,7 @@ impl Editor {
         egui::TopBottomPanel::top("workspace").show(ctx, |ui| {
             if self.studio.review.original() {
                 ui.horizontal(|ui| {
-                    ui.heading("Original map");
+                    ui.heading(self.studio.review.heading());
                     if ui.button("Return to edited map   Esc").clicked() {
                         self.studio.review.working();
                         self.dirty = true;
@@ -721,6 +725,18 @@ impl Editor {
                     self.studio.cam.zoom = (self.studio.cam.zoom * 1.25).min(4.);
                 }
                 ui.toggle_value(&mut self.studio.prefs.bottom, "Activity");
+                if let Some(host) = &self.studio.host {
+                    if ui
+                        .button(if host.offer.is_some() {
+                            "Review proposal"
+                        } else {
+                            "Sharing"
+                        })
+                        .clicked()
+                    {
+                        self.show_agents();
+                    }
+                }
                 self.problem_button(ui);
                 ui.toggle_value(&mut self.studio.prefs.library, "Library");
                 if ui
@@ -912,6 +928,10 @@ impl Editor {
                         }
                         5 => {
                             self.test_menu(ui);
+                            if ui.button("Agent proposals…").clicked() {
+                                self.show_agents();
+                                ui.close_menu();
+                            }
                             if ui.button("Check map    F7").clicked() {
                                 self.validate_map();
                                 ui.close_menu();
@@ -1473,6 +1493,7 @@ impl Editor {
                 "Problems",
                 "Access",
                 "Script trace",
+                "Agents",
             ]
             .iter()
             .enumerate()
@@ -1496,6 +1517,7 @@ impl Editor {
                 3 => self.problems(ui),
                 4 => self.path_panel(ui),
                 5 => self.trace_panel(ui),
+                6 => self.agent_panel(ui),
                 _ => {
                     if ui.button("Open ScrEditor").clicked() {
                         if let Err(e) = self.d.launch_scripts() {

@@ -18,6 +18,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
+pub(crate) mod live;
 pub(crate) mod paint;
 mod transport;
 pub use paint::Shape;
@@ -63,6 +64,10 @@ pub enum Command {
     OpenMap { name: String },
     /// Show active map, revision, undo history, transaction and pending map files.
     Status {},
+    /// Submit the private copy to a connected editor. Only the user in WorldEd can accept the proposal.
+    ProposeChanges { title: String },
+    /// Discard this session's local work and reload the latest shared map.
+    RefreshAttachment { discard: bool },
     /// Compare the working map with its saved version, grouped by layer and file.
     ListChanges {},
     /// Check loaded resources, destinations, object identities, routes, terrain and campaign export compatibility. Set edited=true for modified sectors only.
@@ -332,6 +337,7 @@ pub struct InventoryRow {
 #[derive(Default)]
 pub struct Session {
     prototypes: Option<Vec<Proto>>,
+    attachment: Option<live::Client>,
     pub output: Option<PathBuf>,
     pub catalog: Option<PathBuf>,
     pub allow_save: bool,
@@ -416,6 +422,24 @@ impl Session {
     pub fn execute(&mut self, d: &mut Document, command: Command) -> Result<Value> {
         use Command::*;
         let difference = matches!(command, RenderDifference { .. });
+        if self.attachment.is_some() {
+            ensure!(
+                !matches!(
+                    command,
+                    SaveMap {}
+                        | OpenMap { .. }
+                        | ExportHouse { .. }
+                        | ExportPatch { .. }
+                        | StartPlaytest { .. }
+                        | LockLayers { .. }
+                        | CompileScript {
+                            export: Some(true),
+                            ..
+                        }
+                ),
+                "Attached sessions only edit a private copy and submit proposals"
+            );
+        }
         match command {
             SearchProject {
                 query,
@@ -481,7 +505,36 @@ impl Session {
                     m.validate(&mut d.assets, &d.maps, edited.unwrap_or(false), campaign)?;
                 return Ok(serde_json::to_value(report)?);
             }
-            ListChanges {} => return Ok(serde_json::to_value(d.changes()?)?),
+            ProposeChanges { title } => {
+                return self
+                    .attachment
+                    .as_mut()
+                    .context("Start with --attach SESSION")?
+                    .propose(d, title)
+            }
+            RefreshAttachment { discard } => {
+                ensure!(
+                    discard && !d.history.in_transaction(),
+                    "Finish any transaction and pass discard=true to replace the private copy"
+                );
+                let client = self
+                    .attachment
+                    .as_ref()
+                    .context("Start with --attach SESSION")?;
+                self.attachment = Some(client.refresh(d)?);
+                return self.execute(d, Status {});
+            }
+            ListChanges {} => {
+                let changes = if let Some(c) = &mut self.attachment {
+                    d.map
+                        .as_mut()
+                        .context("No active map")?
+                        .changes_since(&mut c.before, &mut d.assets)?
+                } else {
+                    d.changes()?
+                };
+                return Ok(serde_json::to_value(changes)?);
+            }
             LockLayers { layers } => {
                 ensure!(
                     !d.history.in_transaction(),
@@ -496,7 +549,7 @@ impl Session {
             Status {} => {
                 return Ok(
                     json!({"module":d.module,"map":d.map.as_ref().map(|m|&m.info),
-                "revision":d.history.revision(),"in_transaction":d.history.in_transaction(), "locked":d.view.locks.list().collect::<Vec<_>>(),
+                "attachment":self.attachment.as_ref().map(live::Client::status),"center":[d.view.x,d.view.y],"revision":d.history.revision(),"in_transaction":d.history.in_transaction(), "locked":d.view.locks.list().collect::<Vec<_>>(),
                 "history":d.history.actions().map(|(label,_)|label).collect::<Vec<_>>(),
                 "redo":d.history.next_redo(),"pending_files":d.map.as_ref().map(Map::pending_files),
                 "size":d.map.as_ref().map(|m|[m.width,m.height]),"pending_pack":d.pending_pack}),
@@ -681,7 +734,13 @@ impl Session {
                 show_collision,
                 grid,
             } => {
-                let saved = difference.then(|| d.saved_version()).transpose()?;
+                let saved = if !difference {
+                    None
+                } else if let Some(client) = &self.attachment {
+                    Some(client.before.checkpoint())
+                } else {
+                    Some(d.saved_version()?)
+                };
                 let m = d.map.as_mut().context("Open a map")?;
                 check(m, center)?;
                 let (width, height) = (width.unwrap_or(1024), height.unwrap_or(768));

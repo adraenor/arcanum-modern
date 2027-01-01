@@ -206,6 +206,10 @@ pub enum Command {
         id: String,
         selection: Option<PatchSelection>,
     },
+    /// Limit changes to a 64 by 64 campaign sector. Pass null to release the plot.
+    SetHousePlot { sector: Option<[u32; 2]> },
+    /// Check a draft listing against the catalogue and current scene without exporting.
+    ValidateHouse { listing: Box<Listing> },
     /// Prepare a listing and list available guards for the current house.
     SuggestHouse {},
     /// Write a house and its catalogue for review in a new output directory.
@@ -461,6 +465,7 @@ impl Session {
                         | ExportHouse { .. }
                         | ExportPatch { .. }
                         | StartPlaytest { .. }
+                        | SetHousePlot { .. }
                         | LockLayers { .. }
                         | CompileScript {
                             export: Some(true),
@@ -565,6 +570,10 @@ impl Session {
                 };
                 return Ok(serde_json::to_value(changes)?);
             }
+            SetHousePlot { sector } => {
+                d.set_house_plot(sector)?;
+                return Ok(json!({"plot":d.view.plot}));
+            }
             LockLayers { layers } => {
                 ensure!(
                     !d.history.in_transaction(),
@@ -579,7 +588,7 @@ impl Session {
             Status {} => {
                 return Ok(
                     json!({"module":d.module,"map":d.map.as_ref().map(|m|&m.info),
-                "attachment":self.attachment.as_ref().map(live::Client::status),"center":[d.view.x,d.view.y],"revision":d.history.revision(),"in_transaction":d.history.in_transaction(), "locked":d.view.locks.list().collect::<Vec<_>>(),
+                "attachment":self.attachment.as_ref().map(live::Client::status),"center":[d.view.x,d.view.y],"plot":d.view.plot,"revision":d.history.revision(),"in_transaction":d.history.in_transaction(), "locked":d.view.locks.list().collect::<Vec<_>>(),
                 "history":d.history.actions().map(|(label,_)|label).collect::<Vec<_>>(),
                 "redo":d.history.next_redo(),"pending_files":d.map.as_ref().map(Map::pending_files),
                 "size":d.map.as_ref().map(|m|[m.width,m.height]),"pending_pack":d.pending_pack}),
@@ -782,7 +791,7 @@ impl Session {
                     json!({"summary":update.summary(),"path":dest,"manifest":update.manifest()?,"revision":revision,"rows":update.rows()}),
                 );
             }
-            SuggestHouse {} | ExportHouse { .. } => {
+            SuggestHouse {} | ValidateHouse { .. } | ExportHouse { .. } => {
                 ensure!(d.campaign(), "Open the Arcanum campaign");
                 let catalog: Value = serde_json::from_slice(&std::fs::read(
                     self.catalog.as_ref().context("Pass --catalog FILE")?,
@@ -792,6 +801,9 @@ impl Session {
                     .as_mut()
                     .context("No map")?
                     .campaign_update(&mut d.assets, "housing.preview")?;
+                if let ValidateHouse { listing } = command {
+                    return update.validate_house(&catalog, &listing);
+                }
                 if let ExportHouse { listing } = command {
                     ensure!(
                         !d.history.in_transaction(),

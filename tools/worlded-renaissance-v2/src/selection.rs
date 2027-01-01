@@ -460,6 +460,12 @@ impl Editor {
             );
         }
         let v = &self.d.view;
+        if let Some(plot) = v.plot {
+            let outline = super::plot::outline(v, plot).map(local);
+            for stroke in [(4., Color32::BLACK), (2., Color32::GOLD)] {
+                painter.add(egui::Shape::closed_line(outline.to_vec(), stroke));
+            }
+        }
         if v.top_down {
             for o in &v.scenery_preview {
                 let (x, y) = v.origin(o.x, o.y);

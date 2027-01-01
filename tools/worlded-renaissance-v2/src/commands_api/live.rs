@@ -17,6 +17,7 @@ struct Base {
     map: String,
     revision: u64,
     locks: Vec<Layer>,
+    plot: Option<[u32; 2]>,
 }
 impl Base {
     fn new(d: &Document) -> Result<Self> {
@@ -30,6 +31,7 @@ impl Base {
             map: m.info.name.clone(),
             revision: d.history.revision(),
             locks: d.view.locks.list().collect(),
+            plot: d.view.plot,
         })
     }
 }
@@ -201,6 +203,12 @@ impl Host {
             return Ok(false);
         }
         let mut map = d.saved_version()?.recover(&mut d.assets, &bytes)?;
+        if let Some(plot) = d.view.plot {
+            if map.check_plot(&mut d.assets, plot).is_err() {
+                self.finish(head.id, "locked")?;
+                return Ok(false);
+            }
+        }
         let changes = map.changes_since(d.map.as_mut().unwrap(), &mut d.assets)?;
         if changes.is_empty() || changes.iter().any(|c| d.view.locks.has(c.layer)) {
             self.finish(
@@ -264,6 +272,7 @@ impl Client {
         let m = d.map.as_ref().unwrap().recover(&mut d.assets, &bytes)?;
         let before = m.checkpoint();
         d.select(m, false);
+        d.view.plot = head.base.plot;
         d.view.locks = Default::default();
         for l in &head.base.locks {
             d.view.locks.set(*l, true);

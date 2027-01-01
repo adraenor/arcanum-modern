@@ -11,6 +11,8 @@ mod construction;
 mod decor;
 #[path = "library.rs"]
 mod library;
+#[path = "plot.rs"]
+mod plot;
 #[path = "problems.rs"]
 mod problems;
 #[path = "quick.rs"]
@@ -103,6 +105,8 @@ pub(super) struct Workspace {
     tile: Option<Tile>,
     wide_map: bool,
     layer_tab: bool,
+    pub listing_draft: Option<map::updates::housing::Listing>,
+    plot: plot::Guide,
     drafts: autosave::Copies,
     pub review: review::Review,
     pub host: Option<crate::commands_api::live::Host>,
@@ -123,6 +127,8 @@ impl Workspace {
     }
     pub fn clear_module(&mut self) {
         self.host = None;
+        self.listing_draft = None;
+        self.plot = Default::default();
         self.test = Default::default();
         self.testing = false;
         self.paused = None;
@@ -211,6 +217,7 @@ impl Editor {
             v.panel_fill = Color32::from_rgb(35, 39, 45);
             v.window_fill = Color32::from_rgb(43, 48, 55);
             v.extreme_bg_color = Color32::from_rgb(22, 25, 30);
+            v.error_fg_color = Color32::from_rgb(255, 145, 137);
             v.widgets.inactive.bg_fill = Color32::from_rgb(54, 60, 69);
             v.widgets.inactive.weak_bg_fill = v.widgets.inactive.bg_fill;
             v.widgets.noninteractive.fg_stroke.color = Color32::from_rgb(212, 217, 224);
@@ -256,7 +263,10 @@ impl Editor {
             Tab {
                 map,
                 history: Default::default(),
-                view: d.view.clone(),
+                view: render::View {
+                    plot: None,
+                    ..d.view.clone()
+                },
             }
         };
         if let Some(mut map) = d.map.take().filter(|_| !d.untitled) {
@@ -275,7 +285,10 @@ impl Editor {
         self.studio.review = Default::default();
         self.studio.room = Default::default();
         d.view = next.view;
+        let plot = d.view.plot;
         d.select(next.map, false);
+        d.view.plot = plot;
+        self.studio.plot = Default::default();
         d.history = next.history;
         self.studio.cam.sync(d, &mut self.studio.prefs.places);
         self.studio.tile = None;
@@ -1120,6 +1133,10 @@ impl Editor {
         egui::ScrollArea::vertical()
             .id_salt("property-list")
             .show(ui, |ui| {
+                if self.house && !self.studio.layer_tab {
+                    self.house_guide(ui);
+                    ui.separator();
+                }
                 if self.studio.layer_tab {
                     let v = &mut self.d.view;
                     use map::layers::Layer;

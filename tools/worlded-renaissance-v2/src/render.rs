@@ -10,6 +10,7 @@ use std::path::Path;
 #[derive(Clone, Debug)]
 pub struct View {
     pub locks: LayerMask,
+    pub plot: Option<[u32; 2]>,
     pub focus: Option<Layer>,
     pub dim: bool,
     pub logical: bool,
@@ -56,6 +57,7 @@ impl Default for View {
     fn default() -> Self {
         Self {
             locks: LayerMask::default(),
+            plot: None,
             focus: None,
             dim: false,
             logical: false,

@@ -4,7 +4,7 @@ use super::*;
 
 pub const MAIN_MAP: &str = "arcanum1-024-fixed";
 pub const FIELDS: [&str; 5] = ["name", "standing", "description", "disclosure", "key"];
-#[derive(serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Clone, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Listing {
     pub id: String,
@@ -15,6 +15,10 @@ pub struct Listing {
     pub text: [[String; 5]; 2],
     pub guards: HashSet<String>,
 }
+fn reserved_key(catalog: &Value, id: u32) -> bool {
+    id == 61005 || catalog["seller"]["description_id"] == id
+}
+
 impl Listing {
     pub fn suggest(catalog: &Value) -> Result<Self> {
         let rows = catalog["properties"]
@@ -38,7 +42,7 @@ impl Listing {
                 globals.next().context("No free globals")?,
             ],
             key: (61003..65536)
-                .find(|&n| !taken("key_id", n))
+                .find(|&n| !taken("key_id", n) && !reserved_key(catalog, n))
                 .context("No free key IDs")?,
             price: 10000,
             text: Default::default(),
@@ -64,6 +68,10 @@ impl Listing {
                 && self.globals[0] != self.globals[1]
                 && self.globals.iter().all(|g| *g < 2000),
             "Invalid price, slot, key or globals"
+        );
+        ensure!(
+            !reserved_key(catalog, self.key),
+            "Key ID reserved for the estate agent"
         );
         let mut text = json!({});
         for (i, lang) in ["en", "fr"].iter().enumerate() {
@@ -96,7 +104,54 @@ impl Listing {
         Ok(row)
     }
 }
+impl Map {
+    /// Check the full candidate map including the fringe of terrain brushes and
+    /// the destination of moved mobiles. An empty plot is valid during editing.
+    pub(crate) fn check_plot(&mut self, a: &mut Assets, sector: [u32; 2]) -> Result<()> {
+        let [x, y] = sector;
+        ensure!(
+            x < 2000 && y < 2000 && self.info.name.eq_ignore_ascii_case(MAIN_MAP),
+            "Choose a sector on the main Arcanum map"
+        );
+        if !self.has_edits() {
+            return Ok(());
+        }
+        let u = self.campaign_delta(a, "housing.draft")?;
+        let id = (u64::from(y) << 26) | u64::from(x);
+        ensure!(
+            u.operations.iter().all(|op| op.sector == id),
+            "Keep the whole edit inside plot {x}, {y}, including adjacent ground transitions"
+        );
+        u.check_house_operations()
+    }
+}
 impl Update {
+    fn check_house_operations(&self) -> Result<()> {
+        ensure!(self.operations.iter().all(|o| matches!(o.kind,1|5..=7)),
+            "Houses support new objects, ground, roofs and blocking. Keep original campaign objects unchanged.");
+        Ok(())
+    }
+    pub fn house_summary(&self) -> String {
+        let mut counts = BTreeMap::new();
+        for op in &self.operations {
+            let label = match (op.kind, op.target.kind) {
+                (1, 1) => "Door or window",
+                (1, 2) => "Container",
+                (1, 16) => "NPC",
+                (1, _) => "Object",
+                (5, _) => "Ground",
+                (6, _) => "Roof",
+                (7, _) => "Blocking",
+                _ => continue,
+            };
+            *counts.entry(label).or_insert(0) += 1;
+        }
+        counts
+            .into_iter()
+            .map(|(label, n)| format!("{label} × {n}"))
+            .collect::<Vec<_>>()
+            .join("   ·   ")
+    }
     pub fn agents(&self) -> Vec<(String, u32, i32, i32)> {
         self.operations
             .iter()
@@ -115,6 +170,7 @@ impl Update {
     }
     pub fn house_sector(&self) -> Result<[u32; 2]> {
         ensure!(self.map == MAIN_MAP, "Choose the main Arcanum map");
+        self.check_house_operations()?;
         let id = self.operations.first().context("No changes")?.sector;
         ensure!(
             self.operations.iter().all(|o| o.sector == id),
@@ -126,9 +182,18 @@ impl Update {
         );
         Ok([(id & 0x3ffffff) as u32, (id >> 26) as u32])
     }
+    pub fn validate_house(&self, catalog: &Value, l: &Listing) -> Result<Value> {
+        let row = l.property(catalog, self.house_sector()?)?;
+        let guards = self.agents();
+        ensure!(
+            l.guards.iter().all(|id| guards.iter().any(|g| &g.0 == id)),
+            "A selected guard is no longer present"
+        );
+        Ok(row)
+    }
     pub fn export_house(&self, folder: &Path, catalog: &Value, l: &Listing) -> Result<()> {
         let sector = self.house_sector()?;
-        let row = l.property(catalog, sector)?;
+        let row = self.validate_house(catalog, l)?;
         let mut merged = catalog.clone();
         merged["properties"]
             .as_array_mut()

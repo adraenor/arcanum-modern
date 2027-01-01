@@ -283,6 +283,11 @@ fn cell(s: &Sector, kind: usize, i: usize) -> u32 {
 }
 impl Map {
     pub fn campaign_update(&mut self, a: &mut Assets, name: &str) -> Result<Update> {
+        let u = self.campaign_delta(a, name)?;
+        ensure!(!u.operations.is_empty(), "No exportable changes");
+        Ok(u)
+    }
+    fn campaign_delta(&mut self, a: &mut Assets, name: &str) -> Result<Update> {
         ensure!(
             identifier(name) && name == name.to_ascii_lowercase() && valid_name(name),
             "Use a short lowercase package ID"
@@ -386,7 +391,6 @@ impl Map {
                 op.target.at = (edit.obj.x, edit.obj.y);
             }
         }
-        ensure!(!u.operations.is_empty(), "No exportable changes");
         Ok(u)
     }
 }
@@ -669,6 +673,9 @@ mod tests {
         m.set_blocked(&mut a, 1, 1, true)?;
         building::set_roof(m.sector(&mut a, 0, 0)?, 4, 8, 0xa0003000);
         m.place(&mut a, 1, 1, 4021, 0x40000000)?;
+        m.check_plot(&mut a, [0, 0])?;
+        assert!(m.check_plot(&mut a, [1, 0]).is_err());
+        assert!(m.check_plot(&mut a, [0, 2000]).is_err());
         let draft = m.campaign_update(&mut a, "housing.draft")?;
         let source =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../resources/house/catalog.json");
@@ -681,6 +688,16 @@ mod tests {
         ];
         let output = root.join("contribution");
         let slot = l.slot;
+        draft.validate_house(&catalog, &l)?;
+        let key = l.key;
+        for reserved in [61002, 61005] {
+            l.key = reserved;
+            assert!(draft.validate_house(&catalog, &l).is_err());
+        }
+        l.key = key;
+        l.guards.insert("unknown".to_owned());
+        assert!(draft.validate_house(&catalog, &l).is_err());
+        l.guards.clear();
         l.slot = catalog["properties"][0]["slot"].as_u64().unwrap() as u32;
         assert!(draft.export_house(&output, &catalog, &l).is_err());
         assert!(!output.exists());

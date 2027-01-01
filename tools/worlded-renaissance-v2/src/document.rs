@@ -92,6 +92,7 @@ impl Document {
             map.opened = previous.opened;
         }
         self.view.shift = (0, 0);
+        self.view.plot = None;
         if let Ok((inside, outside)) =
             map::lighting::map_scheme(&mut self.assets, &map.info.name, 0, 12)
         {
@@ -686,6 +687,10 @@ impl HouseForm {
             error: String::new(),
             sector,
         }))
+    }
+    pub fn validate(&self) -> Result<()> {
+        self.update.validate_house(&self.catalog, &self.data)?;
+        Ok(())
     }
     pub fn export(&self, d: &Document) -> Result<Option<PathBuf>> {
         let Some(folder) = rfd::FileDialog::new()

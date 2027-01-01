@@ -97,7 +97,28 @@ impl Document {
         Ok(())
     }
 
+    pub fn set_house_plot(&mut self, sector: Option<[u32; 2]>) -> Result<()> {
+        ensure!(
+            !self.history.in_transaction(),
+            "Finish the edit before choosing a plot"
+        );
+        if let Some(plot) = sector {
+            ensure!(self.campaign(), "Open the Arcanum campaign");
+            self.map
+                .as_mut()
+                .context("No active map")?
+                .check_plot(&mut self.assets, plot)?;
+        }
+        self.view.plot = sector;
+        Ok(())
+    }
     fn check_locks(&mut self, entry: &mut Entry) -> Result<()> {
+        if let Some(plot) = self.view.plot {
+            self.map
+                .as_mut()
+                .context("No active map")?
+                .check_plot(&mut self.assets, plot)?;
+        }
         let locks = self.view.locks;
         if locks.any() {
             let changes = self
@@ -118,6 +139,7 @@ impl Document {
         let mut entry = self.history.transaction.take().context("No transaction")?;
         if let Err(e) = self.check_locks(&mut entry) {
             self.restore(entry.map);
+            self.history.revision += 1;
             return Err(e);
         }
         self.history.push(entry);
@@ -177,6 +199,18 @@ impl Document {
             !self.history.in_transaction(),
             "Finish the transaction first"
         );
+        if let Some(plot) = self.view.plot {
+            if let Some(entry) = if forward {
+                self.history.future.last_mut()
+            } else {
+                self.history.past.back_mut()
+            } {
+                entry
+                    .map
+                    .check_plot(&mut self.assets, plot)
+                    .context("Release the house plot before restoring edits outside it")?;
+            }
+        }
         let mut entry = if forward {
             self.history.future.pop().context("Nothing to redo")?
         } else {

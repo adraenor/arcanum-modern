@@ -24,6 +24,26 @@ portrait. Changing a portrait does not change the character's attributes.
 Save your game to keep the change. This option is available for your own hero
 in single-player games.
 
+## Optional portraits for NPCs
+
+Many people in the game have no portrait of their own. Renaissance can show one
+from `modern-ui/hd-npc-portraits/`, a folder of PNG files named
+`<module>-<number>.png` in lower case, for example `arcanum-30616.png`. The number is
+the NPC's entry in the game's description list (`mes/gamedesc.mes`, and
+the one of the module). Each module has its own numbers, so a picture for one campaign
+never appears in another. Images may be up to 2,048 pixels on a side; square ones fill
+the frame.
+
+The picture appears large beside the reply in dialogues, when you barter or open the
+character sheet, and in the bottom panel when you point at the NPC. There the usual race or
+creature icon stays in its corner. With the folder present, speakers who already have a portrait in the
+original game are shown at the same size. A file that is missing or cannot
+be read leaves the original display, and so does **Options → Graphics → Replacement
+media → Originals only**. The **Transparent** dialogue background shows no portrait.
+
+Nothing is written to characters or saved games: removing the folder restores the
+original display. A polymorphed NPC does not show its picture.
+
 ## Classic game compatibility
 
 Renaissance generates the native portrait pair: indexed, 256-color BMP images
@@ -60,6 +80,7 @@ your saved games. Do not delete a portrait used by an existing character.
 ```sh
 python tests/test_portrait_image.py
 python tests/test_portrait_catalogue.py
+python tests/test_npc_portrait.py
 python tests/test_keyboard_capture.py
 ```
 

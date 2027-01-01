@@ -6589,6 +6589,7 @@ void intgame_examine_critter(int64_t pc_obj, int64_t critter_obj, char* str)
         } else {
             int portrait;
 
+            if (modern_details_capture) modern_details_capture->critter = critter_obj;
             if (intgame_examine_portrait(pc_obj, critter_obj, &portrait)) {
                 intgame_draw_portrait(critter_obj, portrait, intgame_rotwin_text_frame[intgame_iso_window_type].window_handle, 217, 69);
             } else {

@@ -151,6 +151,7 @@ const char* modern_intgame_text(int number);
 int modern_intgame_icon(int slot);
 typedef struct ModernDetails {
     int count, icon, portrait;
+    int64_t critter; /* whose race icon or portrait this is */
     bool empty_container;
     int bar_count,bar_values[2],bar_kinds[2],bar_lines[2];
     int extra_count,extra_icons[4];

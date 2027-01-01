@@ -227,6 +227,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python3 tests/test_dialogue_pages.py
+          python3 tests/test_npc_portrait.py
           python3 tests/test_dialogue_background_preference.py
       - name: Check dialogue answers from the number pad
         if: ${{ !cancelled() }}

@@ -322,7 +322,8 @@ static void sheet_identity(int64_t obj,SDL_FRect board,bool playing)
         draw_art_id(actor,sheet_rect(board,26,12,61,78),true);
     }
     SDL_FRect portrait=sheet_rect(board,140,17,68,68);
-    draw_portrait(portrait_get(obj),portrait);
+    int npc=npc_portrait(obj);
+    draw_portrait(npc?npc:portrait_get(obj),portrait);
     bool switches=playing && sheet_face_switches();
     if(switches) {
         sheet_region(portrait,2420);

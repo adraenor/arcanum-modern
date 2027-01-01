@@ -677,7 +677,8 @@ static SDL_FRect inventory_identity(const ModernInventory* inv,SDL_FRect r,bool 
     SDL_FRect face={r.x+22,r.y+(r.h-pw)/2,pw,pw};
     /* Match dialogue portraits, including custom HD replacements. Containers
      * and unillustrated NPCs use the engine's examination icon. */
-    int number=obj_type_is_critter(obj_field_int32_get(obj,OBJ_F_TYPE))?portrait_get(obj):0;
+    int number=obj_type_is_critter(obj_field_int32_get(obj,OBJ_F_TYPE))?portrait_get(obj):0,npc=npc_portrait(obj);
+    if(npc)number=npc;
     if(number<=0 || !draw_portrait(number,face)){
         if(!intgame_examine_portrait(inv->pc,obj,&number))draw_art(number,face,true);
         else if(single)draw_portrait(number,face);
@@ -1750,6 +1751,8 @@ static bool dialogue_page_changed(const DialogState* state)
     for(int i=0;i<count;i++)SDL_strlcpy(page.options[i],dialogue_visible_text(state,i+1),sizeof(page.options[i]));
     return true;
 }
+/* Optional NPC portraits are shown large, beside the reply. */
+enum { DIALOGUE_FACE=130, DIALOGUE_FACE_GAP=6 };
 static void draw_dialogue(void)
 {
     const DialogState* state=modern_dialog_state();if(!state)return;
@@ -1785,19 +1788,27 @@ static void draw_dialogue(void)
     const char* reply=dialogue_visible_text(state,0);
     int rows=menu_paragraph(reply,(SDL_FRect){0,0,380,0},0,GOLD);
     float reply_height=fminf(243,rows*text_line_height());
-    rx=fmaxf(26,fminf(canvas_w-444,rx));ry=fmaxf(160,fminf(dialogue_view.y-reply_height-48,ry));
+    int face=npc_portrait(state->npc_obj);
+    /* With the pictures installed, speakers the game gave a portrait match them. */
+    if(!face && modern_npc_portraits_installed())face=portrait_get(state->npc_obj);
+    bool large=!transparent && face>0;
+    rx=fmaxf(large?26+DIALOGUE_FACE+DIALOGUE_FACE_GAP:26,fminf(canvas_w-444,rx));ry=fmaxf(160,fminf(dialogue_view.y-reply_height-48,ry));
     dialogue_reply_view=(SDL_FRect){rx,ry,380,reply_height};
     dialogue_reply_max=rows-(int)(reply_height/text_line_height());if(dialogue_reply_max<0)dialogue_reply_max=0;
     if(dialogue_reply_scroll>dialogue_reply_max)dialogue_reply_scroll=dialogue_reply_max;
     if(!transparent) {
         hud_panel((SDL_FRect){rx-16,ry-74,444,reply_height+94});
-        SDL_FRect portrait={rx,ry-60,40,48};
-        fill(portrait,(SDL_Color){12,9,6,255});outline(portrait,MUTED);
-        draw_portrait(portrait_get(state->npc_obj),(SDL_FRect){portrait.x+3,portrait.y+3,34,42});
+        if(large)draw_portrait(face,(SDL_FRect){rx-16-DIALOGUE_FACE_GAP-DIALOGUE_FACE,ry-74,DIALOGUE_FACE,DIALOGUE_FACE});
+        else {
+            SDL_FRect portrait={rx,ry-60,40,48};
+            fill(portrait,(SDL_Color){12,9,6,255});outline(portrait,MUTED);
+            draw_portrait(portrait_get(state->npc_obj),(SDL_FRect){portrait.x+3,portrait.y+3,34,42});
+        }
     }
+    float name_x=transparent || large?rx:rx+54;
     char speaker[1024];object_examine(state->npc_obj,state->pc_obj,speaker);
-    dialogue_speaker(game_text(speaker),transparent?(SDL_FRect){rx,ry-60,400,36}:(SDL_FRect){rx+54,ry-60,346,36},transparent);
-    if(!transparent)rule(rx+54,ry-20,346,MUTED);
+    dialogue_speaker(game_text(speaker),(SDL_FRect){name_x,ry-60,rx+400-name_x,36},transparent);
+    if(!transparent)rule(name_x,ry-20,rx+400-name_x,MUTED);
     dialogue_text(reply,dialogue_reply_view,dialogue_reply_scroll,(SDL_Color){245,237,216,255},transparent);
     dialogue_scroll_button((SDL_FRect){rx+389,ry,30,30},822,"^",dialogue_reply_scroll>0);
     dialogue_scroll_button((SDL_FRect){rx+389,ry+reply_height-30,30,30},823,"v",dialogue_reply_scroll<dialogue_reply_max);

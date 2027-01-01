@@ -11,6 +11,7 @@
 #include "ui/modern_subtitles.h"
 #include "ui/modern_graphics.h"
 #include "ui/modern_media.h"
+#include "ui/modern_npc_portrait.h"
 #include "ui/modern_hd_files.h"
 #include "ui/modern_gamepad.h"
 #include "game/modern_save_directory.h"
@@ -1835,6 +1836,7 @@ static int menu_paragraph(const char* text,SDL_FRect rect,int offset,SDL_Color c
 static int menu_paragraph_aligned(const char* text,SDL_FRect rect,int offset,SDL_Color color,bool align_center);
 static int text_paragraph(int font,float line_height,const char* text,SDL_FRect rect,int offset,SDL_Color color,bool align_center);
 static bool draw_portrait(int number,SDL_FRect rect);
+static int npc_portrait(int64_t obj);
 static bool hud_region(float x,float y);
 static SDL_FRect bottom_bar_rect(float x,float y,float w,float h);
 static SDL_FRect bottom_bar_message_rect(void);
@@ -2256,6 +2258,14 @@ typedef struct HdPortrait {
 static HdPortrait hd_portraits[8];
 static Uint64 hd_portrait_clock;
 
+static void hd_portraits_clear(void)
+{
+    for (size_t i = 0; i < SDL_arraysize(hd_portraits); i++) {
+        SDL_DestroyTexture(hd_portraits[i].texture);
+        hd_portraits[i] = (HdPortrait){0};
+    }
+}
+
 /* A finished download may bring portraits that were missing when they were first drawn. */
 static void hd_portraits_refresh(void)
 {
@@ -2266,10 +2276,7 @@ static void hd_portraits_refresh(void)
     const ModernHdDownload* now = modern_hd_download_poll();
     if (now->state == seen.state && now->pictures == seen.pictures && now->preset == seen.preset) return;
     seen = *now;
-    for (size_t i = 0; i < SDL_arraysize(hd_portraits); i++) {
-        SDL_DestroyTexture(hd_portraits[i].texture);
-        hd_portraits[i] = (HdPortrait){0};
-    }
+    hd_portraits_clear();
 }
 
 static HdPortrait* hd_portrait(int number)
@@ -2287,18 +2294,22 @@ static HdPortrait* hd_portrait(int number)
     SDL_DestroyTexture(oldest->texture);
     *oldest = (HdPortrait){.number = number, .age = ++hd_portrait_clock};
 
-    char bitmap[260];
-    portrait_path(number, bitmap, sizeof(bitmap), 64);
-    const char* name = SDL_strrchr(bitmap, '\\');
-    if (!name || SDL_strchr(name + 1, '/')) return oldest;
-    name++;
-    size_t length = SDL_strlen(name);
-    if (length <= 4 || SDL_strcasecmp(name + length - 4, ".bmp") != 0) return oldest;
+    char path[512];
+    if (number >= MODERN_NPC_PORTRAIT_FIRST) {
+        if (!modern_npc_portrait_path(number, path, sizeof(path))) return oldest;
+    } else {
+        char bitmap[260];
+        portrait_path(number, bitmap, sizeof(bitmap), 64);
+        const char* name = SDL_strrchr(bitmap, '\\');
+        if (!name || SDL_strchr(name + 1, '/')) return oldest;
+        name++;
+        size_t length = SDL_strlen(name);
+        if (length <= 4 || SDL_strcasecmp(name + length - 4, ".bmp") != 0) return oldest;
 
-    char path[300];
-    int written = SDL_snprintf(path, sizeof(path), "modern-ui/hd-portraits/%.*s.png",
-        (int)length - 4, name);
-    if (written < 0 || (size_t)written >= sizeof(path)) return oldest;
+        int written = SDL_snprintf(path, sizeof(path), "modern-ui/hd-portraits/%.*s.png",
+            (int)length - 4, name);
+        if (written < 0 || (size_t)written >= sizeof(path)) return oldest;
+    }
 
     int width, height;
     unsigned char* pixels = portrait_image_load(path, &width, &height);
@@ -2322,6 +2333,19 @@ static HdPortrait* hd_portrait(int number)
     }
     stbi_image_free(pixels);
     return oldest;
+}
+
+/* The optional picture of an NPC, or 0 when there is none or it cannot be used. */
+static int npc_portrait(int64_t obj)
+{
+    int number = modern_npc_portrait_get(obj);
+    /* The same number is another person in another module. */
+    static char module[TIG_MAX_PATH];
+    if (number && SDL_strcmp(module, gamelib_loaded_module_name_get()) != 0) {
+        SDL_strlcpy(module, gamelib_loaded_module_name_get(), sizeof(module));
+        hd_portraits_clear();
+    }
+    return number && hd_portrait(number)->texture ? number : 0;
 }
 
 static bool draw_portrait(int number,SDL_FRect rect)

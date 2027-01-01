@@ -63,14 +63,19 @@ static int menu_paragraph(const char* s,SDL_FRect r,int offset,SDL_Color c){
     return (int)strlen(s);
 }
 static SDL_FRect bottom_bar_rect(int x,int y,int w,int h){(void)x;(void)y;(void)w;(void)h;return (SDL_FRect){0,760,1600,140};}
-static void hud_panel(SDL_FRect r){(void)r;wood_panels++;}
-static bool modern_dialog_anchor(int* x,int* y){*x=400;*y=300;return true;}
+static SDL_FRect last_panel;
+static void hud_panel(SDL_FRect r){last_panel=r;wood_panels++;}
+static int anchor_x=400;
+static bool modern_dialog_anchor(int* x,int* y){*x=anchor_x;*y=300;return true;}
 static int hrp_iso_window_width_get(void){return 800;}
 static int hrp_iso_window_height_get(void){return 600;}
 static void fill(SDL_FRect r,SDL_Color c){(void)r;if(c.r==UI_RED_WASH.r)red_fills++;}
 static void outline(SDL_FRect r,SDL_Color c){(void)r;if(c.r==UI_RED_BORDER.r)red_borders++;}
-static int portrait_get(int64_t o){(void)o;return 0;}
-static void draw_portrait(int p,SDL_FRect r){(void)p;(void)r;portraits++;}
+static int own_portrait,npc_picture,drawn_portrait;static bool pictures_installed;static SDL_FRect portrait_rect;
+static int portrait_get(int64_t o){(void)o;return own_portrait;}
+static int npc_portrait(int64_t o){(void)o;return npc_picture;}
+static bool modern_npc_portraits_installed(void){return pictures_installed;}
+static void draw_portrait(int p,SDL_FRect r){drawn_portrait=p;portrait_rect=r;portraits++;}
 static void object_examine(int64_t a,int64_t b,char* out){(void)a;(void)b;strcpy(out,"Speaker");}
 static void button_label(int f,const char* s,SDL_FRect r,bool sel,SDL_Color c){
     (void)f;(void)r;(void)sel;
@@ -207,6 +212,27 @@ int main(void){
     gamepad.active=false;pad_cursor_mode=true;mouse_x=400;mouse_y=680;draw();check_red(2);
     transparent=false;draw();check_red(2);
     assert(wood_panels==2 && portraits==1 && name_halos==0 && text_halos==0);
+
+    /* Optional NPC portraits: large and beside the reply, on screen even for a
+     * speaker at the left edge. Everybody else keeps the small frame. */
+    gamepad.active=false;pad_cursor_mode=false;mouse_x=-1;page(7,reply,5,first);draw();
+    SDL_FRect plain_reply=dialogue_reply_view,plain_view=dialogue_view;
+    assert(portrait_rect.w==34);
+    own_portrait=1012;draw();assert(drawn_portrait==1012 && portrait_rect.w==34);
+    npc_picture=1000123;pictures_installed=true;
+    for(anchor_x=0;anchor_x<=800;anchor_x+=100) {
+        draw();check_content();
+        assert(portraits==1 && drawn_portrait==1000123 && portrait_rect.w==130 && portrait_rect.h==130);
+        assert(portrait_rect.x>=0 && portrait_rect.x+portrait_rect.w<=last_panel.x);
+        assert(last_panel.x+last_panel.w<=canvas_w && portrait_rect.y==last_panel.y);
+    }
+    anchor_x=400;draw();
+    assert(!memcmp(&dialogue_reply_view,&plain_reply,sizeof(plain_reply)) && !memcmp(&dialogue_view,&plain_view,sizeof(plain_view)));
+    npc_picture=0;draw();assert(drawn_portrait==1012 && portrait_rect.w==130);
+    own_portrait=0;draw();assert(portrait_rect.w==34);
+    npc_picture=1000123;transparent=true;draw();assert(portraits==0);
+    transparent=false;npc_picture=0;pictures_installed=false;
+    puts("PASS: optional NPC portraits stay on screen and leave other dialogues unchanged");
     puts("PASS: Wood and Transparent preserve speaker, geometry, controls and scrolling; only Wood renders panels");
     puts("PASS: red follows controller focus on opening, movement and page changes, and pointer in cursor mode");
     puts("PASS: full tails reset scroll; redraw and barter keep scroll; drawn options preserve indices");

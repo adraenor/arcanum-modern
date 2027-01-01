@@ -66,6 +66,8 @@ set(SRCS
     "src/ui/modern_hd_slide.c"
     "src/ui/modern_media.c"
     "src/ui/modern_media.h"
+    "src/ui/modern_npc_portrait.c"
+    "src/ui/modern_npc_portrait.h"
     "src/ui/modern_hd_files.c"
     "src/ui/modern_hd_files.h"
     "src/ui/modern_subtitle_cues.c"

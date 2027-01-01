@@ -138,6 +138,12 @@ pub enum Command {
     },
     /// List terrain brushes, wall styles, lights and facade art IDs.
     ListMaterials {},
+    /// Read prototype fields and preview module-wide changes. Pass the same fields and returned confirmation with --write to persist. Independent of map undo.
+    EditPrototype {
+        proto: u32,
+        fields: Option<Vec<FieldValue>>,
+        confirmation: Option<String>,
+    },
     /// Find prototypes by name, category, number or kind. Pagination starts at zero.
     SearchPrototypes {
         query: Option<String>,
@@ -545,6 +551,45 @@ impl Session {
             StopPlaytest {} => {
                 self.player.stop();
                 return Ok(json!(self.player.status()));
+            }
+            EditPrototype {
+                proto,
+                fields,
+                confirmation,
+            } => {
+                let mut edit = map::instances::Instance::prototype(&mut d.assets, proto)?;
+                let properties=edit.properties().into_iter().map(|(field,name,value,_,_)|json!({"field":field,"name":name,"value":value})).collect::<Vec<_>>();
+                let Some(fields) = fields else {
+                    ensure!(confirmation.is_none(), "Missing prototype fields");
+                    return Ok(
+                        json!({"prototype":edit.obj,"properties":properties,"read_only":d.campaign()}),
+                    );
+                };
+                ensure!(!d.campaign(), "Campaign prototypes are read-only");
+                ensure!(!fields.is_empty(), "Expected field values");
+                for v in fields {
+                    edit.set_property(v.field, v.value)?;
+                }
+                let open = d.map.iter().map(Map::checkpoint).collect();
+                let impact = edit.impact(&mut d.assets, &d.maps, open, || false)?;
+                if let Some(key) = confirmation {
+                    ensure!(
+                        self.allow_save && self.attachment.is_none(),
+                        "Only a standalone session with --write can edit prototypes"
+                    );
+                    ensure!(
+                        !impact.changes.is_empty() && impact.errors.is_empty(),
+                        "Expected a complete preview with changes"
+                    );
+                    ensure!(
+                        key == impact.confirmation,
+                        "Prototype or impact changed. Preview again."
+                    );
+                    d.write_prototype(edit)?;
+                    self.prototypes = None;
+                    return Ok(json!({"saved":true,"impact":impact}));
+                }
+                return Ok(json!({"saved":false,"impact":impact}));
             }
             RepairGround { x, y, apply } => {
                 if let Some(pair) = apply {

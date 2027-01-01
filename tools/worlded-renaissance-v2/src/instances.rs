@@ -3,6 +3,8 @@
 //! Keep raw field slices, including opaque IDs, pointer placeholders, bitset
 //! identifiers, and alignment bytes. See WorldEd 004102f0 and 00465bc0.
 use super::*;
+#[path = "impact.rs"]
+pub(crate) mod impact;
 #[path = "inventory.rs"]
 pub mod inventory;
 

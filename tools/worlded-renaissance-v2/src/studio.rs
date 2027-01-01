@@ -151,6 +151,20 @@ impl Workspace {
         self.shelf = Default::default();
         self.decor = Default::default();
     }
+    pub fn alternate_names(&self) -> Option<&std::path::Path> {
+        self.prefs.names_from.as_deref()
+    }
+    pub fn prototype_changed(&mut self, a: &mut crate::assets::Assets, id: u32) -> Result<()> {
+        self.review = Default::default();
+        self.selection.reset_tool();
+        self.quick = Default::default();
+        self.shelf = Default::default();
+        for tab in self.tabs.values_mut() {
+            tab.history.prototype_changed(id);
+            tab.map.invalidate_prototype(a, id)?;
+        }
+        Ok(())
+    }
     pub fn open_maps(&self, d: &Document) -> Vec<map::Map> {
         d.map
             .iter()
@@ -1387,7 +1401,14 @@ impl Editor {
                                     p.alternates = None;
                                 }
                             }
-                            edit = ui.button("Edit prototype").clicked();
+                            edit = ui
+                                .button(if self.d.campaign() {
+                                    "View prototype"
+                                } else {
+                                    "Edit prototype"
+                                })
+                                .on_hover_text("Module defaults shared by all instances")
+                                .clicked();
                         });
                     }
                     if edit {

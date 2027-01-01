@@ -8,6 +8,7 @@ use std::time::SystemTime;
 const CAPACITY: usize = 64;
 
 struct Entry {
+    refresh: std::collections::BTreeSet<u32>,
     label: String,
     time: SystemTime,
     map: Map,
@@ -43,6 +44,7 @@ impl History {
     pub(crate) fn before_save(&self, m: &Map, a: &mut crate::assets::Assets) -> Result<Self> {
         let mut convert = |e: &Entry| -> Result<Entry> {
             Ok(Entry {
+                refresh: e.refresh.clone(),
                 label: e.label.clone(),
                 time: e.time,
                 map: e.map.relative_to(m, a)?,
@@ -54,6 +56,14 @@ impl History {
             transaction: None,
             revision: self.revision + 1,
         })
+    }
+    // A module prototype persists independently of the map undo stack.
+    // Rebuild inherited values lazily when the user visits an older state.
+    pub(crate) fn prototype_changed(&mut self, id: u32) {
+        for entry in self.past.iter_mut().chain(&mut self.future) {
+            entry.refresh.insert(id);
+        }
+        self.revision += 1;
     }
     pub(crate) fn after_save(&mut self, m: &Map) {
         for entry in self.past.iter_mut().chain(&mut self.future) {
@@ -75,6 +85,7 @@ impl Document {
         let map = self.map.as_ref().context("No active map")?.checkpoint();
         Ok(Entry {
             map,
+            refresh: Default::default(),
             label,
             time: SystemTime::now(),
         })
@@ -210,6 +221,16 @@ impl Document {
                     .check_plot(&mut self.assets, plot)
                     .context("Release the house plot before restoring edits outside it")?;
             }
+        }
+        if let Some(entry) = if forward {
+            self.history.future.last_mut()
+        } else {
+            self.history.past.back_mut()
+        } {
+            for &id in &entry.refresh {
+                entry.map.invalidate_prototype(&mut self.assets, id)?;
+            }
+            entry.refresh.clear();
         }
         let mut entry = if forward {
             self.history.future.pop().context("Nothing to redo")?

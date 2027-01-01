@@ -312,7 +312,35 @@ impl Editor {
                 }
             }
         } else if let Some(mut sheet) = self.context.sheet.take() {
-            let answer = sheet.draw(ctx, self);
+            let answer = if let Some(review) = &mut sheet.review {
+                match review.show(ctx, sheet.edit.obj.proto) {
+                    Some(true) => {
+                        sheet.review = None;
+                        Some(true)
+                    }
+                    Some(false) => {
+                        sheet.review = None;
+                        None
+                    }
+                    None => None,
+                }
+            } else {
+                let choice = sheet.draw(ctx, self);
+                if choice == Some(true)
+                    && sheet.prototype
+                    && self.modern
+                    && !self.d.campaign()
+                    && sheet
+                        .edit
+                        .bytes()
+                        .is_ok_and(|bytes| bytes != sheet.original)
+                {
+                    sheet.review = Some(prototype_review::Review::start(self, sheet.edit.clone()));
+                    None
+                } else {
+                    choice
+                }
+            };
             if answer == Some(true) {
                 match sheet.commit(self) {
                     Ok(()) => self.dirty = true,
@@ -503,7 +531,10 @@ struct List {
 }
 #[path = "pocket.rs"]
 mod pocket;
+#[path = "prototype_review.rs"]
+mod prototype_review;
 struct Sheet {
+    review: Option<prototype_review::Review>,
     edit: Instance,
     prototype: bool,
     original: Vec<u8>,
@@ -610,6 +641,7 @@ impl Sheet {
             vec![]
         };
         Ok(Self {
+            review: None,
             original: edit.bytes()?,
             summaries: schema::summaries(&edit, &mut d.assets, 0)?,
             edit,
@@ -638,22 +670,25 @@ impl Sheet {
         let m = d.map.as_mut().context("No map")?;
         let edit = self.edit.clone();
         if self.prototype {
+            if edit.bytes()? == self.original {
+                return Ok(());
+            }
             ensure!(
                 !d.module.eq_ignore_ascii_case("Arcanum"),
                 "Campaign prototypes are read-only"
             );
-            if edit.bytes()? != self.original {
-                let id = edit.obj.proto;
-                let dir = d.root.join("modules").join(&d.module);
-                edit.save_prototype(&mut d.assets, &dir)?;
-                d.pending_pack = true;
-                m.invalidate_prototype(&mut d.assets, id)?;
-                let p = &mut editor.palette;
-                p.protos = palette::objects(&mut d.assets);
-                p.appearances[p.tool()] = None;
-                p.thumbs.clear();
-                p.populate(d);
+            let id = edit.obj.proto;
+            d.write_prototype(edit)?;
+            editor.studio.prototype_changed(&mut d.assets, id)?;
+            editor.status = format!("Saved module prototype #{id}");
+            let p = &mut editor.palette;
+            p.protos = palette::objects(&mut d.assets);
+            if let Some(path) = editor.studio.alternate_names() {
+                let _ = palette::alternate_names(&mut p.protos, path, &d.module);
             }
+            p.appearances[p.tool()] = None;
+            p.thumbs.clear();
+            p.populate(d);
         } else if editor.modern {
             d.edit_map("Object properties", |m, a, _| {
                 if let Some(preview) = self.preview.clone() {
@@ -945,7 +980,20 @@ impl Sheet {
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {
-                classic::caption_bar(ui, &self.layout.title, sheet_size.x, &mut open);
+                let caption = if editor.modern && self.prototype {
+                    format!(
+                        "Prototype #{} · {}",
+                        self.edit.obj.proto,
+                        if editor.d.campaign() {
+                            "Read only"
+                        } else {
+                            "Module defaults"
+                        }
+                    )
+                } else {
+                    self.layout.title.clone()
+                };
+                classic::caption_bar(ui, &caption, sheet_size.x, &mut open);
                 ui.set_min_size(sheet_size);
                 ui.spacing_mut().interact_size = vec2(16., 15.);
                 ui.spacing_mut().icon_width = 12.;

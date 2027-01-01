@@ -182,6 +182,8 @@ fn parse(args: Vec<String>) -> Result<Options> {
                         && matches!(
                             opt.mode.as_str(),
                             "set_script"
+                                | "read_dialogue"
+                                | "compile_dialogue"
                                 | "read_script"
                                 | "compile_script"
                                 | "script_references"
@@ -209,6 +211,7 @@ fn parse(args: Vec<String>) -> Result<Options> {
     opt.mode = match opt.mode.as_str() {
         "search" => "search_project",
         "validate" => "validate_map",
+        "modules_list" => "list_modules",
         "maps_list" => "list_maps",
         "landmarks_list" | "landmarks" => "list_landmarks",
         "landmarks_go" => "go_landmark",
@@ -300,7 +303,7 @@ fn start(mut opt: Options) -> Result<()> {
         .context("Pass --game DIR")?
         .canonicalize()?;
     ensure!(
-        map::valid_name(&opt.module),
+        map::valid_name(&opt.module) || (opt.module.is_empty() && opt.mode == "list_modules"),
         "Pass --module NAME or --campaign"
     );
     ensure!(
@@ -389,6 +392,9 @@ fn start(mut opt: Options) -> Result<()> {
                         | "rollback"
                         | "begin_transaction"
                         | "open_map"
+                        | "new_map"
+                        | "save_map_as"
+                        | "create_module"
                         | "propose_changes"
                         | "refresh_attachment"
                         | "save_map"
@@ -398,7 +404,7 @@ fn start(mut opt: Options) -> Result<()> {
                 "Use a session for {op}"
             );
             ensure!(
-                !(op == "compile_script" && item["export"] == true),
+                !(matches!(op, "compile_script" | "compile_dialogue") && item["export"] == true),
                 "Export outside a batch"
             );
             let output =
@@ -491,6 +497,51 @@ pub fn run() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn create_register_and_reopen_module_through_json() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let data = root.path().join("data/module template");
+        std::fs::create_dir_all(data.join("terrain"))?;
+        std::fs::write(data.join("terrain/terrain.mes"), b"{0}{grass}\n{1}{dirt}")?;
+        std::fs::create_dir_all(data.join("dlg"))?;
+        std::fs::write(
+            data.join("dlg/00012_Hello.dlg"),
+            b"{1}{Hello}{}{}{}{0}{}\r\n",
+        )?;
+        let mut d = Document::open(root.path(), "Fixture")?;
+        let mut session = Session::default();
+        let create = json!({"op":"create_module","multiplayer":true});
+        assert!(call(&mut session, &mut d, create.clone()).is_err());
+        assert!(!root.path().join("modules/Fixture").exists());
+        session.allow_save = true;
+        call(&mut session, &mut d, create.clone())?;
+        assert!(call(&mut session, &mut d, create).is_err());
+        assert!(root.path().join("modules/Fixture/mp.txt").is_file());
+        let mut run = |cmd: Value| call(&mut session, &mut d, cmd);
+        assert!(run(json!({"op":"new_map","width":127,"height":128})).is_err());
+        run(json!({"op":"new_map","width":128,"height":128}))?;
+        run(json!({"op":"paint_terrain","sx":0,"sy":0,"terrain":1}))?;
+        run(json!({"op":"set_start","x":11,"y":12}))?;
+        assert!(run(json!({"op":"new_map","width":128,"height":128})).is_err());
+        let save = json!({"op":"save_map_as","name":"Landing"});
+        run(save.clone())?;
+        assert!(run(save).is_err());
+        let dlg = run(json!({"op":"read_dialogue","id":12}))?;
+        let compiled = run(json!({"op":"compile_dialogue","source":dlg["source"]}))?;
+        assert_eq!(compiled["dlg"], dlg["dlg"]);
+        let mut reopened = Document::open(root.path(), "Fixture")?;
+        reopened.load("Landing")?;
+        let m = reopened.map.as_ref().unwrap();
+        assert_eq!((m.info.x, m.info.y), (11, 12));
+        let info = call(
+            &mut session,
+            &mut reopened,
+            json!({"op":"inspect_terrain","sx":0,"sy":0}),
+        )?;
+        assert_eq!(info["primary"], 1);
+        Ok(())
+    }
+
     #[test]
     fn cli_patch_directory_is_the_package_name() -> Result<()> {
         let options =

@@ -56,6 +56,33 @@ pub enum Command {
     },
     /// List maps in the active module and their spawn coordinates.
     ListMaps {},
+    /// Discover installed campaigns and modules in the selected game folder.
+    ListModules {},
+    /// Create the selected --module from the game's module template. Requires --write and an unused module name.
+    CreateModule { multiplayer: Option<bool> },
+    /// Begin an untitled map in memory. Width and height are tile counts, positive multiples of 64. Terrain defaults to index 0.
+    NewMap {
+        width: i32,
+        height: i32,
+        terrain: Option<u32>,
+    },
+    /// Register the active map under a new name. Requires --write.
+    SaveMapAs { name: String },
+    /// Set the active map and tile as the module starting position in memory.
+    SetStart { x: i32, y: i32 },
+    /// Inspect a sector's template terrain, independently of individual ground tiles.
+    InspectTerrain { sx: i32, sy: i32 },
+    /// Paint template terrain by sector in a module. Explicit sectors are protected.
+    PaintTerrain { sx: i32, sy: i32, terrain: u32 },
+    /// Return the native DLG and an editable WDLG source string for a dialogue.
+    ReadDialogue { id: i32 },
+    /// Compile WDLG source using optional labels returned by compile_script. Export requires --output-root.
+    CompileDialogue {
+        source: String,
+        id: Option<i32>,
+        labels: Option<std::collections::BTreeMap<String, usize>>,
+        export: Option<bool>,
+    },
     /// Find Arcanum world map markers by local name, description or coordinates. West and south are in sectors. X and Y are map tiles.
     ListLandmarks {
         query: Option<String>,
@@ -471,6 +498,24 @@ impl Session {
         Ok(dest)
     }
 
+    fn export_resource(
+        &self,
+        d: &Document,
+        id: Option<i32>,
+        ext: &str,
+        bytes: &[u8],
+    ) -> Result<PathBuf> {
+        use std::io::Write;
+        let dest = self.output_path(
+            d,
+            &format!("{:05}.{ext}", id.context("Export requires an id")?),
+        )?;
+        let mut file = tempfile::NamedTempFile::new_in(dest.parent().unwrap())?;
+        file.write_all(bytes)?;
+        file.persist_noclobber(&dest)?;
+        Ok(dest)
+    }
+
     pub fn execute(&mut self, d: &mut Document, command: Command) -> Result<Value> {
         use Command::*;
         let difference = matches!(command, RenderDifference { .. });
@@ -480,6 +525,14 @@ impl Session {
                     command,
                     SaveMap {}
                         | OpenMap { .. }
+                        | NewMap { .. }
+                        | CreateModule { .. }
+                        | SaveMapAs { .. }
+                        | SetStart { .. }
+                        | CompileDialogue {
+                            export: Some(true),
+                            ..
+                        }
                         | ExportHouse { .. }
                         | ExportPatch { .. }
                         | StartPlaytest { .. }
@@ -706,15 +759,7 @@ impl Session {
                 let warnings = crate::native::script_warnings(&built.bytes)?;
                 let mut path = None;
                 if export == Some(true) {
-                    use std::io::Write;
-                    let dest = self.output_path(
-                        d,
-                        &format!("{:05}.scr", id.context("Export requires an id")?),
-                    )?;
-                    let mut file = tempfile::NamedTempFile::new_in(dest.parent().unwrap())?;
-                    file.write_all(&built.bytes)?;
-                    file.persist_noclobber(&dest)?;
-                    path = Some(dest);
+                    path = Some(self.export_resource(d, id, "scr", &built.bytes)?);
                 }
                 return Ok(
                     json!({"lines":built.source_lines,"labels":built.labels,"warnings":warnings,"path":path,"scr":STANDARD.encode(&built.bytes)}),
@@ -767,6 +812,148 @@ impl Session {
                     json!({"map":crate::landmarks::MAIN_MAP,"landmark":place,"center":[d.view.x,d.view.y]}),
                 );
             }
+            ListModules {} => return Ok(json!({"modules":crate::portable::modules(&d.root)?})),
+            CreateModule { multiplayer } => {
+                ensure!(
+                    self.allow_save && !d.campaign() && map::valid_name(&d.module),
+                    "Pass --write and use --module with a new module name"
+                );
+                ensure!(
+                    d.map.is_none() && !d.history.in_transaction() && !d.pending_pack,
+                    "Create the module before opening a map"
+                );
+                let dir = d.root.join("modules");
+                if dir.exists() {
+                    ensure!(
+                        !crate::portable::modules(&d.root)?
+                            .iter()
+                            .any(|n| n.eq_ignore_ascii_case(&d.module)),
+                        "Module already exists"
+                    );
+                }
+                Assets::open(&d.root, "")?.create_module(
+                    &dir.join(&d.module),
+                    multiplayer.unwrap_or(false).then_some("Boo!"),
+                )?;
+                let mut next = Document::open(&d.root, &d.module)?;
+                std::mem::swap(&mut next.history, &mut d.history);
+                next.history.reset();
+                *d = next;
+                self.prototypes = None;
+            }
+            NewMap {
+                width,
+                height,
+                terrain,
+            } => {
+                ensure!(
+                    !d.campaign() && map::valid_name(&d.module),
+                    "Choose an editable module"
+                );
+                ensure!(
+                    !d.history.in_transaction() && !d.map.as_ref().is_some_and(Map::has_edits),
+                    "Unsaved changes"
+                );
+                let terrain = terrain.unwrap_or(0);
+                ensure!(
+                    terrain < 32
+                        && d.assets
+                            .table("terrain/terrain.mes")?
+                            .contains_key(&(terrain as i32)),
+                    "Unknown base terrain"
+                );
+                d.select(
+                    Map::new(
+                        map::MapInfo {
+                            id: 0,
+                            name: "untitled".into(),
+                            x: width / 2,
+                            y: height / 2,
+                        },
+                        width,
+                        height,
+                        terrain,
+                    )?,
+                    true,
+                );
+            }
+            SaveMapAs { name } => {
+                ensure!(
+                    self.allow_save && map::valid_name(&d.module),
+                    "Start with --write to allow saving the module"
+                );
+                ensure!(
+                    map::valid_name(&name)
+                        && !d.maps.iter().any(|m| m.name.eq_ignore_ascii_case(&name)),
+                    "Expected a new map name"
+                );
+                d.save(Some(&name))?;
+            }
+            SetStart { x, y } => {
+                ensure!(!d.campaign(), "Cannot change the campaign start");
+                d.edit_map("Set start location", |m, _, _| m.set_start(x, y))?;
+            }
+            InspectTerrain { sx, sy } => {
+                let m = d.map.as_ref().context("Open a map")?;
+                let cell = m.terrain(sx, sy).context("Sector outside map")?;
+                return Ok(
+                    json!({"sx":sx,"sy":sy,"raw":cell,"primary":cell>>11,"secondary":(cell>>6)&31,
+                    "corners":(cell>>2)&15,"variant":cell&3,"explicit":m.has_sector(sx,sy)}),
+                );
+            }
+            PaintTerrain { sx, sy, terrain } => {
+                ensure!(!d.campaign(), "Use paint_ground for campaign patches");
+                d.edit_map("Paint base terrain", |m, a, _| {
+                    ensure!(m.terrain(sx, sy).is_some(), "Sector outside map");
+                    ensure!(
+                        !m.has_sector(sx, sy),
+                        "An authored sector already occupies this cell"
+                    );
+                    ensure!(
+                        terrain < 32
+                            && a.table("terrain/terrain.mes")?
+                                .contains_key(&(terrain as i32)),
+                        "Unknown base terrain"
+                    );
+                    m.paint_terrain(a, sx, sy, terrain);
+                    Ok(())
+                })?;
+            }
+            ReadDialogue { id } => {
+                ensure!(id > 0, "Expected a positive dialogue number");
+                let path = d.assets.dialogue_path(id).context("Dialogue not found")?;
+                let bytes = d.assets.read(&path)?;
+                let lines = crate::native::parse_dialogue(&bytes)?;
+                let source = String::from_utf8(crate::native::dialogue_source(&lines)?)?;
+                return Ok(
+                    json!({"id":id,"path":path,"loose":d.assets.is_loose(&path),"source":source,"lines":lines.len(),"dlg":STANDARD.encode(&bytes)}),
+                );
+            }
+            CompileDialogue {
+                id,
+                source,
+                labels,
+                export,
+            } => {
+                ensure!(
+                    id.is_none_or(|n| n > 0),
+                    "Expected a positive dialogue number"
+                );
+                let bytes = crate::native::compile_dialogue(
+                    source.as_bytes(),
+                    &labels.unwrap_or_default(),
+                )?;
+                let lines = crate::native::parse_dialogue(&bytes)?;
+                let warnings = crate::native::validate_dialogue(&lines)?;
+                let path = if export == Some(true) {
+                    Some(self.export_resource(d, id, "dlg", &bytes)?)
+                } else {
+                    None
+                };
+                return Ok(
+                    json!({"lines":lines.len(),"warnings":warnings,"path":path,"dlg":STANDARD.encode(bytes)}),
+                );
+            }
             OpenMap { name } => {
                 ensure!(
                     !d.history.in_transaction() && !d.map.as_ref().is_some_and(Map::has_edits),
@@ -775,10 +962,11 @@ impl Session {
                 d.load(&name)?;
             }
             ListMaterials {} => {
-                return Ok(json!({"ground":d.ground.choices,
+                let terrain = d.assets.table("terrain/terrain.mes").ok().cloned();
+                return Ok(json!({"terrain":terrain,"ground":d.ground.choices,
                 "structures":palette::art_choices(&mut d.assets,4),
                 "lights":palette::art_choices(&mut d.assets,6),
-                "facades":palette::art_choices(&mut d.assets,12)}))
+                "facades":palette::art_choices(&mut d.assets,12)}));
             }
             SearchPrototypes {
                 query,

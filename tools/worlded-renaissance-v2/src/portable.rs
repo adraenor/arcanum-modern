@@ -269,7 +269,7 @@ struct Editor {
     allow_close: bool,
     shot: Option<PathBuf>,
 }
-fn modules(root: &Path) -> Result<Vec<String>> {
+pub(crate) fn modules(root: &Path) -> Result<Vec<String>> {
     let mut names = BTreeMap::new();
     for file in std::fs::read_dir(root.join("modules"))? {
         let path = file?.path();

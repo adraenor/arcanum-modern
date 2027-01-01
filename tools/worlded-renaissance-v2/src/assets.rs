@@ -334,17 +334,23 @@ impl Assets {
     // 0050EFD0 / 004E9AB0. The number is the decimal prefix of a SCR
     // filename, independent of its descriptive suffix and zero padding.
     pub fn script_path(&self, id: i32) -> Option<String> {
+        self.numbered_resource("scr/", ".scr", id)
+    }
+    pub fn dialogue_path(&self, id: i32) -> Option<String> {
+        self.numbered_resource("dlg/", ".dlg", id)
+    }
+    fn numbered_resource(&self, dir: &str, ext: &str, id: i32) -> Option<String> {
         if id <= 0 {
             return None;
         }
         let path = self
             .files
-            .range(String::from("scr/")..)
+            .range(String::from(dir)..)
             .map(|(name, _)| name)
-            .take_while(|name| name.starts_with("scr/"))
+            .take_while(|name| name.starts_with(dir))
             .filter(|name| {
-                let base = &name[4..];
-                if !base.ends_with(".scr") || base.contains('/') {
+                let base = &name[dir.len()..];
+                if !base.ends_with(ext) || base.contains('/') {
                     return false;
                 }
                 let digits = base.bytes().take_while(u8::is_ascii_digit).count();

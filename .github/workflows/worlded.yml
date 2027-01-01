@@ -12,6 +12,7 @@ on:
       - 'shared/world_updates_*'
       - 'tools/screditor-renaissance/**'
       - 'tests/test_rust_editors.py'
+      - 'tests/test_worlded_v2_cli.py'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'tools/script-editor/**'
@@ -36,6 +37,7 @@ on:
       - 'shared/world_updates_*'
       - 'tools/screditor-renaissance/**'
       - 'tests/test_rust_editors.py'
+      - 'tests/test_worlded_v2_cli.py'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'tools/script-editor/**'
@@ -80,6 +82,7 @@ jobs:
           echo "WORLDED_TEST_CODEC=$GITHUB_WORKSPACE/$codec" >> "$GITHUB_ENV"
       - run: cargo build --locked -p worlded-renaissance-v2 -p screditor-renaissance
       - run: cargo test --locked -p worlded-renaissance-v2 -p screditor-renaissance
+      - run: python tests/test_worlded_v2_cli.py target/debug
       - run: python tests/test_script_editor_cli.py target/debug/screditor-renaissance${{ runner.os == 'Windows' && '.exe' || '' }}
       - if: runner.os == 'Linux'
         run: xvfb-run -a python tests/test_rust_editors.py target/debug

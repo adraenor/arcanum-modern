@@ -25,9 +25,9 @@ impl Editor {
         Ok(())
     }
     fn select_resource(&mut self, request: Navigation) -> Result<()> {
-        let (id, source, binary, dir) = match request {
-            Navigation::Script(id) => (id, "wscript", "scr", "scr/"),
-            Navigation::Dialogue(id) => (id, "wdlg", "dlg", "dlg/"),
+        let (id, source, binary) = match request {
+            Navigation::Script(id) => (id, "wscript", "scr"),
+            Navigation::Dialogue(id) => (id, "wdlg", "dlg"),
             _ => return Ok(()),
         };
         ensure!(id > 0, "Invalid resource number");
@@ -59,12 +59,7 @@ impl Editor {
         let path = if binary == "scr" {
             a.script_path(id)
         } else {
-            self.library
-                .resources
-                .iter()
-                .rev()
-                .find(|p| p.starts_with(dir) && matches(Path::new(p)))
-                .cloned()
+            a.dialogue_path(id)
         };
         if let Some(path) = path {
             if let Some(file) = a.loose_path(&path) {

@@ -396,6 +396,10 @@ void area_get_wm_offset(int area, int* x, int* y)
  */
 bool area_is_known(int64_t pc_obj, int area)
 {
+    if (!script_index_valid("area", area, 0, num_areas)) {
+        return false;
+    }
+
     // Validate the object and ensure it's a player character.
     if (pc_obj == OBJ_HANDLE_NULL
         || obj_field_int32_get(pc_obj, OBJ_F_TYPE) != OBJ_TYPE_PC) {
@@ -416,6 +420,10 @@ bool area_is_known(int64_t pc_obj, int area)
  */
 bool area_set_known(int64_t pc_obj, int area)
 {
+    if (!script_index_valid("area", area, 0, num_areas)) {
+        return false;
+    }
+
     // If the area is already known, no action is needed.
     if (area_is_known(pc_obj, area)) {
         return true;

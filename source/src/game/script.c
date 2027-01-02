@@ -50,6 +50,14 @@
 #define MAX_CACHE_ENTRIES 100
 #define MAX_GLOBAL_VARS 2000
 #define MAX_GLOBAL_FLAGS 100
+#define MAX_PC_VARS 0x10000
+#define MAX_LOCAL_VARS 10
+#define MAX_LOCAL_OBJS 10
+
+// Shipped dialogue uses local flags and counters beyond the last one (Raven's
+// "lc4"). They have always wrapped around to the first ones.
+#define LOCAL_FLAG_BIT(index) (1u << ((index) & 31))
+#define LOCAL_COUNTER_SHIFT(index) (8 * ((index) & 3))
 
 #define NEXT -1
 #define RETURN_AND_SKIP_DEFAULT -2
@@ -73,9 +81,9 @@ typedef struct ScriptState {
     /* 0020 */ int64_t objs[100];
     /* 0340 */ ObjectList objects;
     /* 0398 */ int field_398;
-    /* 039C */ int lc_vars[10];
+    /* 039C */ int lc_vars[MAX_LOCAL_VARS];
     /* 03C4 */ int field_3C4;
-    /* 03C8 */ int64_t lc_objs[10];
+    /* 03C8 */ int64_t lc_objs[MAX_LOCAL_OBJS];
     const ScriptCondition* test;
 } ScriptState;
 
@@ -414,34 +422,80 @@ bool script_execute(ScriptInvocation* invocation)
     return run_default;
 }
 
+// Numbers in scripts and dialogue come from module files. Reports whether one
+// of them fits its table, and logs the first bad number of each kind.
+bool script_index_valid(const char* kind, int index, int first, int count)
+{
+    static const char* logged[16];
+    char detail[80];
+
+    if (index >= first && index - first < count) {
+        return true;
+    }
+
+    for (int slot = 0; slot < (int)SDL_arraysize(logged); slot++) {
+        if (logged[slot] == NULL) {
+            logged[slot] = kind;
+            snprintf(detail, sizeof(detail), "%s %d", kind, index);
+            gamelib_save_log("script_number_ignored", detail);
+            break;
+        }
+        if (strcmp(logged[slot], kind) == 0) {
+            break;
+        }
+    }
+
+    return false;
+}
+
 // 0x444C80
 int script_global_var_get(int index)
 {
+    if (!script_index_valid("global variable", index, 0, MAX_GLOBAL_VARS)) {
+        return 0;
+    }
+
     return script_global_vars[index];
 }
 
 // 0x444C90
 void script_global_var_set(int index, int value)
 {
+    if (!script_index_valid("global variable", index, 0, MAX_GLOBAL_VARS)) {
+        return;
+    }
+
     script_global_vars[index] = value;
 }
 
 // 0x444CF0
 int script_global_flag_get(int index)
 {
+    if (!script_index_valid("global flag", index, 0, MAX_GLOBAL_FLAGS * 32)) {
+        return 0;
+    }
+
     return (script_global_flags[index / 32] >> (index % 32)) & 1;
 }
 
 // 0x444D20
 void script_global_flag_set(int index, int value)
 {
-    script_global_flags[index / 32] &= ~(1 << (index % 32));
-    script_global_flags[index / 32] |= value << (index % 32);
+    if (!script_index_valid("global flag", index, 0, MAX_GLOBAL_FLAGS * 32)) {
+        return;
+    }
+
+    script_global_flags[index / 32] &= ~(1u << (index % 32));
+    script_global_flags[index / 32] |= (unsigned int)value << (index % 32);
 }
 
 // 0x444DB0
 int script_pc_var_get(int64_t obj, int index)
 {
+    if (!script_index_valid("player variable", index, 0, MAX_PC_VARS)) {
+        return 0;
+    }
+
     if (obj_field_int32_get(obj, OBJ_F_TYPE) == OBJ_TYPE_PC) {
         return obj_arrayfield_uint32_get(obj, OBJ_F_PC_GLOBAL_VARIABLES, index);
     }
@@ -452,6 +506,10 @@ int script_pc_var_get(int64_t obj, int index)
 // 0x444DF0
 void script_pc_var_set(int64_t obj, int index, int value)
 {
+    if (!script_index_valid("player variable", index, 0, MAX_PC_VARS)) {
+        return;
+    }
+
     if (obj_field_int32_get(obj, OBJ_F_TYPE) == OBJ_TYPE_PC) {
         obj_arrayfield_uint32_set(obj, OBJ_F_PC_GLOBAL_VARIABLES, index, value);
     }
@@ -461,6 +519,10 @@ void script_pc_var_set(int64_t obj, int index, int value)
 int script_pc_flag_get(int64_t obj, int index)
 {
     int flags;
+
+    if (!script_index_valid("player flag", index, 0, MAX_PC_VARS)) {
+        return 0;
+    }
 
     if (obj_field_int32_get(obj, OBJ_F_TYPE) == OBJ_TYPE_PC) {
         flags = obj_arrayfield_uint32_get(obj, OBJ_F_PC_GLOBAL_FLAGS, index / 32);
@@ -475,10 +537,14 @@ void script_pc_flag_set(int64_t obj, int index, int value)
 {
     int flags;
 
+    if (!script_index_valid("player flag", index, 0, MAX_PC_VARS)) {
+        return;
+    }
+
     if (obj_field_int32_get(obj, OBJ_F_TYPE) == OBJ_TYPE_PC) {
         flags = obj_arrayfield_uint32_get(obj, OBJ_F_PC_GLOBAL_FLAGS, index / 32);
-        flags &= ~(1 << (index % 32));
-        flags |= value << (index % 32);
+        flags &= ~(1u << (index % 32));
+        flags |= (unsigned int)value << (index % 32);
         obj_arrayfield_uint32_set(obj, OBJ_F_PC_GLOBAL_FLAGS, index / 32, flags);
     }
 }
@@ -490,7 +556,7 @@ bool script_local_flag_get(int64_t obj, int index, int flag)
 
     obj_arrayfield_script_get(obj, OBJ_F_SCRIPTS_IDX, index, &scr);
 
-    return scr.num != 0 ? (scr.hdr.flags & (1 << flag)) != 0 : false;
+    return scr.num != 0 ? (scr.hdr.flags & LOCAL_FLAG_BIT(flag)) != 0 : false;
 }
 
 // 0x444F60
@@ -502,9 +568,9 @@ void script_local_flag_set(int64_t obj, int index, int flag, bool enabled)
 
     if (scr.num != 0) {
         if (enabled) {
-            scr.hdr.flags |= 1 << flag;
+            scr.hdr.flags |= LOCAL_FLAG_BIT(flag);
         } else {
-            scr.hdr.flags &= ~(1 << flag);
+            scr.hdr.flags &= ~LOCAL_FLAG_BIT(flag);
         }
 
         obj_arrayfield_script_set(obj, OBJ_F_SCRIPTS_IDX, index, &scr);
@@ -518,7 +584,7 @@ int script_local_counter_get(int64_t obj, int index, int counter)
 
     obj_arrayfield_script_get(obj, OBJ_F_SCRIPTS_IDX, index, &scr);
 
-    return scr.num != 0 ? (scr.hdr.counters >> (8 * counter)) & 0xFFu : 0;
+    return scr.num != 0 ? (scr.hdr.counters >> LOCAL_COUNTER_SHIFT(counter)) & 0xFFu : 0;
 }
 
 // 0x445020
@@ -529,8 +595,8 @@ void script_local_counter_set(int64_t obj, int index, int counter, int value)
     obj_arrayfield_script_get(obj, OBJ_F_SCRIPTS_IDX, index, &scr);
 
     if (scr.num) {
-        scr.hdr.counters &= ~(0xFFu << (8 * counter));
-        scr.hdr.counters |= (value & 0xFFu) << (8 * counter);
+        scr.hdr.counters &= ~(0xFFu << LOCAL_COUNTER_SHIFT(counter));
+        scr.hdr.counters |= (value & 0xFFu) << LOCAL_COUNTER_SHIFT(counter);
 
         obj_arrayfield_script_set(obj, OBJ_F_SCRIPTS_IDX, index, &scr);
     }
@@ -636,7 +702,7 @@ int script_execute_condition(ScriptCondition* condition, int line, ScriptState* 
         // local flag (num) is set
 
         value = script_get_value(condition->op_type[0], condition->op_value[0], state);
-        if ((state->invocation->script->hdr.flags & (1 << value)) != 0) {
+        if ((state->invocation->script->hdr.flags & LOCAL_FLAG_BIT(value)) != 0) {
             rc = script_execute_action(&(condition->action), line, state);
         } else {
             rc = script_execute_action(&(condition->els), line, state);
@@ -1555,12 +1621,12 @@ int script_execute_action(ScriptAction* action, int line, ScriptState* state)
         return NEXT;
     case SAT_SET_LOCAL_FLAG: {
         int flag = script_get_value(action->op_type[0], action->op_value[0], state);
-        state->invocation->script->hdr.flags |= 1 << flag;
+        state->invocation->script->hdr.flags |= LOCAL_FLAG_BIT(flag);
         return NEXT;
     }
     case SAT_CLEAR_LOCAL_FLAG: {
         int flag = script_get_value(action->op_type[0], action->op_value[0], state);
-        state->invocation->script->hdr.flags &= ~(1 << flag);
+        state->invocation->script->hdr.flags &= ~LOCAL_FLAG_BIT(flag);
         return NEXT;
     }
     case SAT_ASSIGN_NUM:
@@ -2080,6 +2146,9 @@ int script_execute_action(ScriptAction* action, int line, ScriptState* state)
         int cnt = script_resolve_focus_obj(action->op_type[0], action->op_value[0], state, handles, &objects);
         int damage = script_get_value(action->op_type[1], action->op_value[1], state);
         int type = script_get_value(action->op_type[2], action->op_value[2], state);
+        if (!script_index_valid("damage type", type, 0, DAMAGE_TYPE_COUNT)) {
+            cnt = 0;
+        }
         for (int idx = 0; idx < cnt; idx++) {
             sub_4B2210(OBJ_HANDLE_NULL, handles[idx], &combat);
             combat.dam[type] = damage;
@@ -2405,6 +2474,9 @@ int script_execute_action(ScriptAction* action, int line, ScriptState* state)
         int64_t obj = script_get_obj(action->op_type[0], action->op_value[0], state);
         int sap = script_get_value(action->op_type[1], action->op_value[1], state);
         int num = script_get_value(action->op_type[2], action->op_value[2], state);
+        if (!script_index_valid("attachment point", sap, 0, SAP_CRITICAL_MISS + 1)) {
+            return NEXT;
+        }
         if (state->invocation->attachee_obj == obj
             && state->invocation->attachment_point == sap) {
             state->script_num = num;
@@ -2802,6 +2874,9 @@ int script_execute_action(ScriptAction* action, int line, ScriptState* state)
         int cnt = script_resolve_focus_obj(action->op_type[0], action->op_value[0], state, handles, &objects);
         int damage = script_get_value(action->op_type[1], action->op_value[1], state);
         int type = script_get_value(action->op_type[2], action->op_value[2], state);
+        if (!script_index_valid("damage type", type, 0, DAMAGE_TYPE_COUNT)) {
+            cnt = 0;
+        }
         for (int idx = 0; idx < cnt; idx++) {
             sub_4B2210(OBJ_HANDLE_NULL, handles[idx], &combat);
             combat.dam[type] = damage;
@@ -3095,7 +3170,9 @@ int script_resolve_focus_obj(ScriptFocusObject type, int index, ScriptState* sta
         objs[cnt++] = state->current_loop_obj;
         break;
     case SFO_LOCAL_OBJECT:
-        objs[cnt++] = state->lc_objs[index];
+        if (script_index_valid("local object", index, 0, MAX_LOCAL_OBJS)) {
+            objs[cnt++] = state->lc_objs[index];
+        }
         break;
     case SFO_EXTRA_OBJECT:
         objs[cnt++] = state->invocation->extra_obj;
@@ -3110,8 +3187,9 @@ int script_resolve_focus_obj(ScriptFocusObject type, int index, ScriptState* sta
             node = node->next;
         }
 
-        // FIXME: Possible overflow when cnt == 100.
-        objs[cnt++] = state->invocation->triggerer_obj;
+        if (cnt < 100) {
+            objs[cnt++] = state->invocation->triggerer_obj;
+        }
         break;
     case SFO_EVERY_SCENERY_IN_VICINITY:
     case SFO_ANY_SCENERY_IN_VICINITY:
@@ -3233,7 +3311,9 @@ int64_t script_get_obj(ScriptFocusObject type, int index, ScriptState* state)
     ObjectList l;
     int64_t objs[100];
 
-    script_resolve_focus_obj(type, index, state, objs, &l);
+    if (script_resolve_focus_obj(type, index, state, objs, &l) == 0) {
+        objs[0] = OBJ_HANDLE_NULL;
+    }
     sub_44B8F0(type, &l);
 
     return objs[0];
@@ -3253,7 +3333,9 @@ void script_set_obj(ScriptFocusObject type, int index, ScriptState* state, int64
         state->current_loop_obj = obj;
         break;
     case SFO_LOCAL_OBJECT:
-        state->lc_objs[index] = obj;
+        if (script_index_valid("local object", index, 0, MAX_LOCAL_OBJS)) {
+            state->lc_objs[index] = obj;
+        }
         break;
     case SFO_EXTRA_OBJECT:
         state->invocation->extra_obj = obj;
@@ -3270,11 +3352,13 @@ int script_get_value(ScriptValueType type, int index, ScriptState* state)
 
     switch (type) {
     case SVT_COUNTER:
-        return (state->invocation->script->hdr.counters >> (8 * index)) & 0xFF;
+        return (state->invocation->script->hdr.counters >> LOCAL_COUNTER_SHIFT(index)) & 0xFF;
     case SVT_GL_VAR:
         return script_global_var_get(index);
     case SVT_LC_VAR:
-        return state->lc_vars[index];
+        return script_index_valid("local variable", index, 0, MAX_LOCAL_VARS)
+            ? state->lc_vars[index]
+            : 0;
     case SVT_NUMBER:
         return index;
     case SVT_GL_FLAG:
@@ -3297,14 +3381,16 @@ void script_set_value(ScriptValueType type, int index, ScriptState* state, int v
 
     switch (type) {
     case SVT_COUNTER:
-        state->invocation->script->hdr.counters &= ~(0xFF << (8 * index));
-        state->invocation->script->hdr.counters |= value << (8 * index);
+        state->invocation->script->hdr.counters &= ~(0xFFu << LOCAL_COUNTER_SHIFT(index));
+        state->invocation->script->hdr.counters |= (unsigned int)value << LOCAL_COUNTER_SHIFT(index);
         break;
     case SVT_GL_VAR:
         script_global_var_set(index, value);
         break;
     case SVT_LC_VAR:
-        state->lc_vars[index] = value;
+        if (script_index_valid("local variable", index, 0, MAX_LOCAL_VARS)) {
+            state->lc_vars[index] = value;
+        }
         break;
     case SVT_NUMBER:
         // Should be unreachable.
@@ -3483,7 +3569,7 @@ bool script_file_create(ScriptFile** script_file_ptr)
 // 0x44C4B0
 bool script_file_destroy(ScriptFile* script_file)
 {
-    if (script_file->max_entries > 0) {
+    if (script_file->entries != NULL) {
         FREE(script_file->entries);
     }
 
@@ -3512,19 +3598,21 @@ bool cache_add(int cache_entry_id, int script_id)
 
     if (!script_file_load_hdr(stream, &hdr)) {
         tig_debug_printf("Script: cache_add: ERROR: Failed to load script variables: %d!\n", script_id);
-        // FIXME: Leaking stream.
+        tig_file_fclose(stream);
         return false;
     }
 
     if (!script_file_create(&(script_cache_entries[cache_entry_id].file))) {
         tig_debug_printf("Script: cache_add: ERROR: Failed to build script code: %d!\n", script_id);
-        // FIXME: Leaking stream.
+        tig_file_fclose(stream);
         return false;
     }
 
     if (!script_file_load_code(stream, script_cache_entries[cache_entry_id].file)) {
         tig_debug_printf("Script: cache_add: ERROR: Failed to load script code: %d!\n", script_id);
-        // FIXME: Leaking stream.
+        script_file_destroy(script_cache_entries[cache_entry_id].file);
+        script_cache_entries[cache_entry_id].file = NULL;
+        tig_file_fclose(stream);
         return false;
     }
 
@@ -3598,6 +3686,8 @@ bool script_file_load_hdr(TigFile* stream, ScriptHeader* hdr)
 // 0x44C730
 bool script_file_load_code(TigFile* stream, ScriptFile* script_file)
 {
+    int available;
+
     // CE: Read data field-by-field fixing `ScriptFile::entries` alignment/size
     // discrepancy on x64.
     if (tig_file_fread(script_file->description, sizeof(script_file->description), 1, stream) != 1
@@ -3608,10 +3698,16 @@ bool script_file_load_code(TigFile* stream, ScriptFile* script_file)
         return false;
     }
 
+    // Every entry must be present in the file.
+    available = tig_file_filelength(stream) - tig_file_ftell(stream);
+    if (script_file->num_entries < 0
+        || script_file->num_entries > available / (int)sizeof(ScriptCondition)) {
+        return false;
+    }
+
     if (script_file->num_entries > 0) {
-        script_file->entries = (ScriptCondition*)CALLOC(script_file->max_entries, sizeof(ScriptCondition));
+        script_file->entries = (ScriptCondition*)CALLOC(script_file->num_entries, sizeof(ScriptCondition));
         if (tig_file_fread(script_file->entries, sizeof(ScriptCondition), script_file->num_entries, stream) != script_file->num_entries) {
-            // FIXME: Leaks entries.
             return false;
         }
     } else {

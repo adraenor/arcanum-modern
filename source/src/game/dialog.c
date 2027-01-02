@@ -4196,7 +4196,7 @@ int filter_unknown_areas(int64_t obj, int* areas, int cnt)
     int index;
 
     for (index = 0; index < cnt; index++) {
-        if (!area_is_known(obj, areas[index])) {
+        if (area_get_name(areas[index]) != NULL && !area_is_known(obj, areas[index])) {
             areas[unknown++] = areas[index];
         }
     }

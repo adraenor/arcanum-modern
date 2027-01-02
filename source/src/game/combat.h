@@ -108,6 +108,8 @@ bool combat_companion_ai_get(void);
 bool combat_companion_ai_pending(void);
 void combat_companion_ai_set(bool enabled);
 void combat_companion_ai_sync(void);
+bool combat_has_ammo(int64_t weapon_obj, int64_t critter_obj, int* ammo_type, int* quantity, int* needed);
+void combat_out_of_ammo(int64_t attacker_obj, int64_t weapon_obj, int64_t target_obj);
 int64_t combat_input_actor(void);
 bool combat_input_ready(int64_t obj);
 bool combat_input_end_turn(int64_t expected_actor);

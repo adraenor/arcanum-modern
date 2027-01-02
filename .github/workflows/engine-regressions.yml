@@ -70,6 +70,7 @@ jobs:
             /tools/package-windows.py
             /tools/launcher/src/
             /tools/launcher-ui/window_fit.h
+            /source/third_party/sdl3_mixer/CMakeLists.txt
             /tests/
       # The headers alone: the same version that source/first_party/tig builds the game with.
       - uses: actions/checkout@v7.0.1
@@ -156,6 +157,9 @@ jobs:
       - name: Check stretched art clipping
         if: ${{ !cancelled() }}
         run: python3 tests/test_art_stretch_bounds.py
+      - name: Check that the sound library is a fixed, verified release
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_sound_library_pin.py
       - name: Check script vicinity across zoom levels
         if: ${{ !cancelled() }}
         run: python3 tests/test_script_vicinity.py

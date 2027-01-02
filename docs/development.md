@@ -418,7 +418,7 @@ Useful environment variables:
 | `ARCANUM_BUILD_DIR` | Linux build directory. |
 | `ARCANUM_MACOS_BUILD_DIR` | macOS build directory. |
 | `ARCANUM_WINDOWS_BUILD_DIR` | Windows build directory. |
-| `ARCANUM_DEPENDENCY_CACHE` | Directory containing reusable dependency source folders such as `sdl3-src`. |
+| `ARCANUM_DEPENDENCY_CACHE` | Directory containing reusable dependency source folders such as `sdl3-src`. Delete `sdl3_mixer-src` there when the required SDL_mixer version changes; other versions are refused. |
 | `CMAKE`, `PYTHON` | Tool commands used by the macOS and Windows packaging scripts. |
 | `NINJA` | Ninja executable for the Linux-to-Windows cross-build. |
 

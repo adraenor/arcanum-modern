@@ -6,6 +6,7 @@
 #include "game/party.h"
 #include "game/player.h"
 #include "game/reaction.h"
+#include "game/script.h"
 #include "game/snd.h"
 #include "game/stat.h"
 #include "game/ui.h"
@@ -315,6 +316,11 @@ int quest_dialog_line(int64_t pc_obj, int64_t npc_obj, int num)
     }
 
     state = quest_state_get(pc_obj, num);
+    if (!script_index_valid("quest", num, 1000, MAX_QUEST)
+        || state < 0
+        || state >= QUEST_STATE_COUNT) {
+        return -1;
+    }
 
     // Check if the PC has low intelligence.
     if (stat_level_get(pc_obj, STAT_INTELLIGENCE) <= LOW_INTELLIGENCE) {
@@ -339,6 +345,10 @@ int quest_state_get(int64_t pc_obj, int num)
 {
     PcQuestState pc_quest_state;
     int state;
+
+    if (!script_index_valid("quest", num, 1000, MAX_QUEST)) {
+        return QUEST_STATE_UNKNOWN;
+    }
 
     // Check if obj is not really a PC. In this case return global quest state.
     if (obj_field_int32_get(pc_obj, OBJ_F_TYPE) != OBJ_TYPE_PC) {
@@ -367,6 +377,10 @@ int quest_state_get(int64_t pc_obj, int num)
 int quest_state_set(int64_t pc_obj, int num, int state, int64_t npc_obj)
 {
     int old_state;
+
+    if (!script_index_valid("quest", num, 1000, MAX_QUEST)) {
+        return QUEST_STATE_UNKNOWN;
+    }
 
     // Obtain the current quest state.
     old_state = quest_state_get(pc_obj, num);
@@ -578,6 +592,10 @@ int quest_unbotch(int64_t obj, int num)
  */
 int quest_global_state_get(int num)
 {
+    if (!script_index_valid("quest", num, 1000, MAX_QUEST)) {
+        return 0;
+    }
+
     return quest_gstate[quest_num_to_idx(num)];
 }
 
@@ -589,6 +607,10 @@ int quest_global_state_get(int num)
 int quest_global_state_set(int num, int state)
 {
     int old_state;
+
+    if (!script_index_valid("quest", num, 1000, MAX_QUEST)) {
+        return 0;
+    }
 
     old_state = quest_gstate[quest_num_to_idx(num)];
 

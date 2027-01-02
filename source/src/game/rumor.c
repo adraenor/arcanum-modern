@@ -5,6 +5,7 @@
 #include "game/critter.h"
 #include "game/dialog_presentation.h"
 #include "game/mes.h"
+#include "game/script.h"
 #include "game/stat.h"
 #include "ui/modern_ui.h"
 
@@ -192,6 +193,10 @@ bool rumor_save(TigFile* stream)
  */
 bool rumor_qstate_get(int rumor)
 {
+    if (!script_index_valid("rumor", rumor, 1000, MAX_RUMORS)) {
+        return false;
+    }
+
     int pos = rumor_num_to_idx(rumor) / 8;
     int bit = rumor_num_to_idx(rumor) % 8;
     return ((rumor_qstate[pos] >> bit) & 1) != 0;
@@ -208,6 +213,10 @@ void rumor_qstate_set(int rumor)
 {
     int pos;
     int bit;
+
+    if (!script_index_valid("rumor", rumor, 1000, MAX_RUMORS)) {
+        return;
+    }
 
     pos = rumor_num_to_idx(rumor) / 8;
     bit = rumor_num_to_idx(rumor) % 8;
@@ -274,6 +283,10 @@ void rumor_known_set(int64_t obj, int rumor)
 {
     DateTime datetime;
 
+    if (!script_index_valid("rumor", rumor, 1000, MAX_RUMORS)) {
+        return;
+    }
+
     // Get the current game time.
     datetime = sub_45A7C0();
 
@@ -307,6 +320,10 @@ void rumor_set_known_internal(int64_t obj, int rumor, int64_t timestamp)
  */
 bool rumor_known_get(int64_t obj, int rumor)
 {
+    if (!script_index_valid("rumor", rumor, 1000, MAX_RUMORS)) {
+        return false;
+    }
+
     // Ensure the object is a player character.
     if (obj_field_int32_get(obj, OBJ_F_TYPE) != OBJ_TYPE_PC) {
         return false;

@@ -38,6 +38,7 @@ enum {OBJ_F_TYPE,OBJ_F_ITEM_WEIGHT,OBJ_F_ITEM_MAGIC_WEIGHT_ADJ,OBJ_TYPE_GOLD=9,O
 #define item_adjust_magic(item,owner,adj) (adj)
 typedef struct { int num; struct { unsigned counters; } hdr; } Script;
 static Script script = {1, {0x0201}};
+LOCAL_COUNTER_SHIFT
 #define obj_arrayfield_script_get(obj,field,index,p) (*(p)=script)
 #define obj_arrayfield_script_set(obj,field,index,p) (script=*(p))
 static struct { int cost; } magictech_spells[80];
@@ -48,7 +49,8 @@ static int charged;
 #define spell_mastery_get(obj) 0
 #define COLLEGE_FROM_SPELL(id) 0
 #define sub_450420(obj,cost,flag,spell) (charged=(cost),true)
-"""
+""".replace('LOCAL_COUNTER_SHIFT', next(line for line in
+    (root / 'game/script.c').read_text().splitlines() if line.startswith('#define LOCAL_COUNTER_SHIFT')))
 for file, name in [('critter','critter_adjust_xp_gain'), ('ai','ai_is_stronger'),
                    ('item','item_weight'), ('script','script_local_counter_get'),
                    ('script','script_local_counter_set'), ('magictech','magictech_initial_cost'),

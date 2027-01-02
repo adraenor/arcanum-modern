@@ -39,6 +39,8 @@ typedef struct { int64_t triggerer_obj,attachee_obj,extra_obj; } Invocation;
 typedef struct { Invocation* invocation; int64_t current_loop_obj,lc_objs[1]; } ScriptState;
 static int64_t obj_field_int64_get(int64_t obj,int field){assert(field==OBJ_F_LOCATION);return obj;}
 static int64_t player_get_local_pc_obj(void){return 1;}
+#define MAX_LOCAL_OBJS 1
+static bool script_index_valid(const char* kind,int index,int first,int count){(void)kind;return index>=first&&index-first<count;}
 #define object_list_followers(a,b) abort()
 #define object_list_party(a,b) abort()
 #define object_list_team(a,b) abort()

@@ -32,8 +32,9 @@ Once installation starts, wait for preparation to finish before closing it.
 ## Post-UAP hotfixes in French
 
 The [post-UAP hotfix integration](uap.md#post-uap-hotfixes) also supports a
-recognized existing French UAP overlay. Its separate launcher offer preserves the
-base installation and creates a verified backup before adding the hotfix.
+recognized existing French UAP overlay. The launcher offers the hotfix separately
+when it finds saves. It preserves the base installation and verifies the backup
+before adding the hotfix.
 Dialogue text comes from the installed French game and the existing adaptation;
 two new Magnus player responses are translated separately. Conditions, actions,
 voice references and travel coordinates retain the hotfix values. The French

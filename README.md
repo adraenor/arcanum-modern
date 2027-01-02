@@ -131,7 +131,9 @@ To uninstall a pack, press the bin in its row and confirm with **Remove**. The o
 ### Manually installed translations
 
 These settings apply only to translations installed outside the launcher.
-If a patch is incompatible with your translation, do not install it. **Play** starts the game without it.
+Check compatibility with [UAP and Hotfixes](#unofficial-arcanum-patch-uap)
+before using a manual translation. The launcher installs these patches
+automatically on supported installations without saves.
 
 Close the game. Open or create `modern-ui/settings.ini` in the game folder.
 Keep a single `GameEncoding` line with no section header. Use plain text

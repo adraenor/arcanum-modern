@@ -17,9 +17,9 @@ is being downloaded or installed.
 
 - **News** shows the five latest stable releases, grouped by version. The launcher always opens it.
 - **Improvements** has a card for the HD files and one for UAP or its Hotfixes. A red
-  number on the tab counts the cards that ask something. The tab opens by itself only for an
-  installation or a failure, and not while you write a feedback. Both cards ask at the same
-  time, in any order.
+  number on the tab counts the cards awaiting a decision. Save conversion,
+  installations and failures can open this tab automatically. The launcher
+  keeps **Feedbacks** open while you write.
 - **Feedbacks** is described below.
 
 On a large screen the window opens at 1170 × 806 instead of 900 × 620, except in the game
@@ -117,14 +117,12 @@ question at a time, and the game does not start by itself until it is answered.
 
 ## UAP and Hotfix preparation
 
-Before starting the game, the launcher checks for an optional UAP 2.0.2 Base +
-Race Mod installation or UAP Hotfixes 1.2.0. Nothing is installed without an explicit choice,
-and an offer does not hold the game. Skipping a Renaissance
-update does not skip this check. Closing an unanswered offer does not remember
-a refusal. A failed preparation leaves manual game startup available. When you open
-**Improvements**, the launcher also finds out what was refused before or is installed already.
+The [campaign check](#answers-to-the-improvements) runs even when you skip a
+Renaissance update. On an existing UAP installation with saves, the launcher
+offers missing Hotfixes 1.2.0 separately. Closing an unanswered offer leaves
+the decision open. If preparation fails, you can retry in **Improvements**.
 
-The bundled UAP helper detects the game edition and preserves existing choices.
+The bundled UAP helper detects the game edition and checks for conflicting files.
 It downloads the UAP installer and the Hotfixes ZIP from the Renaissance CDN.
 If a download fails or its size or SHA-256 checksum differs from the expected
 value, the helper retries that file once from GitHub using the same checks.

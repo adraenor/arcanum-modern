@@ -59,7 +59,7 @@ They restore companion travelogues, correct dialogue conditions and training,
 repair the Great Helm and Morning Star Perfume, and adjust travel locations and
 the Torin Quarry map. See the [author’s complete changelog](https://github.com/Dergash/arcanum-uap-hotfixes/blob/1.2.0/CHANGELOG.md).
 
-Recognized existing UAP 2.0.2 installations receive a separate installation offer
+Recognized existing UAP 2.0.2 installations with saves receive a separate installation offer
 in the launcher. Renaissance verifies the CE ZIP (about 1.1 MB) and both data
 archives against pinned SHA-256 checksums. This installs data only, without a replacement executable
 or `dinput.dll`. English uses the original hotfix text. French reuses the

@@ -1,4 +1,5 @@
 use crate::{PackUpdate, Phase, View};
+use crate::update::UpdateCheckIssue;
 use std::collections::HashMap;
 use std::sync::RwLock;
 
@@ -141,6 +142,22 @@ fn window_fallback(language: &str, en: &str) -> Option<&'static str> {
             "Wenn du jetzt spielst, wartet eine neue Version bis zum nächsten Start.", "Jeśli zagrasz teraz, nowa wersja zaczeka do następnego uruchomienia.", "今すぐ始めると、新しいバージョンは次回の起動時に適用されます。",
         ],
         "Try again" => ["Повторить", "Повторити", "Riprova", "Erneut versuchen", "Spróbuj ponownie", "再試行"],
+        "GitHub is limiting update checks. Try again later, or play now." => [
+            "GitHub ограничил проверку обновлений. Попробуйте позже или играйте сейчас.",
+            "GitHub обмежив перевірку оновлень. Спробуйте пізніше або грайте зараз.",
+            "GitHub limita la verifica degli aggiornamenti. Riprova più tardi o gioca ora.",
+            "GitHub begrenzt die Update-Prüfung. Versuche es später erneut oder spiele jetzt.",
+            "GitHub ogranicza sprawdzanie aktualizacji. Spróbuj później lub graj teraz.",
+            "GitHubの更新確認が制限されています。後で再試行するか、今すぐプレイできます。",
+        ],
+        "GitHub update check unavailable. Try again later, or play now." => [
+            "Проверка обновлений через GitHub недоступна. Попробуйте позже или играйте сейчас.",
+            "Перевірка оновлень через GitHub недоступна. Спробуйте пізніше або грайте зараз.",
+            "Verifica degli aggiornamenti su GitHub non disponibile. Riprova più tardi o gioca ora.",
+            "Update-Prüfung über GitHub nicht verfügbar. Versuche es später erneut oder spiele jetzt.",
+            "Sprawdzanie aktualizacji na GitHubie niedostępne. Spróbuj później lub graj teraz.",
+            "GitHubで更新を確認できません。後で再試行するか、今すぐプレイできます。",
+        ],
         "The game is open." => [
             "Игра уже открыта.", "Гра вже відкрита.", "Il gioco è aperto.",
             "Das Spiel läuft bereits.", "Gra jest już uruchomiona.", "ゲームは起動中です。",
@@ -452,6 +469,10 @@ fn spanish(en: &str) -> &str {
         "Update check unavailable. You can still play." => {
             "No se pudo buscar actualizaciones. Puedes jugar."
         }
+        "GitHub is limiting update checks. Try again later, or play now." =>
+            "GitHub limita la búsqueda de actualizaciones. Inténtalo más tarde o juega ahora.",
+        "GitHub update check unavailable. Try again later, or play now." =>
+            "No se pudo buscar actualizaciones en GitHub. Inténtalo más tarde o juega ahora.",
         "Update unavailable. Your previous version is preserved." => {
             "Actualización no disponible. Se conserva la versión anterior."
         }
@@ -698,10 +719,20 @@ pub fn status_text(v: &View, language: &str) -> String {
             "Prêt à jouer avec la version installée.",
             "Ready to play the installed version.",
         ),
-        Phase::Offline => tr(
-            "Vérification indisponible. Vous pouvez jouer.",
-            "Update check unavailable. You can still play.",
-        ),
+        Phase::Offline => match v.update_check_issue {
+            UpdateCheckIssue::GithubRateLimited => tr(
+                "GitHub limite les vérifications. Réessayez plus tard ou jouez maintenant.",
+                "GitHub is limiting update checks. Try again later, or play now.",
+            ),
+            UpdateCheckIssue::GithubUnavailable => tr(
+                "Vérification GitHub indisponible. Réessayez plus tard ou jouez maintenant.",
+                "GitHub update check unavailable. Try again later, or play now.",
+            ),
+            UpdateCheckIssue::Other => tr(
+                "Vérification indisponible. Vous pouvez jouer.",
+                "Update check unavailable. You can still play.",
+            ),
+        },
         Phase::UpdateFailed => tr(
             "Mise à jour impossible. Version précédente conservée.",
             "Update unavailable. Your previous version is preserved.",

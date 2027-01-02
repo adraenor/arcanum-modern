@@ -201,14 +201,122 @@ fn redirect(base: &Url, location: &str) -> Result<Url> {
     Ok(u)
 }
 
+/// This is the reason for an Offline update check, not a new job or phase.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum UpdateCheckIssue {
+    #[default]
+    Other,
+    GithubRateLimited,
+    GithubUnavailable,
+}
+
+#[derive(Debug)]
+struct GithubCheckFailure {
+    issue: UpdateCheckIssue,
+    detail: String,
+}
+impl std::fmt::Display for GithubCheckFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "GitHub update API: {}", self.detail)
+    }
+}
+impl std::error::Error for GithubCheckFailure {}
+
+fn github_status_issue(status: u16, remaining: Option<&str>, retry: Option<&str>) -> UpdateCheckIssue {
+    match status {
+        429 => UpdateCheckIssue::GithubRateLimited,
+        403 if remaining.is_some_and(|value| value.trim() == "0")
+            || retry.is_some_and(|value| value.trim().parse::<u64>().is_ok()) =>
+            UpdateCheckIssue::GithubRateLimited,
+        500..=599 => UpdateCheckIssue::GithubUnavailable,
+        _ => UpdateCheckIssue::Other,
+    }
+}
+
+fn github_transport_issue(kind: ureq::ErrorKind) -> UpdateCheckIssue {
+    match kind {
+        ureq::ErrorKind::Dns | ureq::ErrorKind::ConnectionFailed | ureq::ErrorKind::Io =>
+            UpdateCheckIssue::GithubUnavailable,
+        _ => UpdateCheckIssue::Other,
+    }
+}
+
+fn request_error(github: bool, error: ureq::Error) -> anyhow::Error {
+    if github {
+        let (issue, detail) = match &error {
+            ureq::Error::Status(status, response) => (
+                github_status_issue(*status, response.header("X-RateLimit-Remaining"), response.header("Retry-After")),
+                format!("HTTP {status}"),
+            ),
+            ureq::Error::Transport(transport) => (
+                github_transport_issue(transport.kind()),
+                format!("transport {:?}", transport.kind()),
+            ),
+        };
+        if issue != UpdateCheckIssue::Other {
+            return GithubCheckFailure { issue, detail }.into();
+        }
+    }
+    error.into()
+}
+
+// Only explicit network I/O failures indicate unavailability. Decoder and
+// framing errors (including malformed gzip and ambiguous EOF) are generic.
+fn response_read_error(github: bool, error: std::io::Error) -> anyhow::Error {
+    use std::io::ErrorKind;
+    if github && matches!(error.kind(),
+        ErrorKind::TimedOut | ErrorKind::WouldBlock | ErrorKind::ConnectionReset
+        | ErrorKind::ConnectionAborted | ErrorKind::NotConnected
+        | ErrorKind::ConnectionRefused | ErrorKind::BrokenPipe)
+    {
+        GithubCheckFailure {
+            issue: UpdateCheckIssue::GithubUnavailable,
+            detail: "response read failed".into(),
+        }.into()
+    } else {
+        error.into()
+    }
+}
+
+fn request_timeout(github: bool) -> anyhow::Error {
+    if github {
+        GithubCheckFailure {
+            issue: UpdateCheckIssue::GithubUnavailable,
+            detail: "request timed out".into(),
+        }.into()
+    } else {
+        anyhow::anyhow!("request timed out")
+    }
+}
+
+/// Keep diagnostics useful without writing response bodies, signed URLs or headers.
+fn check_diagnostic(error: &anyhow::Error, github: bool) -> String {
+    if github {
+        if let Some(failure) = error.downcast_ref::<GithubCheckFailure>() {
+            return failure.to_string();
+        }
+    }
+    if let Some(error) = error.downcast_ref::<ureq::Error>() {
+        return match error {
+            ureq::Error::Status(status, _) => format!("update check HTTP {status}"),
+            ureq::Error::Transport(transport) => format!("update check transport {:?}", transport.kind()),
+        };
+    }
+    if error.downcast_ref::<serde_json::Error>().is_some() {
+        return "update check: invalid metadata JSON".into();
+    }
+    "update check: source or response unavailable or invalid".into()
+}
+
 fn get(url: &str, deadline: Instant) -> Result<ureq::Response> {
     let mut url = Url::parse(url)?;
     ensure!(url.scheme() == "https", "HTTPS required");
     let client = ureq::AgentBuilder::new().redirects(0).build();
     for _ in 0..=5 {
+        let github = url.host_str() == Some("api.github.com");
         let left = deadline
             .checked_duration_since(Instant::now())
-            .context("request timed out")?;
+            .ok_or_else(|| request_timeout(github))?;
         let response = client
             .get(url.as_str())
             .timeout(left)
@@ -224,7 +332,7 @@ fn get(url: &str, deadline: Instant) -> Result<ureq::Response> {
                     "*/*"
                 },
             )
-            .call()?;
+            .call().map_err(|error| request_error(github, error))?;
         match response.status() {
             200 => return Ok(response),
             301 | 302 | 303 | 307 | 308 => {
@@ -251,6 +359,8 @@ fn stream(
 ) -> Result<()> {
     ensure!(!cancelled(), "cancelled");
     let deadline = Instant::now() + timeout;
+    // GitHub API redirects are restricted to its own origin by redirect().
+    let github = Url::parse(url).ok().is_some_and(|url| url.host_str() == Some("api.github.com"));
     let url = url.to_owned();
     let (tx, rx) = mpsc::sync_channel(2);
     loading.begin(0);
@@ -263,7 +373,7 @@ fn stream(
             let mut reader = response.into_reader().take(limit + 1);
             let mut buf = [0; 65536];
             loop {
-                let n = reader.read(&mut buf)?;
+                let n = reader.read(&mut buf).map_err(|error| response_read_error(github, error))?;
                 if n == 0 || tx.send(Ok(buf[..n].to_vec())).is_err() {
                     break;
                 }
@@ -277,7 +387,7 @@ fn stream(
         ensure!(!cancelled(), "cancelled");
         let left = deadline
             .checked_duration_since(Instant::now())
-            .context("request timed out")?;
+            .ok_or_else(|| request_timeout(github))?;
         let chunk = match rx.recv_timeout(left.min(Duration::from_millis(50))) {
             Ok(result) => result?,
             Err(mpsc::RecvTimeoutError::Timeout) => continue,
@@ -333,6 +443,10 @@ impl App {
         timeout: Duration,
         consume: impl FnMut(&[u8]) -> Result<()>,
     ) -> Result<()> {
+        #[cfg(test)]
+        if let Some(issue) = self.update_check_failures.get(url) {
+            return Err(GithubCheckFailure { issue: *issue, detail: "fixture".into() }.into());
+        }
         #[cfg(test)]
         if !self.responses.is_empty() {
             let bytes = self.responses.get(url).context("unexpected test request")?;
@@ -432,7 +546,7 @@ impl App {
                 )?)?;
                 ensure!(release.stable(), "not a published stable release");
                 let history = self.history(api).unwrap_or_else(|e| {
-                    self.record(format!("release history: {e}"));
+                    self.record(format!("release history: {}", check_diagnostic(&e, true)));
                     let old = load_history(&self.root);
                     if old.is_empty() {
                         cached_release(&self.root).into_iter().collect()
@@ -474,7 +588,23 @@ impl App {
         Ok(release)
     }
 
+    // The diagnostic may block on local I/O. Publish under the same state
+    // mutex used by cancel(), so cancellation during logging wins.
+    fn finish_update_check_failure(&self, issue: UpdateCheckIssue, record: impl FnOnce()) {
+        record();
+        self.set(|v| {
+            if self.cancelled() {
+                v.phase = Phase::Skipped;
+                v.update_check_issue = UpdateCheckIssue::Other;
+            } else {
+                v.phase = Phase::Offline;
+                v.update_check_issue = issue;
+            }
+        });
+    }
+
     pub fn update(&self) {
+        self.set(|v| v.update_check_issue = UpdateCheckIssue::Other);
         if let Err(e) = recover_install(&self.root) {
             self.record(e);
             self.set_phase(Phase::RecoveryFailed);
@@ -500,12 +630,18 @@ impl App {
         let release = match self.latest() {
             Ok(r) => r,
             Err(e) => {
-                self.record(e);
-                self.set_phase(if self.cancelled() {
-                    Phase::Skipped
+                if self.cancelled() {
+                    self.set_phase(Phase::Skipped);
                 } else {
-                    Phase::Offline
-                });
+                    // A CDN discovery or directory-feed failure must not be called a GitHub outage.
+                    let github = self.source.get().is_some_and(|source| matches!(&source.feed, Feed::Github { .. }));
+                    let issue = if github {
+                        e.downcast_ref::<GithubCheckFailure>().map_or(UpdateCheckIssue::Other, |failure| failure.issue)
+                    } else {
+                        UpdateCheckIssue::Other
+                    };
+                    self.finish_update_check_failure(issue, || self.record(check_diagnostic(&e, github)));
+                }
                 return;
             }
         };
@@ -622,6 +758,181 @@ pub fn community_notice(language: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn github_update_check_classifies_only_confirmed_responses() -> Result<()> {
+        use UpdateCheckIssue::*;
+        // 403 alone means forbidden, not necessarily a rate limit.
+        for (status, remaining, retry, expected) in [
+            (403, None, None, Other),
+            (403, Some("1"), None, Other),
+            (403, Some("0"), None, GithubRateLimited),
+            (403, None, Some("60"), GithubRateLimited),
+            (403, None, Some("not a delay"), Other),
+            (429, None, None, GithubRateLimited),
+            (500, None, None, GithubUnavailable),
+            (503, None, None, GithubUnavailable),
+            (404, None, None, Other),
+            (401, None, None, Other),
+        ] {
+            assert_eq!(github_status_issue(status, remaining, retry), expected);
+        }
+        // Exercise the same ureq mapping used by get(), with a real parsed header.
+        let response: ureq::Response = "HTTP/1.1 403 Forbidden\r\nX-RateLimit-Remaining: 0\r\nContent-Length: 0\r\n\r\n".parse()?;
+        let error = request_error(true, ureq::Error::Status(403, response));
+        assert_eq!(error.downcast_ref::<GithubCheckFailure>().unwrap().issue, GithubRateLimited);
+        let response = ureq::Response::new(503, "unavailable", "private response body")?;
+        let error = request_error(false, ureq::Error::Status(503, response));
+        assert!(error.downcast_ref::<GithubCheckFailure>().is_none()); // CDN is not the GitHub API
+        assert_eq!(check_diagnostic(&error, false), "update check HTTP 503");
+        assert!(!check_diagnostic(&error, false).contains("private"));
+        let error = request_error(true, ureq::Error::from(std::io::Error::new(std::io::ErrorKind::TimedOut, "private URL")));
+        assert_eq!(error.downcast_ref::<GithubCheckFailure>().unwrap().issue, GithubUnavailable);
+        assert!(!check_diagnostic(&error, true).contains("private"));
+        assert_eq!(github_transport_issue(ureq::ErrorKind::InvalidUrl), Other);
+        assert_eq!(github_transport_issue(ureq::ErrorKind::ProxyUnauthorized), Other);
+        assert_eq!(request_timeout(true).downcast_ref::<GithubCheckFailure>().unwrap().issue, GithubUnavailable);
+        assert!(request_timeout(false).downcast_ref::<GithubCheckFailure>().is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn github_update_check_retry_recovers_and_cancellation_is_not_offline() -> Result<()> {
+        use UpdateCheckIssue::*;
+        let _labels = TEST_LABELS.lock().unwrap();
+        let latest = "https://api.github.com/repos/adraenor/arcanum-modern/releases/latest";
+        let history = "https://api.github.com/repos/adraenor/arcanum-modern/releases?per_page=30&page=1";
+        for issue in [GithubRateLimited, GithubUnavailable] {
+            let tmp = tempfile::tempdir()?;
+            let mut app = App::new(tmp.path().into(), vec![], false);
+            let original = app.snapshot().installed;
+            {
+                let fixture = Arc::get_mut(&mut app).unwrap();
+                fixture.responses.insert(LOCATION.into(), crate::source::GITHUB_FIXTURE.to_vec());
+                fixture.update_check_failures.insert(latest.into(), issue);
+            }
+            app.update();
+            assert_eq!(app.phase(), Phase::Offline);
+            assert_eq!(app.snapshot().update_check_issue, issue);
+            assert_eq!(app.snapshot().installed, original);
+            app.set(|v| v.ready = true); // the existing preparation worker has completed
+            assert_eq!(app.snapshot().again().map(|again| again.command()), Some("again:start"));
+            let (warning, first, second) = crate::window::status_lines(&app.snapshot(), "en", false, false);
+            assert!(warning && first.contains("GitHub") && second.contains("Try again later") && second.contains("play now"));
+            app.try_again("again:start");
+            assert_eq!(app.phase(), Phase::Checking);
+            assert!(app.snapshot().start_again);
+            assert!(app.snapshot().again().is_none());
+            let state = app.snapshot();
+            app.try_again("again:start");
+            assert_eq!(app.snapshot(), state); // no second retry while busy
+            {
+                let fixture = Arc::get_mut(&mut app).unwrap();
+                fixture.update_check_failures.clear();
+                fixture.responses.insert(latest.into(), serde_json::to_vec(&json!({
+                    "tag_name":format!("v{BUILD_VERSION}"),"published_at":"today","body":"fixture"
+                }))?);
+                fixture.responses.insert(history.into(), b"[]".to_vec());
+            }
+            app.update();
+            assert_eq!(app.phase(), Phase::Current);
+            assert_eq!(app.snapshot().update_check_issue, Other);
+            assert_eq!(app.snapshot().installed, original);
+        }
+        let tmp = tempfile::tempdir()?;
+        let mut app = App::new(tmp.path().into(), vec![], false);
+        {
+            let fixture = Arc::get_mut(&mut app).unwrap();
+            fixture.responses.insert(LOCATION.into(), crate::source::GITHUB_FIXTURE.to_vec());
+            fixture.update_check_failures.insert(latest.into(), GithubRateLimited);
+        }
+        app.cancel_update.store(true, Ordering::Release);
+        app.update();
+        assert_eq!(app.phase(), Phase::Skipped);
+        assert_eq!(app.snapshot().update_check_issue, Other);
+        Ok(())
+    }
+
+    #[test]
+    fn github_update_check_unknown_source_and_invalid_json_remain_generic() -> Result<()> {
+        let latest = "https://api.github.com/repos/adraenor/arcanum-modern/releases/latest";
+        let tmp = tempfile::tempdir()?;
+        let mut app = App::new(tmp.path().into(), vec![], false);
+        {
+            let fixture = Arc::get_mut(&mut app).unwrap();
+            fixture.responses.insert(LOCATION.into(), crate::source::GITHUB_FIXTURE.to_vec());
+            fixture.responses.insert(latest.into(), b"invalid JSON".to_vec());
+        }
+        app.update();
+        assert_eq!(app.phase(), Phase::Offline);
+        assert_eq!(app.snapshot().update_check_issue, UpdateCheckIssue::Other);
+        // Even a typed fixture error on CDN discovery is not evidence that the GitHub feed failed.
+        let tmp = tempfile::tempdir()?;
+        let mut app = App::new(tmp.path().into(), vec![], false);
+        Arc::get_mut(&mut app).unwrap().update_check_failures.insert(LOCATION.into(), UpdateCheckIssue::GithubUnavailable);
+        app.update();
+        assert_eq!(app.phase(), Phase::Offline);
+        assert_eq!(app.snapshot().update_check_issue, UpdateCheckIssue::Other);
+        Ok(())
+    }
+
+    #[test]
+    fn github_update_check_cancel_during_diagnostic_wins() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let app = App::new(tmp.path().into(), vec![], false);
+        assert!(!app.cancelled());
+        app.finish_update_check_failure(UpdateCheckIssue::GithubRateLimited, || {
+            // Exactly after error classification and before failure publication,
+            // simulate cancellation while the synchronous diagnostic is pending.
+            app.cancel();
+        });
+        assert_eq!(app.phase(), Phase::Skipped);
+        assert_eq!(app.snapshot().update_check_issue, UpdateCheckIssue::Other);
+        Ok(())
+    }
+
+    #[test]
+    fn github_update_check_response_decode_error_remains_generic() -> Result<()> {
+        use std::io::ErrorKind;
+        // ureq's actual gzip reader rejects a complete, malformed header.
+        let response: ureq::Response = "HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: 16\r\n\r\nnot-a-gzip-body!".parse()?;
+        let mut reader = response.into_reader();
+        let mut buffer = Vec::new();
+        let error = reader.read_to_end(&mut buffer).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidInput);
+        assert!(response_read_error(true, error).downcast_ref::<GithubCheckFailure>().is_none());
+        for kind in [ErrorKind::InvalidData, ErrorKind::UnexpectedEof, ErrorKind::Other] {
+            assert!(response_read_error(true, std::io::Error::from(kind)).downcast_ref::<GithubCheckFailure>().is_none());
+        }
+        for kind in [ErrorKind::TimedOut, ErrorKind::ConnectionReset] {
+            let err = response_read_error(true, std::io::Error::from(kind));
+            assert_eq!(err.downcast_ref::<GithubCheckFailure>().unwrap().issue, UpdateCheckIssue::GithubUnavailable);
+            assert!(response_read_error(false, std::io::Error::from(kind)).downcast_ref::<GithubCheckFailure>().is_none());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn github_update_check_localized_status_lines() {
+        let _labels = TEST_LABELS.lock().unwrap();
+        for language in ["en", "fr", "es", "ru", "uk", "it", "de", "pl", "ja"] {
+            let v = View {
+                phase: Phase::Offline,
+                update_check_issue: UpdateCheckIssue::GithubRateLimited,
+                ..Default::default()
+            };
+            let limited = crate::text::status_text(&v, language);
+            let (first, second) = crate::window::sentences(&limited);
+            assert!(first.contains("GitHub") && !second.is_empty(), "{language}: {limited}");
+            let unavailable = crate::text::status_text(&View {
+                update_check_issue: UpdateCheckIssue::GithubUnavailable,
+                ..v
+            }, language);
+            let (first, second) = crate::window::sentences(&unavailable);
+            assert!(first.contains("GitHub") && !second.is_empty(), "{language}: {unavailable}");
+            assert_ne!(limited, unavailable);
+        }
+    }
 
     #[test]
     fn stable_versions_only() {

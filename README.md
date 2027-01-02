@@ -62,6 +62,8 @@ Download the [installer](https://github.com/adraenor/arcanum-modern/releases/lat
   with adjustable XP gain and an optional level cap.
 - Three rotating autosaves before and after combat and before eligible area
   transitions
+- Quick saves that keep a history instead of overwriting each other, and periodic
+  saves while you play, with adjustable counts and interval
 - Journal search, quest filters, favorites, quest tracking, and personal map notes.
 - Zoomable local maps with exploration fog, localized labels, every place you have found in town, and route planning without a waypoint limit.
 - Longer-distance pathfinding for zoomed-out movement and local-map routes with fewer automatic waypoints.
@@ -439,15 +441,23 @@ are stored with your next save. Older saves start uncapped at 100% XP gain.
 | `modules/<module>/Save/` | Default save directory for each campaign |
 
 You can edit the suggested area name and timestamp when creating a save.
-In **Options → Game → Save directory**, choose where Renaissance stores manual
+In **Options → Saves → Save directory**, choose where Renaissance stores manual
 saves and autosaves. You can move existing saves or leave them in their current
 folder. Each campaign has its own subfolder. Choose **Default location** to
 return to the game's save folders. If filenames conflict, the move stops and
 the original saves stay available.
 
 Autosaves run when the game permits saving; dialogue, menus and some transitions
-can defer or skip them. Notebook files are independent of saves: loading an
-older save does not restore older notes. Keep both when moving an installation.
+can defer or skip them. In **Options → Saves**, choose how many quick saves (F7)
+to keep, how often to save while you play, and how many of those periodic saves
+to keep. Each kind rotates separately: by default 10 quick saves, 12 periodic saves
+10 minutes apart and 3 autosaves, up to 50 of the first two kinds. Only time spent
+playing counts, and a periodic save waits until combat and dialogue are over. The
+page also shows how much disk space the campaign's saves use. F8 loads your latest
+quick save (F7), never an automatic one; the load menu lists them all.
+
+Notebook files are independent of saves: loading an older save does not restore
+older notes. Keep both when moving an installation.
 
 In **Options → Game**, **Companion auto-pickup** controls whether companions
 spontaneously collect items and search junk piles. It is enabled by default;

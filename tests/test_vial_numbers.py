@@ -85,19 +85,18 @@ int main(int argc,char** argv)
     assert(!fseek(file,0,SEEK_END));long bytes=ftell(file);assert(bytes>0);rewind(file);
     unsigned char* font=malloc((size_t)bytes);assert(font && fread(font,1,(size_t)bytes,file)==(size_t)bytes);fclose(file);
     book_font_data=font;assert(make_font(&fonts[0],font,20));
-    /* Short numbers as always. */
-    check(46,46,30,30,"46 / 46","30 / 30");check(-5,46,0,30,"-5 / 46","0 / 30");check(99,99,99,99,"99 / 99","99 / 99");
-    float shortest=drawn;
-    /* One long number is enough: the two sides always look alike. */
-    check(128,164,46,46,"128","46");check(46,46,97,112,"46","97");check(140,164,97,112,"140","97");check(100,100,99,99,"100","99");
-    /* The maximum decides, so that nothing changes its form during a fight. */
-    check(99,164,7,46,"99","7");check(-12,164,-3,46,"-12","-3");
-    for(int maximum=100;maximum<=9999;maximum=maximum*3+1) {
+    /* The size that "99 / 99" had when both numbers stood there. */
+    bottom_bar_number("99 / 99",bottom_bar_rect(37,371,92,43));float before=drawn;plaques=0;
+    check(46,46,30,30,"46","30");check(-5,46,0,30,"-5","0");check(8,46,128,164,"8","128");
+    float full=drawn;
+    /* Up to three digits the size never changes. Longer numbers are still larger than before. */
+    for(int maximum=1;maximum<=9999;maximum=maximum*3+1) {
         char alone[16];snprintf(alone,sizeof(alone),"%d",maximum);
-        check(maximum,maximum,maximum,maximum,alone,alone);assert(drawn>=shortest);
+        check(maximum,maximum,maximum,maximum,alone,alone);
+        assert(maximum<1000?drawn==full:drawn>before);
     }
     free(font);
-    puts("PASS: health and fatigue stay readable with three digits, and the vial still tells both numbers");
+    puts("PASS: health and fatigue show the current value at full size, and pointing at the vial tells both numbers");
 }
 """
 with tempfile.TemporaryDirectory(prefix="arcanum-vial-") as directory:

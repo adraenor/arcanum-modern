@@ -143,7 +143,7 @@ async function makeLook(names, fitted, pictures) {
     still.push({ panel: id, step: 0, picture, left: -edge, top: -edge }); if (!fitted) continue;
     const top = name === 'top', scale = top ? FINE / U : PX;
     /* the faces lie in their collars while the light is drawn */
-    const rounds = top ? [['face_blank', ...tp(39, 45)]] : FACES.map((n, i) => [n, BUTTONS[i][0] + T.dx, BUTTONS[i][1] + T.dy]), r = (top ? 30 * TOP * U * ROUND.face : 34.4 * WIDE.face) * scale;
+    const rounds = top ? [['face_blank', ...tp(39, 45)]] : FACES.map((n, i) => [n, BUTTONS[i][0] + T.dx, BUTTONS[i][1] + T.dy]), r = (top ? 30 * TOP * U * ROUND.face : WHEEL * WIDE.face) * scale;
     /* Each step is drawn with what is there by then and no more, or a lamp would light a root that has not grown yet.
      * Where a further step leaves the light as it was and adds nothing in its place, its picture lasts longer. */
     const plain = [T.z, T.id, T.parts, OX, OY], layers = {};

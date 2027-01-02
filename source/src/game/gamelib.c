@@ -348,6 +348,7 @@ bool gamelib_init(GameInitInfo* init_info)
     settings_register(&settings, MODERN_QUICK_SAVES_KEY, "10", NULL);
     settings_register(&settings, MODERN_PERIODIC_MINUTES_KEY, "10", NULL);
     settings_register(&settings, MODERN_PERIODIC_SAVES_KEY, "12", NULL);
+    settings_register(&settings, MODERN_ARRIVAL_SAVES_KEY, "1", NULL);
     settings_register(&settings, MODERN_SUBTITLES_KEY, "1", NULL);
     settings_register(&settings, MODERN_TRANSPARENT_DIALOGUE_KEY, "0", NULL);
     difficulty_changed();
@@ -1701,6 +1702,13 @@ void gamelib_savelist_sort(GameSaveList* save_list, GameSaveListOrder order, boo
     FREE(entries);
 }
 
+/* Listed before the player's own saves. Arrival saves are kept for good, so
+ * they take their place by date instead of burying the manual ones. */
+static bool gamelib_savelist_is_autosave(const char* name)
+{
+    return SDL_toupper(name[4]) == 'A' || (modern_autosave_is_slot(name) && !modern_arrival_is_slot(name));
+}
+
 // 0x403D40
 int game_save_entry_compare_by_date(const void* va, const void* vb)
 {
@@ -1708,8 +1716,8 @@ int game_save_entry_compare_by_date(const void* va, const void* vb)
     const GameSaveEntry* b = (const GameSaveEntry*)vb;
 
     if (gamelib_savelist_sort_check_autosave) {
-        bool a_auto = SDL_toupper(a->path[4]) == 'A' || modern_autosave_is_slot(a->path);
-        bool b_auto = SDL_toupper(b->path[4]) == 'A' || modern_autosave_is_slot(b->path);
+        bool a_auto = gamelib_savelist_is_autosave(a->path);
+        bool b_auto = gamelib_savelist_is_autosave(b->path);
         if (a_auto != b_auto) return a_auto ? -1 : 1;
     }
 

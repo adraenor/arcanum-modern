@@ -64,6 +64,7 @@ Download the [installer](https://github.com/adraenor/arcanum-modern/releases/lat
   transitions
 - Quick saves that keep a history instead of overwriting each other, and periodic
   saves while you play, with adjustable counts and interval
+- Arrival saves that keep your first and latest visit to every town, mine or ruin.
 - Journal search, quest filters, favorites, quest tracking, and personal map notes.
 - Zoomable local maps with exploration fog, localized labels, every place you have found in town, and route planning without a waypoint limit.
 - Longer-distance pathfinding for zoomed-out movement and local-map routes with fewer automatic waypoints.
@@ -455,6 +456,12 @@ to keep. Each kind rotates separately: by default 10 quick saves, 12 periodic sa
 playing counts, and a periodic save waits until combat and dialogue are over. The
 page also shows how much disk space the campaign's saves use. F8 loads your latest
 quick save (F7), never an automatic one; the load menu lists them all.
+
+The game also saves when you reach a place on your map, such as a town, mine or
+ruin. Each character keeps two of these per place: the first arrival, never
+replaced, and the latest one. Other saves do not replace them. Delete those you
+no longer need in the load menu, or turn off **Arrival saves** in
+**Options → Saves**.
 
 Notebook files are independent of saves: loading an older save does not restore
 older notes. Keep both when moving an installation.

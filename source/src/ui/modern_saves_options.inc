@@ -47,6 +47,11 @@ static void draw_saves_options(float x, float y, float w)
     y = saves_note(x, y, w, tr("Avant et après les combats, et avant les changements de zone.",
         "Before and after combat, and before changing areas."));
 
+    option_row(x, y, w, tr("Sauvegardes d’arrivée", "Arrival saves"), true);
+    option_button(option_control(x, y, w, MENU_VALUE), ARRIVAL_SAVES_ACTION, option_yes_no(settings_get_value(&settings, MODERN_ARRIVAL_SAVES_KEY) != 0), false, true);
+    y = saves_note(x, y, w, tr("Dans chaque lieu, garde votre premier et votre dernier passage.",
+        "Keeps your first and latest arrival in each place."));
+
     option_row(x, y, w, tr("Dossier des sauvegardes", "Save directory"), true);
     option_button(option_control(x, y, w, MENU_VALUE), 448, tr("Modifier…", "Change…"), false, !tig_net_is_active());
     const double megabyte = 1024.0 * 1024.0;
@@ -73,6 +78,9 @@ static bool saves_options_action(int action)
     switch (action) {
     case 447:
         settings_set_value(&settings, MODERN_AUTOSAVE_KEY, !settings_get_value(&settings, MODERN_AUTOSAVE_KEY));
+        break;
+    case ARRIVAL_SAVES_ACTION:
+        settings_set_value(&settings, MODERN_ARRIVAL_SAVES_KEY, !settings_get_value(&settings, MODERN_ARRIVAL_SAVES_KEY));
         break;
     case QUICK_SAVES_ACTION:
     case QUICK_SAVES_ACTION + 1:

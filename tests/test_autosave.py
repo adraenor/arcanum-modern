@@ -2,104 +2,12 @@
 """Run the autosave controller against an engine/filesystem fault-injection harness."""
 from pathlib import Path
 import os
-import re
 import subprocess
 import tempfile
 
+from autosave_fixture import CONTROLLER
+
 ROOT = Path(__file__).resolve().parents[1]
-source = (ROOT / 'source/src/game/modern_autosave.c').read_text()
-source = source[source.index('#define AUTOSAVE_GENERATIONS'):]
-header = (ROOT / 'source/src/game/modern_autosave.h').read_text()
-harness = r'''
-#define _POSIX_C_SOURCE 200809L
-#include <assert.h>
-#include <stdbool.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <stdarg.h>
-#include <strings.h>
-#define TIG_MAX_PATH 260
-#define OBJ_HANDLE_NULL 0
-#define INTGAME_MODE_MAIN 0
-typedef unsigned tig_timestamp_t;
-typedef struct {char path[TIG_MAX_PATH];size_t size;} TigFileInfo;
-typedef struct {unsigned count;TigFileInfo* entries;} TigFileList;
-typedef struct {unsigned count;char** names;} GameSaveList;
-typedef struct {int num;char* str;} MesFileEntry;
-static char files[256][TIG_MAX_PATH];
-static int file_count,write_count,rename_count,fail_rename,fail_save;
-static int save_failure_messages;
-static bool persistent=true;
-static void SDL_Delay(int ms){assert(ms==25);}
-static void mainmenu_ui_feedback_saving_failed(void){save_failure_messages++;}
-static bool tutorial,network;
-static bool tig_net_is_active(void){return network;}
-static int settings,autosave_enabled=1,quick_saves=5,periodic_minutes,periodic_saves=4;
-static int settings_get_value(int* store,const char* key){
- assert(store==&settings);
- if(!strcmp(key,MODERN_QUICK_SAVES_KEY))return quick_saves;
- if(!strcmp(key,MODERN_PERIODIC_MINUTES_KEY))return periodic_minutes;
- if(!strcmp(key,MODERN_PERIODIC_SAVES_KEY))return periodic_saves;
- assert(!strcmp(key,MODERN_AUTOSAVE_KEY));return autosave_enabled;
-}
-static bool modern_tutorial_active(void){return tutorial;}
-static bool reset_state,load_state,save_state,menu,worldmap,dialog,teleport,combat,dead,unconscious,armed;
-static int mode,map_id=1;
-static int64_t pc=1;
-static unsigned now;
-static void add_file(const char* name){assert(file_count<256);strcpy(files[file_count++],name);}
-static int find_file(const char* name){for(int i=0;i<file_count;i++)if(!strcmp(files[i],name))return i;return -1;}
-static int tig_file_remove(const char* name){int i=find_file(name);if(i<0)return 1;memmove(files+i,files+i+1,(--file_count-i)*sizeof(files[0]));return 0;}
-static int tig_file_rename(const char* old,const char* name){++rename_count;if(fail_rename && (rename_count==fail_rename || (persistent && rename_count>fail_rename)))return 1;int i=find_file(old);assert(i>=0);assert(find_file(name)<0);strcpy(files[i],name);return 0;}
-static void tig_file_list_create(TigFileList* list,const char* pattern){size_t n=strlen(pattern)-1;list->count=0;list->entries=calloc(256,sizeof(*list->entries));for(int i=0;i<file_count;i++)if(!strncmp(pattern,files[i],n)){list->entries[list->count].size=10;strcpy(list->entries[list->count++].path,files[i]+5);}}
-static void tig_file_list_destroy(TigFileList* list){free(list->entries);}
-static void gamelib_savelist_create(GameSaveList* list){list->count=0;list->names=calloc(256,sizeof(char*));for(int i=0;i<file_count;i++){size_t n=strlen(files[i]);if(!strncmp(files[i],"save\\Slot",9)&&n>4&&!strcmp(files[i]+n-4,".gsi")){list->names[list->count]=strdup(files[i]+5);list->names[list->count++][n-9]=0;}}}
-static void gamelib_savelist_destroy(GameSaveList* list){for(unsigned i=0;i<list->count;i++)free(list->names[i]);free(list->names);}
-static bool gamelib_delete(const char* name){char path[260];snprintf(path,sizeof(path),"save\\%s.gsi",name);if(tig_file_remove(path))return false;const char* extensions[]={".tfaf",".tfai",".bmp"};for(int i=0;i<3;i++){snprintf(path,sizeof(path),"save\\%.8s%s",name,extensions[i]);tig_file_remove(path);}return true;}
-static bool gamelib_save(const char* name,const char* description){write_count++;char path[260];const char* extensions[]={".tfaf",".tfai",".bmp"};for(int i=0;i<3;i++){snprintf(path,sizeof(path),"save\\%s%s",name,extensions[i]);add_file(path);}snprintf(path,sizeof(path),"save\\%s%s.gsi",name,description);add_file(path);return !fail_save;}
-static void mes_get_msg(int handle,MesFileEntry* entry){(void)handle;assert(entry->num==5056);entry->str="Enregistrement rapide";}
-static int mainmenu_ui_mes_file(void){return 1;}
-static bool gamelib_in_reset(void){return reset_state;}
-static bool gamelib_in_load(void){return load_state;}
-static bool gamelib_in_save(void){return save_state;}
-static bool mainmenu_ui_is_active(void){return menu;}
-static int intgame_mode_get(void){return mode;}
-static bool wmap_ui_is_created(void){return worldmap;}
-static bool dialog_ui_is_local_pc_in_dialog(void){return dialog;}
-static bool teleport_is_teleporting(void){return teleport;}
-static bool combat_turn_based_is_active(void){return combat;}
-static int64_t player_get_local_pc_obj(void){return pc;}
-#define OBJ_F_LOCATION 1
-static int64_t location;
-static int64_t obj_field_int64_get(int64_t obj,int field){assert(obj && field==OBJ_F_LOCATION);return location;}
-typedef struct {int flags,x,y;} TigMouseState;
-static int mouse_x;
-static int tig_mouse_get_state(TigMouseState* state){state->x=mouse_x;return 0;}
-typedef int64_t SDL_Time;
-typedef struct {int year,month,day,hour,minute,second;} SDL_DateTime;
-static bool SDL_GetCurrentTime(SDL_Time* time){*time=1;return true;}
-static bool SDL_TimeToDateTime(SDL_Time time,SDL_DateTime* date,bool local){assert(time==1 && local);*date=(SDL_DateTime){2026,12,26,11,58,7};return true;}
-#define SDL_strcasecmp strcasecmp
-#define SDL_strncasecmp strncasecmp
-static void modern_ui_save_label(bool quick,char* buffer,size_t capacity){snprintf(buffer,capacity,"%s",quick?"Quick save":"Checkpoint");}
-static int map_current_map(void){return map_id;}
-static bool critter_is_dead(int64_t obj){(void)obj;return dead;}
-static bool critter_is_unconscious(int64_t obj){(void)obj;return unconscious;}
-static bool combat_critter_is_combat_mode_active(int64_t obj){(void)obj;return armed;}
-static void tig_timer_now(unsigned* time){*time=now;}
-static unsigned tig_timer_elapsed(unsigned time){return now-time;}
-static bool busy;
-static int deferred,wall_flushes;
-static void wallcheck_flush(void){wall_flushes++;}
-static bool sector_save_ready(void){assert(wall_flushes>0);wall_flushes--;return !busy;}
-static void gamelib_save_log(const char* event,const char* detail){
- if(!strcmp(event,"autosave_deferred")){assert(!strcmp(detail,"sector_busy"));deferred++;}
-}
-static void tig_debug_printf(const char* fmt,...){(void)fmt;}
-'''
-defines = '#define _POSIX_C_SOURCE 200809L\n#include <stddef.h>\n#include <stdint.h>\n#include <stdbool.h>\n' + '\n'.join(re.findall(r'^#define MODERN_.*$', header, re.M)) + '\n' + re.search(r'typedef struct ModernSaveUsage.*?ModernSaveUsage;', header, re.S).group() + '\n'
 tests = r'''
 static int kind_count(char letter){int count=0;for(int i=0;i<file_count;i++){size_t n=strlen(files[i]);if(n>4 && !strcmp(files[i]+n-4,".gsi") && !strncmp(files[i],"save\\Slot",9) && files[i][9]==letter)count++;}return count;}
 static void play(int seconds){for(int i=0;i<seconds;i++){now+=1000;if(i%2)location++;else mouse_x++;modern_autosave_tick();}}
@@ -225,7 +133,7 @@ int main(void){
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-autosave-') as folder:
     directory = Path(folder)
-    (directory / 'test.c').write_text(defines + harness + source + tests)
+    (directory / 'test.c').write_text(CONTROLLER + tests)
     subprocess.run([os.environ.get('CC', 'cc'), '-std=c17', '-Wall', '-Wextra', '-Werror', str(directory / 'test.c'), '-o', str(directory / 'test')], check=True)
     subprocess.run([str(directory / 'test')], check=True)
 

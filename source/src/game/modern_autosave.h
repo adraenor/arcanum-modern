@@ -9,6 +9,7 @@
 #define MODERN_QUICK_SAVES_KEY "modern quick saves"
 #define MODERN_PERIODIC_MINUTES_KEY "modern periodic save minutes"
 #define MODERN_PERIODIC_SAVES_KEY "modern periodic saves"
+#define MODERN_ARRIVAL_SAVES_KEY "modern arrival saves"
 
 #define MODERN_SAVES_KEPT_MIN 1
 #define MODERN_SAVES_KEPT_MAX 50
@@ -20,6 +21,7 @@ typedef struct ModernSaveUsage {
 } ModernSaveUsage;
 
 bool modern_autosave_is_slot(const char* name);
+bool modern_arrival_is_slot(const char* name);
 bool modern_quick_save(void);
 bool modern_quick_save_latest(char* name, size_t capacity);
 int modern_saves_kept(const char* key);

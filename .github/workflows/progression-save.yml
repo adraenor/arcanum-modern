@@ -12,6 +12,7 @@ on:
       - 'source/src/game/modern_save_log.inc'
       - 'tests/test_modern_progression_file.py'
       - 'tests/test_save_diagnostics.py'
+      - 'tests/autosave_fixture.py'
       - 'tests/test_autosave.py'
   pull_request:
     paths:
@@ -25,6 +26,7 @@ on:
       - 'source/src/game/modern_save_log.inc'
       - 'tests/test_modern_progression_file.py'
       - 'tests/test_save_diagnostics.py'
+      - 'tests/autosave_fixture.py'
       - 'tests/test_autosave.py'
 permissions:
   contents: read
@@ -51,6 +53,7 @@ jobs:
             /source/src/game/modern_save_log.inc
             /tests/test_modern_progression_file.py
             /tests/test_save_diagnostics.py
+            /tests/autosave_fixture.py
             /tests/test_autosave.py
       - run: |
           python3 tests/test_modern_progression_file.py

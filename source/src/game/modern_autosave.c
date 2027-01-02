@@ -6,9 +6,11 @@
 #include <SDL3/SDL.h>
 #include <tig/tig.h>
 
+#include "game/area.h"
 #include "game/combat.h"
 #include "game/critter.h"
 #include "game/gamelib.h"
+#include "game/location.h"
 #include "game/map.h"
 #include "game/mes.h"
 #include "game/obj.h"
@@ -28,23 +30,55 @@
 #define PERIODIC_TICK_MAX 1000
 #define PERIODIC_IDLE_MAX (2 * 60 * 1000)
 #define PERIODIC_RETRY (60 * 1000)
+#define ARRIVAL_SAMPLE 250
+#define ARRIVAL_SETTLE 1000
+#define ARRIVAL_RETRY (60 * 1000)
+#define ARRIVAL_ATTEMPTS 3
+#define ARRIVAL_ENTER_DISTANCE 64
+#define ARRIVAL_LEAVE_DISTANCE 128
 
 /* Each kind rotates in its own slots, so frequent saves of one kind never
- * push out the history of another. */
+ * push out the history of another. Arrival saves do not rotate at all. */
 typedef enum AutosaveKind {
     AUTOSAVE_EVENT,
     AUTOSAVE_QUICK,
     AUTOSAVE_PERIODIC,
+    AUTOSAVE_ARRIVAL,
     AUTOSAVE_KINDS,
 } AutosaveKind;
 
-static const char autosave_letters[] = "AQP";
+static const char autosave_letters[] = "AQPL";
 static const int periodic_choices[] = { 0, 5, 10, 15, 20, 30, 45, 60 };
 
 static unsigned int periodic_elapsed;
 static unsigned int periodic_idle;
 static tig_timestamp_t periodic_ticked_at;
 static bool periodic_ticking;
+/* Appended to the .gsi header of an arrival save. Readers stop before it, so
+ * the save opens in versions that do not know it. The hero's object ID is made
+ * with the character and kept by every save of that campaign. */
+typedef struct ArrivalStamp {
+    char magic[8];
+    TigGuid hero;
+    int place;
+    int first;
+} ArrivalStamp;
+
+static_assert(sizeof(ArrivalStamp) == 32, "wrong size");
+
+static const char arrival_magic[8] = { 'M', 'd', 'r', 'n', 'A', 'r', 'r', '1' };
+static ArrivalStamp arrival_stamp;
+static bool arrival_located;
+static bool arrival_inside;
+static bool arrival_exit;
+static int arrival_place;
+static int arrival_map;
+static int64_t arrival_location;
+static tig_timestamp_t arrival_sampled_at;
+static bool arrival_pending;
+static int arrival_failures;
+static unsigned int arrival_wait;
+static tig_timestamp_t arrival_waiting_from;
 static bool autosave_pending;
 static bool autosave_running;
 static tig_timestamp_t autosave_requested_at;
@@ -71,6 +105,11 @@ bool modern_autosave_is_slot(const char* name)
         if (autosave_generation(name, kind) >= 0) return true;
     }
     return false;
+}
+
+bool modern_arrival_is_slot(const char* name)
+{
+    return name != NULL && autosave_generation(name, AUTOSAVE_ARRIVAL) >= 0;
 }
 
 int modern_saves_kept(const char* key)
@@ -182,8 +221,53 @@ static void autosave_remove_stage(void)
     tig_file_list_destroy(&files);
 }
 
+static bool arrival_stamp_write(const char* path)
+{
+    TigFile* stream = tig_file_fopen(path, "ab");
+    if (stream == NULL) return false;
+    bool written = tig_file_fwrite(&arrival_stamp, sizeof(arrival_stamp), 1, stream) == 1;
+    return tig_file_fclose(stream) == 0 && written;
+}
+
+/* Tells whether a save records this hero reaching this place. A save without
+ * a readable stamp belongs to nobody and is never replaced. */
+static bool arrival_matches(const char* name, bool first)
+{
+    char path[TIG_MAX_PATH];
+    ArrivalStamp stamp;
+    if (!modern_arrival_is_slot(name)
+        || snprintf(path, sizeof(path), "save\\%s.gsi", name) >= (int)sizeof(path)) return false;
+    TigFile* stream = tig_file_fopen(path, "rb");
+    if (stream == NULL) return false;
+    bool read = tig_file_fseek(stream, -(int)sizeof(stamp), SEEK_END) == 0
+        && tig_file_fread(&stamp, sizeof(stamp), 1, stream) == 1;
+    tig_file_fclose(stream);
+    return read && memcmp(stamp.magic, arrival_magic, sizeof(arrival_magic)) == 0
+        && memcmp(&stamp.hero, &arrival_stamp.hero, sizeof(stamp.hero)) == 0
+        && stamp.place == arrival_stamp.place && (stamp.first != 0) == first;
+}
+
+static void arrival_prune(int newest)
+{
+    if (arrival_stamp.first) return;
+    GameSaveList saves;
+    gamelib_savelist_create(&saves);
+    for (unsigned int index = 0; index < saves.count; index++) {
+        if (autosave_generation(saves.names[index], AUTOSAVE_ARRIVAL) == newest
+            || !arrival_matches(saves.names[index], false)) continue;
+        if (!gamelib_delete(saves.names[index])) {
+            tig_debug_printf("modern_autosave: could not remove %s\n", saves.names[index]);
+        }
+    }
+    gamelib_savelist_destroy(&saves);
+}
+
 static void autosave_prune(AutosaveKind kind, int newest)
 {
+    if (kind == AUTOSAVE_ARRIVAL) {
+        arrival_prune(newest);
+        return;
+    }
     int keep = kind == AUTOSAVE_QUICK ? modern_saves_kept(MODERN_QUICK_SAVES_KEY)
         : kind == AUTOSAVE_PERIODIC ? modern_saves_kept(MODERN_PERIODIC_SAVES_KEY)
                                     : AUTOSAVE_KEEP;
@@ -219,6 +303,8 @@ static bool autosave_describe(AutosaveKind kind, const char* name, char* descrip
         mes_get_msg(mainmenu_ui_mes_file(), &entry);
         if (entry.str == NULL || entry.str[0] == '\0') return false;
         snprintf(description, capacity, "%.80s %s", entry.str, name + 5);
+    } else if (kind == AUTOSAVE_ARRIVAL) {
+        modern_ui_arrival_label(area_get_name(arrival_stamp.place), arrival_stamp.first != 0, description, capacity);
     } else {
         SDL_Time now;
         SDL_DateTime date;
@@ -250,7 +336,7 @@ static bool autosave_write(AutosaveKind kind)
     int newest = -1;
     int generation;
     char name[9];
-    char description[96];
+    char description[160];
     char source[TIG_MAX_PATH];
     char destination[TIG_MAX_PATH];
     bool success = false;
@@ -286,6 +372,8 @@ static bool autosave_write(AutosaveKind kind)
     autosave_running = true;
     autosave_remove_stage();
     if (!gamelib_save(autosave_stage, description)) goto done;
+    snprintf(source, sizeof(source), "save\\%s%s.gsi", autosave_stage, description);
+    if (kind == AUTOSAVE_ARRIVAL && !arrival_stamp_write(source)) goto done;
     for (unsigned int index = 0; index < sizeof(autosave_extensions) / sizeof(autosave_extensions[0]); index++) {
         snprintf(source, sizeof(source), "save\\%s%s", autosave_stage, autosave_extensions[index]);
         snprintf(destination, sizeof(destination), "save\\%s%s", name, autosave_extensions[index]);
@@ -319,6 +407,8 @@ void modern_autosave_reset(void)
     periodic_elapsed = 0;
     periodic_idle = 0;
     periodic_ticking = false;
+    arrival_located = false;
+    arrival_pending = false;
 }
 
 /* The caller decides when a quick save is allowed; unlike the automatic
@@ -393,6 +483,128 @@ static void periodic_tick(void)
     periodic_elapsed = autosave_write(AUTOSAVE_PERIODIC) ? 0 : interval - PERIODIC_RETRY;
 }
 
+/* Interiors belong to the area their map is listed under. On the world map a
+ * town extends as far as its town map; a place without one is reached near its
+ * marker, once the hero knows it. The first lookup can read the town's sector,
+ * so it is made once per sector entered. */
+static int arrival_find_place(int64_t pc, int map, int64_t location)
+{
+    static int looked_up_map;
+    static int64_t looked_up_sector;
+    static int looked_up_area;
+    int64_t sector = sector_id_from_loc(location);
+    if (!arrival_located || map != looked_up_map || sector != looked_up_sector) {
+        looked_up_area = area_of_object(pc);
+        looked_up_sector = sector;
+        looked_up_map = map;
+    }
+    int area = looked_up_area;
+    if (area == AREA_UNKNOWN && map == map_by_type(MAP_TYPE_START_MAP)) {
+        area = area_get_nearest_known_area(location, pc, ARRIVAL_ENTER_DISTANCE);
+    }
+    return area;
+}
+
+static void arrival_cancel(const char* reason)
+{
+    if (arrival_pending) gamelib_save_log("autosave_skipped", reason);
+    arrival_pending = false;
+}
+
+/* Follows which place the hero is in. Where a game starts or is loaded is not
+ * an arrival, and a place is left only at some distance from it, so its edge,
+ * its interiors and their exits do not count as coming back. */
+static void arrival_observe(void)
+{
+    int64_t pc = player_get_local_pc_obj();
+    int map = map_current_map();
+    if (pc == OBJ_HANDLE_NULL || map <= 0) return;
+    if (arrival_located && tig_timer_elapsed(arrival_sampled_at) < ARRIVAL_SAMPLE) return;
+    tig_timer_now(&arrival_sampled_at);
+
+    int64_t location = obj_field_int64_get(pc, OBJ_F_LOCATION);
+    int place = arrival_find_place(pc, map, location);
+    arrival_inside = place != AREA_UNKNOWN;
+    if (!arrival_inside && arrival_located && arrival_place != AREA_UNKNOWN) {
+        if (map == arrival_map) {
+            if (location_dist(arrival_location, location) <= ARRIVAL_LEAVE_DISTANCE) return;
+            arrival_place = AREA_UNKNOWN;
+            arrival_cancel("arrival_left");
+            return;
+        }
+        place = arrival_place;
+    }
+
+    /* The hero came out of an interior beyond the place's edge: the distance
+     * is measured from that exit, also when they travel straight back. */
+    bool travelled = arrival_exit && arrival_inside && map == arrival_map
+        && location_dist(arrival_location, location) > ARRIVAL_LEAVE_DISTANCE;
+    bool arrived = arrival_located && place != AREA_UNKNOWN && (place != arrival_place || travelled);
+    arrival_exit = arrival_located && place != AREA_UNKNOWN && !arrival_inside;
+    arrival_located = true;
+    arrival_place = place;
+    arrival_map = map;
+    arrival_location = location;
+    if (!arrived) return;
+
+    arrival_cancel("arrival_left");
+    if (!settings_get_value(&settings, MODERN_ARRIVAL_SAVES_KEY)) return;
+    char detail[32];
+    snprintf(detail, sizeof(detail), "arrival_%d", place);
+    gamelib_save_log("autosave_request", detail);
+    arrival_pending = true;
+    arrival_failures = 0;
+    arrival_wait = ARRIVAL_SETTLE;
+    tig_timer_now(&arrival_waiting_from);
+}
+
+/* The saves themselves tell whether this is the first arrival. If only the
+ * latest one is left, the player deleted the first: it is not made again. */
+static bool arrival_save(void)
+{
+    ObjectID hero = obj_get_id(player_get_local_pc_obj());
+    if (hero.type != OID_TYPE_GUID) {
+        arrival_cancel("arrival_identity");
+        return true;
+    }
+    memcpy(arrival_stamp.magic, arrival_magic, sizeof(arrival_magic));
+    arrival_stamp.hero = hero.d.g;
+    arrival_stamp.place = arrival_place;
+    arrival_stamp.first = 1;
+    GameSaveList saves;
+    gamelib_savelist_create(&saves);
+    for (unsigned int index = 0; index < saves.count && arrival_stamp.first; index++) {
+        if (arrival_matches(saves.names[index], true) || arrival_matches(saves.names[index], false)) {
+            arrival_stamp.first = 0;
+        }
+    }
+    gamelib_savelist_destroy(&saves);
+    return autosave_write(AUTOSAVE_ARRIVAL);
+}
+
+static void arrival_tick(void)
+{
+    if (modern_tutorial_active() || tig_net_is_active()) {
+        arrival_located = false;
+        arrival_pending = false;
+        return;
+    }
+    if (gamelib_in_reset() || gamelib_in_load() || gamelib_in_save() || mainmenu_ui_is_active()
+        || wmap_ui_is_created() || teleport_is_teleporting()) return;
+    arrival_observe();
+    if (!settings_get_value(&settings, MODERN_ARRIVAL_SAVES_KEY)) arrival_cancel("arrival_off");
+    if (!arrival_pending || !arrival_inside || tig_timer_elapsed(arrival_waiting_from) < arrival_wait
+        || !autosave_safe() || !autosave_sectors_ready()) return;
+    if (arrival_save()) {
+        arrival_pending = false;
+    } else if (++arrival_failures >= ARRIVAL_ATTEMPTS) {
+        arrival_cancel("arrival_failed");
+    } else {
+        arrival_wait = ARRIVAL_RETRY;
+        tig_timer_now(&arrival_waiting_from);
+    }
+}
+
 void modern_autosave_after_combat(void)
 {
     if (!settings_get_value(&settings, MODERN_AUTOSAVE_KEY) || modern_tutorial_active() || gamelib_in_reset() || gamelib_in_load() || gamelib_in_save() || teleport_is_teleporting()) return;
@@ -439,5 +651,6 @@ void modern_autosave_tick(void)
     if (autosave_pending && tig_timer_elapsed(autosave_requested_at) >= 1000 && autosave_safe()) {
         autosave_try_write();
     }
+    arrival_tick();
     periodic_tick();
 }

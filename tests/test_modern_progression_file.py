@@ -366,7 +366,8 @@ static const char autosave_stage[] = "MdrnAuto";
 static const char* autosave_extensions[] = { ".tfaf", ".tfai", ".bmp" };
 static void gamelib_savelist_create(GameSaveList* s) { s->count = 0; }
 static void gamelib_savelist_destroy(GameSaveList* s) { (void)s; }
-typedef enum { AUTOSAVE_EVENT } AutosaveKind;
+typedef enum { AUTOSAVE_EVENT, AUTOSAVE_ARRIVAL } AutosaveKind;
+static bool arrival_stamp_write(const char* path) { (void)path; assert(false); return false; }
 static int autosave_generation(const char* name, AutosaveKind kind) { (void)name; (void)kind; return -1; }
 static bool autosave_describe(AutosaveKind kind, const char* name, char* description, size_t capacity)
 {

@@ -3885,6 +3885,7 @@ static void render_overlay(SDL_Renderer* target)
             text_draw(0,version,canvas_w-text_measure(0,version)-16,
                 canvas_h-fonts[0].size-16,MUTED);
         }
+        tutorial_draw_menu_note();
     }
     else {
         if(!hud_hidden)draw_floating_health();
@@ -4199,6 +4200,11 @@ static bool handle_ui_event(SDL_Event* event)
         if(pw>0 && ph>0 && portrait_editor_event(event,pw,ph))return true;
     }
     if(key_options_event(event))return true;
+    if(!mainmenu_ui_is_active() && event->type==SDL_EVENT_MOUSE_BUTTON_DOWN
+       && event->button.button==SDL_BUTTON_LEFT && !inside(tutorial_next_rect,mouse_x,mouse_y)) {
+        int w,h;SDL_GetWindowSize(window,&w,&h);
+        if(w>0 && h>0)tutorial_world_click(event->button.x*canvas_w/w,event->button.y*canvas_h/h);
+    }
     if(!mainmenu_ui_is_active() && tutorial_next_rect.w>0 &&
        (event->type==SDL_EVENT_MOUSE_BUTTON_DOWN || event->type==SDL_EVENT_MOUSE_BUTTON_UP)) {
         int w,h;SDL_GetWindowSize(window,&w,&h);

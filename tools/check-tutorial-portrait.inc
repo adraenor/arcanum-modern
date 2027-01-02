@@ -20,7 +20,7 @@ static void check_tutorial_portrait(int64_t pc, bool party_fixture)
         assert(modern_party_selected()==guide && tutorial_step==TUTORIAL_POSITION);
         sub_43E770(guide,location_make(32,30),0,0);
         capture_frame(NULL);capture_frame("tutorial-mouse-return");
-        assert(tutorial_step==TUTORIAL_REGROUP && !tutorial_voice_id);
+        assert(tutorial_step==TUTORIAL_REGROUP && tutorial_voice_id && !strcmp(tutorial_voice_id,"TUTORIAL_RETURN"));
         /* Regrouping first still requires an explicit return to the hero. */
         click_action(2600);capture_frame(NULL);
         assert(modern_party_selected()==guide && !modern_party_detached(guide));

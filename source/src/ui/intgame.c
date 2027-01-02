@@ -24,6 +24,7 @@
 #include "game/level.h"
 #include "game/light.h"
 #include "game/magictech.h"
+#include "game/trap.h"
 #include "game/map.h"
 #include "game/mt_item.h"
 #include "game/obj.h"
@@ -9282,8 +9283,20 @@ bool modern_combat_preview_at(ModernCombatPreview* p,int x,int y,int64_t target)
         else sub_4440E0(td.obj, &invocation.target_obj);
         p->blocked = !magictech_check_los(&invocation);
         p->reachable = p->in_range && !p->blocked;
-    } else if (intgame_mode_get() == INTGAME_MODE_SKILL || intgame_mode_get() == INTGAME_MODE_ITEM) {
-        /* Skills and items have specific validation/costs: don't invent a quote. */
+    } else if (intgame_mode_get() == INTGAME_MODE_ITEM) {
+        /* Potions, salves, scrolls and wands cast their spell for 4 points, after a walk
+         * when the target is out of reach. Other items have specific validation and
+         * costs, like skills: don't invent a quote. */
+        int64_t item = item_ui_item();
+        if (!item || !p->target || !obj_type_is_critter(target_type) || trap_is_trap_device(item)) return false;
+        int flags = obj_field_int32_get(item, OBJ_F_ITEM_FLAGS);
+        if (!obj_field_int32_get(item, OBJ_F_ITEM_SPELL_MANA_STORE) && !(flags & OIF_IS_MAGICAL)) return false;
+        p->kind = 4; p->cost = 4;
+        p->range = (flags & OIF_NO_RANGED_USE) ? 1 : magictech_get_range(obj_field_int32_get(item, OBJ_F_ITEM_SPELL_1));
+        int64_t distance = location_dist(from, p->location);
+        needs_path = distance > p->range && distance > 1;
+        p->reachable = true;
+    } else if (intgame_mode_get() == INTGAME_MODE_SKILL) {
         return false;
     } else if (p->target && ((obj_type_is_critter(target_type) && !critter_is_dead(p->target))
         || (intgame_is_fixed_object(target_type) && intgame_fixed_object_attack_mode(p->actor)))) {

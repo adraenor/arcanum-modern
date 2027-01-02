@@ -8,6 +8,8 @@ bool item_ui_init(GameInitInfo* init_info);
 void item_ui_exit(void);
 void item_ui_activate(int64_t owner_obj, int64_t item_obj);
 void item_ui_deactivate(void);
+/* The item waiting for a target, or OBJ_HANDLE_NULL. */
+int64_t item_ui_item(void);
 void item_ui_apply(TargetDescriptor* td);
 
 #endif /* ARCANUM_UI_ITEM_UI_H_ */

@@ -414,7 +414,10 @@ static void draw_tactical_preview(void)
         }
     }
     char line[512];
-    const char* action=p->kind==0?tactical_text(TC_MOVE):p->kind==1?tactical_text(TC_ATTACK):game_text(spell_name(modern_spell_selected()));
+    char item_name[1024]="";
+    if(p->kind==4)object_examine_display(item_ui_item(),player_get_local_pc_obj(),item_name,sizeof(item_name));
+    const char* action=p->kind==0?tactical_text(TC_MOVE):p->kind==1?tactical_text(TC_ATTACK)
+        :game_text(p->kind==4?item_name:spell_name(modern_spell_selected()));
     /* Movement is a quote: the original animation stack can charge a partial
      * first/last tile differently from the geometric path. */
     snprintf(line,sizeof(line),"%s  ·  %s %s%d %s",action,game_text(modern_intgame_text(15)),p->count>1?"~ ":"",p->cost,tactical_text(TC_AP));
@@ -444,7 +447,7 @@ static void draw_tactical_preview(void)
     char health[1200]="";
     /* Exact party health is useful while aiming, including a one-point deficit.
      * Read the current engine values; do not predict healing or reveal enemies. */
-    if(p->kind==2 && p->target && obj_handle_is_valid(p->target)
+    if((p->kind==2 || p->kind==4) && p->target && obj_handle_is_valid(p->target)
         && obj_type_is_critter(obj_field_int32_get(p->target,OBJ_F_TYPE))
         && (player_is_local_pc_obj(p->target) || player_is_local_pc_obj(critter_pc_leader_get(p->target)))) {
         char name[1024];object_examine_display(p->target,player_get_local_pc_obj(),name,sizeof(name));

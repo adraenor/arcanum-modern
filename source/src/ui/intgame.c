@@ -24,6 +24,7 @@
 #include "game/level.h"
 #include "game/light.h"
 #include "game/magictech.h"
+#include "game/trap.h"
 #include "game/map.h"
 #include "game/mt_item.h"
 #include "game/obj.h"
@@ -9290,7 +9291,7 @@ bool modern_combat_preview_at(ModernCombatPreview* p,int x,int y,int64_t target)
         if (!item || !p->target || !obj_type_is_critter(target_type) || trap_is_trap_device(item)) return false;
         int flags = obj_field_int32_get(item, OBJ_F_ITEM_FLAGS);
         if (!obj_field_int32_get(item, OBJ_F_ITEM_SPELL_MANA_STORE) && !(flags & OIF_IS_MAGICAL)) return false;
-        p->kind = 3; p->cost = 4;
+        p->kind = 4; p->cost = 4;
         p->range = (flags & OIF_NO_RANGED_USE) ? 1 : magictech_get_range(obj_field_int32_get(item, OBJ_F_ITEM_SPELL_1));
         int64_t distance = location_dist(from, p->location);
         needs_path = distance > p->range && distance > 1;

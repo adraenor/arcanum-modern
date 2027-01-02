@@ -47,7 +47,7 @@ static bool quote(ModernCombatPreview* p,int target_type,bool* walk)
 static void check(int64_t i,int away,bool walk)
 {
     ModernCombatPreview p={.target=FRIEND,.location=100+away};bool path;
-    held=i;assert(quote(&p,0,&path) && p.kind==3 && p.cost==4 && p.reachable && path==walk);
+    held=i;assert(quote(&p,0,&path) && p.kind==4 && p.cost==4 && p.reachable && path==walk);
 }
 static void none(int64_t i,int64_t target,int type)
 {
@@ -74,5 +74,5 @@ with tempfile.TemporaryDirectory(prefix="arcanum-item-cost-") as directory:
 
 # The price relies on items out of reach being carried to their target.
 assert "&& !too_far" in (root / "ui/item_ui.c").read_text(encoding="utf-8")
-assert ":game_text(p->kind==3?item_name:spell_name(modern_spell_selected()));" in combat
+assert ":game_text(p->kind==4?item_name:spell_name(modern_spell_selected()));" in combat
 print("PASS: items with a spell quote their points and the walk, others stay without a price")

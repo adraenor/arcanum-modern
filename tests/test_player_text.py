@@ -26,7 +26,7 @@ limits += re.search(r'enum \{ PLAYER_NAME_TEXT_CAPACITY.*?\};', read('ui/modern_
 # The stored name seeds merchant stock, and paths use the stored save name.
 assert 'object_examine_bounded(pc, pc, name, sizeof(name));' in read('game/item.c')
 assert 'player_text' not in read('game/gamelib.c')
-assert 'strcpy(mainmenu_ui_textedit_buffer, mainmenu_ui_gsl.names[v1 - 1] + 8);' in menu
+assert 'SDL_strlcpy(mainmenu_ui_textedit_buffer, mainmenu_ui_gsl.names[v1 - 1] + 8, sizeof(mainmenu_ui_textedit_buffer));' in menu
 # Classic draws every stored name and description through the helper.
 for name in ('mainmenu_ui_load_game_refresh', 'mainmenu_ui_save_game_refresh'):
     assert function(menu, f'void {name}(TigRect* rect)').count('mainmenu_ui_player_text(') == 3, name

@@ -3361,7 +3361,7 @@ bool mainmenu_ui_save_game_execute(int btn)
         name = strcpy(fname, mainmenu_ui_gsl.names[v1 - 1]);
         fname[8] = '\0';
         if (mainmenu_ui_confirm(5064)) return false;
-        strcpy(mainmenu_ui_textedit_buffer, mainmenu_ui_gsl.names[v1 - 1] + 8);
+        SDL_strlcpy(mainmenu_ui_textedit_buffer, mainmenu_ui_gsl.names[v1 - 1] + 8, sizeof(mainmenu_ui_textedit_buffer));
     } else {
         num = 0;
         for (unsigned int index = 0; index < mainmenu_ui_gsl.count; index++) {

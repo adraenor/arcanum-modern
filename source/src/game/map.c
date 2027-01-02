@@ -98,6 +98,7 @@ static bool map_save_objects(void);
 static bool map_save_difs(void);
 static bool map_save_dynamic(void);
 static void map_load_postprocess(void);
+static bool map_saved_paths_valid(const char* base_path, const char* save_path);
 static bool map_load_mobile(const char* base_path, const char* save_path);
 static bool map_load_dynamic(const char* name);
 static void map_load_extension(const char* base_path);
@@ -425,6 +426,28 @@ bool map_save(TigFile* stream)
     return true;
 }
 
+// The current map writes its files to the folder named in the save. Accept only
+// what `map_open_in_game` stores: a map folder and its counterpart in the
+// current save, with room for the names of the map files.
+bool map_saved_paths_valid(const char* base_path, const char* save_path)
+{
+    static const char base_prefix[] = "maps\\";
+    static const char save_prefix[] = "Save\\Current\\maps\\";
+    const size_t base_prefix_length = sizeof(base_prefix) - 1;
+    const size_t save_prefix_length = sizeof(save_prefix) - 1;
+
+    if (SDL_strncasecmp(base_path, base_prefix, base_prefix_length) != 0
+        || SDL_strncasecmp(save_path, save_prefix, save_prefix_length) != 0) {
+        return false;
+    }
+
+    const char* name = save_path + save_prefix_length;
+    return SDL_strcasecmp(base_path + base_prefix_length, name) == 0
+        && name[strspn(name, ". ")] != '\0'
+        && strpbrk(name, "/\\:") == NULL
+        && strlen(save_path) + 32 <= TIG_MAX_PATH;
+}
+
 // 0x40F080
 bool map_load(GameLoadInfo* load_info)
 {
@@ -450,7 +473,7 @@ bool map_load(GameLoadInfo* load_info)
     }
 
     const size_t name_length = strlen(base_path);
-    if (base_path[name_length - 1] == '\n') {
+    if (name_length != 0 && base_path[name_length - 1] == '\n') {
         base_path[name_length - 1] = '\0';
     }
 
@@ -461,8 +484,14 @@ bool map_load(GameLoadInfo* load_info)
     }
 
     const size_t folder_length = strlen(save_path);
-    if (save_path[folder_length - 1] == '\n') {
+    if (folder_length != 0 && save_path[folder_length - 1] == '\n') {
         save_path[folder_length - 1] = '\0';
+    }
+
+    if (!map_saved_paths_valid(base_path, save_path)) {
+        tig_debug_printf("map_load: Error: the save names an invalid map folder\n");
+        map_close();
+        return false;
     }
 
     tig_debug_printf("done.  Time (ms): %d\n", tig_timer_elapsed(start));

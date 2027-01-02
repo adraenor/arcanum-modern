@@ -1592,7 +1592,8 @@ void gamelib_savelist_create(GameSaveList* save_list)
 
     for (index = 0; index < file_list.count; index++) {
         compat_splitpath(file_list.entries[index].path, NULL, NULL, fname, ext);
-        if (SDL_strcasecmp(ext, ".gsi") == 0) {
+        // The name starts with 8 characters for the slot.
+        if (SDL_strcasecmp(ext, ".gsi") == 0 && strlen(fname) >= 8) {
             save_list->names = (char**)REALLOC(save_list->names, sizeof(save_list->names) * (save_list->count + 1));
             save_list->names[save_list->count++] = STRDUP(fname);
         }
@@ -1619,7 +1620,8 @@ void gamelib_savelist_create_module(const char* module, GameSaveList* save_list)
 
     for (index = 0; index < file_list.count; index++) {
         compat_splitpath(file_list.entries[index].path, NULL, NULL, fname, ext);
-        if (SDL_strcasecmp(ext, ".gsi") == 0) {
+        // The name starts with 8 characters for the slot.
+        if (SDL_strcasecmp(ext, ".gsi") == 0 && strlen(fname) >= 8) {
             save_list->names = (char**)REALLOC(save_list->names, sizeof(save_list->names) * (save_list->count + 1));
             save_list->names[save_list->count++] = STRDUP(fname);
         }

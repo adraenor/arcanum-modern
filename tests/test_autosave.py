@@ -222,6 +222,7 @@ static struct {unsigned count;const char* names[5];} mainmenu_ui_gsl;
 static char mainmenu_ui_textedit_buffer[128];
 static bool modern_autosave_is_slot(const char* name){return !strncmp(name,"SlotA00",7);}
 static bool mainmenu_ui_confirm(int num){(void)num;return false;}
+#define SDL_strlcpy(dst,src,size) snprintf(dst,size,"%s",src)
 static bool choose(int v1,char* output){char fname[128];const char* name;int num;
 '''
 menu_tests = r'''

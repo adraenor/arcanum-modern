@@ -547,6 +547,14 @@ def test_the_board_is_painted_when_the_size_stays(ui):
     assert second - first >= 60, 'Each new size begins the pause again'
 
 
+def test_conversion_requires_an_explicit_answer(ui):
+    lines = (*ASKED[:-1], 'card\tpatch\task\tUAP 2.0.2, Hotfixes 1.2.0\t485 MB\tSaves found.\t\tInstall and convert',
+             'questions\t2', 'answer\tpatch\tkeep-saves', 'with\tpatch\tmigrate\tWithout UAP')
+    state = ui.state(new=lines, offer=21, playable='false')
+    answers = ui.run(state, 'click=play', 'click=install-patch', 'click=patch-only')
+    assert [a for a in answers if not a.startswith('window:')] == ['install:migrate', 'install:keep-saves'], answers
+
+
 def test_cards_of_the_improvements(ui):
     quiet = ('page\tnews', 'card\thd\tquiet\tHD movies and pictures\t\tIn the game.\t\t', 'card\tpatch\tquiet\tUAP\t\tNone now.\t\t')
     usual, asked = ui.state(new=quiet), ui.state(new=ASKED, offer=21, play='Continue without installing')

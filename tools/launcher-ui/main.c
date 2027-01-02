@@ -645,6 +645,7 @@ static void read_state(const char* path)
         return;
     }
     int files = extra.zip_count;
+    bool was_migrating = same_text(extra.answers[PATCH_CARD], "keep-saves") && extra.improvements_open;
     read_extra(next_more);
     static bool introduced;
     if (extra.questions && !introduced) {
@@ -690,6 +691,10 @@ static void read_state(const char* path)
     state_notes = fields[6];
     arrange();
     // A file that has just been put into the folder comes into view.
+    if (!was_migrating && same_text(extra.answers[PATCH_CARD], "keep-saves") && view() == IMPROVEMENTS_VIEW) {
+        focus_item = INSTALL + PATCH_CARD;
+        ring_shown = true;
+    }
     if (picker_tab && extra.zip_count > files) picker_move(picker_count() - 1 - picker_index);
 }
 

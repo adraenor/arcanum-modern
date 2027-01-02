@@ -241,7 +241,8 @@ impl Controls {
                 self.app.cancel();
             }
         } else if let Some(card) = action.strip_prefix("install:") {
-            let asked = v.question() == card.split('+').next() || (card == "hd" && v.hd_state == HdState::Asking);
+            let asked = v.question() == card.split('+').next() || (card == "hd" && v.hd_state == HdState::Asking)
+                || (v.migration_question() && (card == "keep-saves" || card.starts_with("migrate")));
             if self.app.install_card(card) {
                 self.play = false;
                 // As below. A card that was opened to install it stays.
@@ -378,7 +379,9 @@ impl Controls {
         }
         self.patch = v.phase.offer().or(self.patch);
         let (cards, before) = (open_cards(&v), open_cards(&self.view));
-        if cards == [""; 2] {
+        if v.migration_question() && (!self.view.migration_question() || !self.together) {
+            self.card_shown = true;
+        } else if cards == [""; 2] {
             self.card_shown &= before == cards;
         } else if working_cards(&v).iter().zip(working_cards(&self.view)).any(|(card, before)| !card.is_empty() && *card != before) {
             self.card_shown = true;
@@ -440,6 +443,7 @@ impl Controls {
             return Next::Wait;
         }
         if self.view.ready
+            && !self.view.waiting_on_saves()
             && !self.view.phase.fatal()
             && self.sending.is_none()
             && !self.view.hd_ends()

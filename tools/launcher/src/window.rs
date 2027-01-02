@@ -135,6 +135,14 @@ fn language_line(v: &View, language: &str) -> String {
 /// downloads.
 pub fn status_lines(v: &View, language: &str, in_view: bool, cancelled: bool) -> (bool, String, String) {
     let tr = |fr: &str, en: &str| localized(language, fr, en);
+    if v.migration_question() {
+        return (true, tr("Nous recommandons vivement d’installer l’UAP et de convertir vos sauvegardes.", "We strongly recommend installing UAP and converting your saves."), tr("Les prochaines versions exigeront l’UAP avec Race Mod et Hotfixes. Jouer sans ces patchs est déconseillé.", "Future releases will require UAP with Race Mod and Hotfixes. Playing without them is discouraged."));
+    }
+    if !v.busy() && v.ready && v.pack_update.is_none() && !v.tells_of_the_game() && !v.failed() && v.hd_state != HdState::Downloading {
+        if let preparation::Campaign::Converted {review} = v.campaign {
+            return (review, tr("Chargez une copie marquée UAP. Vos sauvegardes originales sont intactes.", "Load a copy marked UAP. Your original saves are unchanged."), if review { tr("Certaines parties sont à vérifier ou n’ont pas pu être converties. Consultez report.json dans save-backups.", "Some saves need review or could not be converted. Check report.json in save-backups.") } else { String::new() });
+        }
+    }
     if v.tells_of_the_game() {
         let (first, second) = game_open(language);
         return (true, first, second);
@@ -200,6 +208,7 @@ pub fn status_lines(v: &View, language: &str, in_view: bool, cancelled: bool) ->
 
 /// Beside the other pages, while the card of the patch asks: what cannot be made up for later.
 pub fn patch_advice(v: &View, language: &str, in_view: bool) -> String {
+    if v.migration_question() { return String::new(); }
     if in_view || v.phase.offer().is_none() {
         return String::new();
     }
@@ -270,6 +279,10 @@ fn phase_lines(v: &View, language: &str) -> (bool, String, String) {
     }
 }
 
+pub fn migration_text(language: &str) -> String {
+    localized(language, "Parties détectées. Conversion expérimentale, avec risque de quêtes bloquées ou de fin différente. Originaux conservés. Une nouvelle campagne reste plus sûre. Prévoyez 2 Go plus les copies. Cartes HD à recréer.", "Saves found. Conversion is experimental. You may encounter blocked quests or a different ending. Originals are kept. A new campaign is safest. Allow 2 GB plus room for copies. Rebuild HD maps afterwards.")
+}
+
 /// UAP, its Hotfixes, or the French texts of the campaign: one of them at a time.
 pub fn patch_card(v: &View, offer: Option<Offer>, language: &str) -> Card {
     let tr = |fr: &str, en: &str| localized(language, fr, en);
@@ -296,6 +309,9 @@ pub fn patch_card(v: &View, offer: Option<Offer>, language: &str) -> Card {
     let hotfix = offer.is_some_and(Offer::hotfix);
     let title = String::from(if hotfix { "UAP Hotfixes 1.2.0" } else { "UAP 2.0.2, Hotfixes 1.2.0" });
     if v.phase == Phase::PreparationFailed {
+        if matches!(v.campaign, preparation::Campaign::Convert | preparation::Campaign::Kept) {
+            return Card { kind: "failed", title, text: tr("Échec de l’installation ou de la conversion. Conservez vos sauvegardes originales et réessayez.", "Installation or conversion failed. Keep your original saves and try again."), ..Default::default() };
+        }
         let text = format!(
             "{}\n{}",
             tr("Vous pouvez jouer avec les données déjà installées.", "You can play with the data already installed."),
@@ -337,6 +353,14 @@ pub fn patch_card(v: &View, offer: Option<Offer>, language: &str) -> Card {
         };
         return Card { kind: "quiet", title: "UAP, Hotfixes".into(), text, ..Default::default() };
     };
+    if !hotfix && kind == "ask" && matches!(v.campaign, preparation::Campaign::Convert | preparation::Campaign::Kept) {
+        let mut button = tr("Installer et convertir", "Install and convert");
+        if let Some(pack) = &v.patch_language {
+            button.push_str(&format!(" + {}", pack.name));
+        }
+        return Card { kind, title, size: size_text(language, download_size(offer, v.patch_language.as_ref())),
+            text: migration_text(language), button, ..Default::default() };
+    }
     // Once the patch is there, the card is about the patch alone.
     let with = v.patch_language.as_ref().filter(|_| kind != "done");
     let edition = if offer.language() == "fr" { tr("français", "French") } else { tr("anglais", "English") };
@@ -392,6 +416,16 @@ pub fn patch_card(v: &View, offer: Option<Offer>, language: &str) -> Card {
 pub fn show_patch_answers(v: &View, language: &str, out: &mut Lines) {
     let offer = v.phase.offer().or(v.patch.offer());
     let Some(name) = v.question().or(offer.map(offer_name)) else { return };
+    if name == "uap" && matches!(v.campaign, preparation::Campaign::Convert | preparation::Campaign::Kept) {
+        let command = v.patch_language.as_ref().map_or_else(|| "migrate".into(), |l| format!("migrate+{}",l.id));
+        if v.migration_question() {
+            out.add("answer", &["patch", "keep-saves"]);
+            out.add("with", &["patch", &command, &localized(language, "Sans UAP", "Without UAP")]);
+        } else {
+            out.add("answer", &["patch", &command]);
+        }
+        return;
+    }
     out.add("answer", &["patch", name]);
     if let (true, Some(with)) = (name != "french", &v.patch_language) {
         out.add("with", &["patch", &format!("{name}+{}", with.id), &localized(language, "Patch seul", "Patch only")]);

@@ -4,7 +4,7 @@
 
 Arcanum Renaissance can use an English installation with
 [Unofficial Arcanum Patch 2.0.2](https://terra-arcanum.com/drog/uap.html).
-The UAP is optional; an unmodified Arcanum 1.0.7.4 installation also works.
+Future releases will require UAP with Race Mod and Hotfixes.
 
 The launcher detects the game edition from its installed files. English game
 files also support an optional [Spanish translation](uap-es.md). After preparing UAP and Hotfixes, open **Languages** and select **Español**.
@@ -13,17 +13,22 @@ Once installation starts, wait for preparation to finish before closing it.
 
 ## Automatic installation
 
-On eligible English installations without UAP, Renaissance offers to download
-and prepare **UAP 2.0.2 Base + Race Mod with hotfixes 1.2.0** in the launcher. **Install** downloads the official
+On eligible English installations without saves, Renaissance installs missing
+components of **UAP 2.0.2 Base + Race Mod with hotfixes 1.2.0** automatically.
+With saves and no UAP, **Install and convert** downloads the official
 installer (about 485 MB), verifies its checksum, extracts the selected data and
 backs up existing saves before activation. English text is used directly, with
 no French translation. Allow about **2 GB of temporary space**, plus the save
-backup. Automatic preparation is available on Windows 10+, Linux x64 and Apple
-Silicon Macs with macOS 13+.
+backup. Automatic preparation is available on Windows 10+, Linux x64 and
+macOS 13+ (Intel and Apple Silicon).
 
-**Play** starts the game without UAP, and the launcher does not ask again. UAP stays
-available under **Improvements**. Delete `modern-ui/uap-en/choice` to have the question
-back. The installer checks the
+Conversion creates new slots in the active save folder, including an external
+folder if configured. Load a copy marked **UAP**. The original slots are kept.
+Review warnings in `save-backups/before-uap-…/migration/report.json`. A refused
+slot has no converted copy. If all slots fail, the patch stays inactive.
+**Without UAP** postpones the choice for this session only.
+
+The installer checks the
 shared original art archives, required game archives and English interface text;
 it skips unrecognized installations and additional gameplay patches. An existing
 `Arcanum5.dat` installation or completed Renaissance UAP overlay is kept.
@@ -33,10 +38,12 @@ Original archives remain unchanged. Prepared English data lives in
 Only a completed installation is activated. HD maps need preparation again when
 the active game data changes. Release packages include no UAP or original game data.
 
-**Start a new campaign after adding UAP.** Existing saves may have incompatible
-quest, script or map state. Before activation, saves are copied to a verified ZIP
-under `save-backups/before-uap-…/saves.zip`, with checksums and restoration
-instructions. If backup fails, installation remains inactive. To restore, close
+**Starting a new campaign is safest.** Even after conversion, existing saves
+may have incompatible quest, script or map state. Before activation, the launcher
+backs up saves in the game directory to `save-backups/before-uap-…/saves.zip`,
+with checksums and restoration instructions. For an external save folder, look
+under `migration/original/` beside the ZIP for the verified inputs of converted
+slots. If ZIP verification fails, installation remains inactive. To restore, close
 the game, rename the `active` directory and copy the backed-up saves to their
 original paths, keeping newer saves separately. Saves created with UAP may still
 require UAP data.

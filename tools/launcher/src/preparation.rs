@@ -2,6 +2,18 @@ use crate::packs::{LanguageChoice, PatchLanguage};
 use crate::*;
 use renaissance_desktop::uap_protocol::{INSTALLED_ENGLISH, INSTALLED_FRENCH, UNKNOWN_GAME, UNKNOWN_PATCH};
 use std::process::Command;
+use renaissance_desktop::campaign_saves;
+
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Campaign {
+    #[default]
+    None,
+    Checking,
+    Empty,
+    Convert,
+    Kept,
+    Converted { review: bool },
+}
 
 const HELPER: &str = if cfg!(windows) {
     "ArcanumModern/uap/uap-helper.exe"
@@ -74,6 +86,14 @@ pub fn offer_name(offer: Offer) -> &'static str {
 }
 
 impl View {
+    pub fn migration_question(&self) -> bool {
+        self.campaign == Campaign::Convert && matches!(self.phase, Phase::Awaiting(_))
+    }
+
+    pub fn waiting_on_saves(&self) -> bool {
+        self.campaign == Campaign::Checking || self.migration_question()
+    }
+
     /// The question that waits for an answer, by its name in the answers of the window.
     pub fn question(&self) -> Option<&'static str> {
         match self.phase {
@@ -246,7 +266,8 @@ impl View {
     }
     /// A question holds nothing. Only an older window waits for its answer.
     pub fn auto_start(&self) -> bool {
-        !self.pack.open && !self.pack.picker_open && !self.pack.working && !self.pack.note.0
+        !self.waiting_on_saves() && !matches!(self.campaign, Campaign::Converted { .. })
+            && !self.pack.open && !self.pack.picker_open && !self.pack.working && !self.pack.note.0
             && self.pack_update.is_none()
             && (self.ready || self.question().is_some())
             && !self.game_open
@@ -301,6 +322,9 @@ impl View {
         s
     }
     pub fn notes(&self, language: &str) -> String {
+        if self.migration_question() {
+            return window::migration_text(language);
+        }
         if let Some(text) = crate::hd_offer::notes(self, language) {
             return text;
         }
@@ -384,7 +408,7 @@ impl App {
     pub fn play_without(&self, cards: &[&str]) -> bool {
         let (mut free, mut hd) = (false, false);
         self.set(|v| {
-            free = !v.busy() && !v.phase.fatal();
+            free = !v.busy() && !v.phase.fatal() && !v.waiting_on_saves();
             if !free {
                 return;
             }
@@ -413,6 +437,18 @@ impl App {
         let (card, language) = answer.split_once('+').map_or((answer, None), |(card, id)| (card, Some(id)));
         let (mut taken, mut refused) = (true, None);
         self.set(|v| {
+            if card == "keep-saves" && v.migration_question() {
+                v.campaign = Campaign::Kept;
+                v.patch_language = None;
+                v.answer(false);
+                return;
+            }
+            let migrate = matches!(v.campaign, Campaign::Convert | Campaign::Kept);
+            if (card == "uap" && migrate) || (card == "migrate" && !migrate) {
+                taken = false;
+                return;
+            }
+            let card = if card == "migrate" { "uap" } else { card };
             if language.is_some() && language != v.patch_language.as_ref().map(|l| l.id.as_str()) {
                 taken = false;
                 return;
@@ -490,7 +526,9 @@ impl App {
     }
 
     fn wait_for_choice(&self, offer: Offer) -> Option<Mode> {
-        self.look_for_patch_language(offer);
+        if self.snapshot().campaign != Campaign::Convert {
+            self.look_for_patch_language(offer);
+        }
         let mut view = self.state.lock().unwrap();
         if view.leaving {
             return None;
@@ -526,7 +564,24 @@ impl App {
             (v.before_patch, v.tried_patch) = (previous, None);
             v.phase = Phase::Probing;
         });
-        let probe = self.helper(Mode::Probe, "auto", None)?;
+        let saves = campaign_saves::locate(&self.root);
+        let empty = matches!(saves, Ok(None));
+        // A past refusal must not hide a new campaign or suppress setup on an empty game.
+        let probe = if empty {
+            match self.available_patch() {
+                Patch::Available(offer) => i32::from(offer.code()),
+                patch => { self.set(|v| v.patch = patch); 0 }
+            }
+        } else {
+            let code = self.helper(Mode::Probe, "auto", None)?;
+            if code == 0 && saves.is_ok() && ["fr","en"].iter().any(|lang|
+                self.root.join(format!("modern-ui/uap-{lang}/choice")).is_file()) {
+                match self.available_patch() {
+                    Patch::Available(offer) if !offer.hotfix() => i32::from(offer.code()),
+                    _ => 0,
+                }
+            } else { code }
+        };
         if self.stopped() {
             return Ok(false);
         }
@@ -536,9 +591,23 @@ impl App {
         }
         let offer = Offer::try_from(probe)
             .map_err(|code| anyhow::anyhow!("UAP probe exited with {code}"))?;
-        let Some(mode) = self.wait_for_choice(offer) else {
-            self.set_phase(previous);
-            return Ok(false);
+        let mode = if empty {
+            let mode = offer.response(true);
+            self.set(|v| {
+                v.campaign = Campaign::Empty;
+                v.phase = Phase::Preparing(mode);
+                v.stage = "check".into();
+            });
+            mode
+        } else {
+            self.set(|v| v.campaign = if saves.is_ok() && !offer.hotfix() {
+                Campaign::Convert
+            } else { Campaign::None });
+            let Some(mode) = self.wait_for_choice(offer) else {
+                self.set_phase(previous);
+                return Ok(false);
+            };
+            mode
         };
         let installed = self.carry_out(offer, mode)?;
         self.set_phase(previous);
@@ -553,6 +622,10 @@ impl App {
             self.root.join(format!("modern-ui/uap-{lang}"))
         };
         if matches!(mode, Mode::Decline | Mode::DeclineHotfix) {
+            if self.snapshot().campaign == Campaign::Kept {
+                self.set(|v| v.patch = Patch::Available(offer));
+                return Ok(false);
+            }
             // Without the record the question comes back. That is no reason to hold the game.
             match self.helper(mode, lang, Some(&work)) {
                 Ok(0) => {}
@@ -577,9 +650,18 @@ impl App {
             v.pack.picker_open = false;
             v.pack.picker_choices.clear();
         });
+        let campaign = self.snapshot().campaign;
+        if matches!(campaign, Campaign::Empty | Campaign::Convert | Campaign::Kept) {
+            ensure!(!self.game_is_open(), "close the game before patching");
+        }
         let exit = self.helper(mode, lang, Some(&work))?;
         ensure!(exit == 0, "UAP {}: exit {exit}", mode.as_str());
-        self.set(|v| v.patch = Patch::Installed(lang));
+        self.set(|v| {
+            v.patch = Patch::Installed(lang);
+            if matches!(campaign, Campaign::Convert | Campaign::Kept) {
+                v.campaign = Campaign::Converted { review: work.join("active/migration-review").exists() };
+            }
+        });
         Ok(true)
     }
 
@@ -671,16 +753,23 @@ impl App {
         }
         let file = options.create(true).append(true).open(log)?;
         let mut cmd = Command::new(self.root.join(HELPER));
+        cmd.current_dir(&self.root)
+            .arg("--game")
+            .arg(&self.root)
+            .args(["--mode", mode.as_str(), "--language", lang]);
+        if matches!(mode, Mode::Install | Mode::InstallHotfix) {
+            match self.snapshot().campaign {
+                Campaign::Empty => { cmd.args(["--saves", "empty"]); }
+                Campaign::Convert | Campaign::Kept if mode == Mode::Install => { cmd.args(["--saves","migrate"]); }
+                _ => {}
+            }
+        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x08000000);
         }
         let mut child = cmd
-            .current_dir(&self.root)
-            .arg("--game")
-            .arg(&self.root)
-            .args(["--mode", mode.as_str(), "--language", lang])
             .stdout(file.try_clone()?)
             .stderr(file)
             .spawn()?;
@@ -738,6 +827,7 @@ pub mod tests {
         assert_eq!(&args[2], "--mode");
         assert_eq!(&args[4], "--language");
         let (mode, language) = (&args[3], &args[5]);
+        if args.get(6).is_some_and(|s| s=="--saves") { fs::write("save-policy", &args[7]).unwrap(); }
         writeln!(
             fs::OpenOptions::new()
                 .create(true)
@@ -781,6 +871,7 @@ pub mod tests {
                 r#"#!/bin/sh
 [ "$1" = --game ] && [ "$2" -ef . ] && [ "$3" = --mode ] && [ "$5" = --language ] || exit 9
 echo "$4 $6" >> uap-calls
+if [ "$7" = --saves ]; then printf %s "$8" > save-policy; fi
 while [ -f "$4-wait" ]; do sleep 0.05; done
 case "$4" in probe|available) exit "$(cat "$4-code")" ;; esac
 case "$4" in
@@ -794,6 +885,53 @@ echo 'fixture helper log'
 "#,
             )?;
             fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn campaign_policy_checks_external_saves_and_prior_refusals() -> Result<()> {
+        if !supported() { return Ok(()); }
+        for code in [21, 23] {
+            let tmp = tempdir()?;
+            let root = tmp.path();
+            fixture_helper(root, 0, false)?;
+            fs::create_dir(root.join("modules"))?;
+            fs::write(root.join("available-code"), code.to_string())?;
+            let app = App::new(root.into(), vec![], false);
+            assert!(app.prepare_uap()?);
+            assert_eq!(fs::read_to_string(root.join("save-policy"))?, "empty");
+        }
+        for accept in [false, true] {
+            let tmp = tempdir()?;
+            let root = tmp.path();
+            fixture_helper(root, 0, false)?;
+            fs::create_dir_all(root.join("modern-ui/uap-en"))?;
+            fs::write(root.join("modern-ui/uap-en/choice"), "no\n")?;
+            fs::write(root.join("available-code"), "21")?;
+            let external = root.join("external");
+            fs::write(root.join("modern-ui/save-directory.txt"), external.to_str().unwrap())?;
+            assert!(campaign_saves::locate(root).is_err());
+            fs::create_dir_all(external.join("Arcanum"))?;
+            fs::write(external.join("Arcanum/Slot0001first.gsi"), b"")?;
+            let app = App::new(root.into(), vec![], false);
+            assert!(!app.play_without(&[]));
+            let worker = app.clone();
+            let done = thread::spawn(move || worker.prepare_uap());
+            wait(&app, "conversion", View::migration_question);
+            assert!(!app.snapshot().auto_start());
+            assert!(!app.play_without(&["uap"]));
+            assert!(!app.install_card("uap"));
+            assert!(app.install_card(if accept { "migrate" } else { "keep-saves" }));
+            assert_eq!(done.join().unwrap()?, accept);
+            if accept {
+                assert_eq!(fs::read_to_string(root.join("save-policy"))?, "migrate");
+                assert_eq!(app.snapshot().campaign, Campaign::Converted {review:false});
+            } else {
+                assert!(!root.join("save-policy").exists());
+                assert_eq!(app.snapshot().campaign, Campaign::Kept);
+                assert!(app.play_without(&[]));
+            }
         }
         Ok(())
     }

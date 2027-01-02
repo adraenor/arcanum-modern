@@ -320,7 +320,7 @@ impl Base {
         write_private(&work.0.join("choice"), format!("no {VERSION}\n"))
     }
 
-    pub fn install(&self, game: &Path, c: &Catalog, downloads: Option<&Path>) -> Result<()> {
+    pub fn install(&self, game: &Path, c: &Catalog, downloads: Option<&Path>, require_empty: bool) -> Result<()> {
         let work = self.work(game);
         mkdir(&work.0)?;
         let h = Hotfix::load()?;
@@ -352,6 +352,9 @@ impl Base {
         finish(stage.path(), &self.language, &backup)?;
         ready(stage.path(), &self.language, VERSION, &h.assets)
             .context("incomplete hotfix staging directory")?;
+        if require_empty {
+            crate::save_install::require_empty(game)?;
+        }
         if self.check_destination()? {
             let previous = backup
                 .parent()

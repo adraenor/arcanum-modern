@@ -155,6 +155,7 @@ jobs:
           cat dependencies.txt
           if grep -q 'not found' dependencies.txt; then exit 1; fi
           ./arcanum-modern --check-movies
+          ./ArcanumModern/uap/uap-migrate --help
           if ./"Play Arcanum Renaissance.sh" 2> missing-game.txt; then exit 1; fi
           grep -q arcanum1.dat missing-game.txt
       - uses: actions/upload-artifact@v7.0.2
@@ -408,6 +409,8 @@ jobs:
         shell: pwsh
         run: |
           Expand-Archive ./dist/ArcanumModern-windows-x64.zip "$env:RUNNER_TEMP/movie-runtime"
+          & "$env:RUNNER_TEMP/movie-runtime/ArcanumModern/uap/uap-migrate.exe" --help
+          if ($LASTEXITCODE) { throw "UAP save migration runtime failed: $LASTEXITCODE" }
           $process = Start-Process "$env:RUNNER_TEMP/movie-runtime/arcanum-modern.exe" -ArgumentList '--check-movies' -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "Movie decoder runtime failed: $($process.ExitCode)" }
           $env:PATH = "$env:RUNNER_TEMP/movie-runtime;$env:PATH"
@@ -488,6 +491,14 @@ jobs:
           ditto -x -k "$MAC_ZIP" "$RUNNER_TEMP/movie-runtime"
           RENAISSANCE_LAUNCHER_BINARY="$RUNNER_TEMP/movie-runtime/renaissance-launcher" RENAISSANCE_LAUNCHER_PACKAGE="$PWD/$MAC_ZIP" "build/launcher/${{ matrix.launcher_tests }}"
           python3 tests/test_launcher_ui.py "$RUNNER_TEMP/movie-runtime/ArcanumModern/launcher/renaissance-launcher-ui"
+      - name: Verify packaged UAP save migration tool
+        run: |
+          cd "$RUNNER_TEMP/movie-runtime"
+          tool=ArcanumModern/uap/uap-migrate
+          test -x "$tool"
+          lipo "$tool" -verify_arch "$ARCANUM_MACOS_ARCH"
+          codesign --verify --strict "$tool"
+          "$tool" --help | grep -F 'uap-migrate --game'
       - name: Check packaged macOS application and native helpers
         run: |
           cd "$RUNNER_TEMP/movie-runtime"

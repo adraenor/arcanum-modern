@@ -17,7 +17,7 @@ def target_triple(target, macos_arch):
     }[target]
 
 
-def cargo_binary(package, destination, target, macos_arch, test_destination=None):
+def cargo_binary(package, destination, target, macos_arch, test_destination=None, *, binary=None):
     triple = target_triple(target, macos_arch)
     env = os.environ.copy()
     if triple.endswith("-windows-gnu"):
@@ -30,15 +30,17 @@ def cargo_binary(package, destination, target, macos_arch, test_destination=None
     def compile_binary(test):
         args = ["cargo", "test" if test else "build", "--release", "--locked", "-p", package,
                 "--target", triple, "--message-format=json-render-diagnostics"]
+        if binary:
+            args.extend(["--bin", binary])
         if test:
             args.append("--no-run")
         messages = subprocess.check_output(args, cwd=ROOT, env=env)
         for line in messages.splitlines():
             item = json.loads(line)
-            if (item.get("reason") == "compiler-artifact" and item["target"]["name"] == package
+            if (item.get("reason") == "compiler-artifact" and item["target"]["name"] == (binary or package)
                     and item["profile"]["test"] == test and item.get("executable")):
                 return Path(item["executable"])
-        raise RuntimeError(f"No Cargo executable for {package} on {triple}")
+        raise RuntimeError(f"No Cargo executable for {binary or package} on {triple}")
 
     native = platform.system() == {"linux": "Linux", "macos": "Darwin", "windows": "Windows"}[target]
     if native or test_destination:
@@ -49,7 +51,10 @@ def cargo_binary(package, destination, target, macos_arch, test_destination=None
             test_destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(tests, test_destination)
     if not native:
-        subprocess.run(["cargo", "test", "--locked", "--release", "-p", package], cwd=ROOT, check=True)
+        args = ["cargo", "test", "--locked", "--release", "-p", package]
+        if binary:
+            args.extend(["--bin", binary])
+        subprocess.run(args, cwd=ROOT, check=True)
     destination.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(compile_binary(False), destination)
     return destination

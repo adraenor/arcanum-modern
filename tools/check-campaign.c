@@ -35,10 +35,12 @@
 #include "ui/wmap_ui.h"
 #include "game/modern_world_updates.h"
 #include "game/object.h"
+#include "game/obj_pool.h"
 #include "game/player.h"
 #include "game/proto.h"
 #include "game/quest.h"
 #include "game/reputation.h"
+#include "game/rumor.h"
 #include "game/script.h"
 #include "game/script_name.h"
 #include "game/skill.h"
@@ -51,6 +53,7 @@
 #include "ui/mainmenu_ui.h"
 #ifndef CAMPAIGN_PURE_CE
 #include "ui/modern_ui.h"
+#include "game/modern_uap.h"
 #endif
 
 #define REQUIRE(x) do { if (!(x)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); return 1; } } while (0)
@@ -632,6 +635,270 @@ static int check_ce_isle_area(const char* input)
     return 0;
 }
 
+#ifndef CAMPAIGN_PURE_CE
+/* Only the temporary validator reads this snapshot. No character names,
+ * journal text or descriptions are emitted. Compare the same native build. */
+typedef struct MigrationState {
+    /* Native snapshot prefix shared with tools/uap/src/migration/validator.rs. */
+    int version, quests[1000][2], flags[3200], reputations[1000];
+    int map, story, gold, xp, items, followers;
+    int64_t location;
+    int vars[2000], skills[BASIC_SKILL_COUNT], tech[TECH_SKILL_COUNT], rumors[2000];
+    int inventory[2048], party[128];
+} MigrationState;
+
+static int migration_state(MigrationState* state)
+{
+    memset(state, 0, sizeof(*state));
+    state->version = 1;
+    int64_t pc = player_get_local_pc_obj();
+    REQUIRE(pc != OBJ_HANDLE_NULL);
+    state->map = map_current_map();
+    state->location = obj_field_int64_get(pc, OBJ_F_LOCATION);
+    state->gold = item_gold_get(pc);
+    state->xp = stat_base_get(pc, STAT_EXPERIENCE_POINTS);
+    state->story = script_story_state_get();
+    for (int i = 0; i < 1000; i++) {
+        state->quests[i][0] = quest_state_get(pc, 1000+i);
+        state->quests[i][1] = quest_global_state_get(1000+i);
+        state->reputations[i] = reputation_has(pc, 1000+i);
+    }
+    for (int i = 0; i < BASIC_SKILL_COUNT; i++)
+        state->skills[i] = obj_arrayfield_int32_get(pc, OBJ_F_CRITTER_BASIC_SKILL_IDX, i);
+    for (int i = 0; i < TECH_SKILL_COUNT; i++)
+        state->tech[i] = obj_arrayfield_int32_get(pc, OBJ_F_CRITTER_TECH_SKILL_IDX, i);
+    for (int i = 0; i < 2000; i++) state->rumors[i] = rumor_known_get(pc, 1000+i);
+    for (int i = 0; i < 2000; i++) state->vars[i] = script_global_var_get(i);
+    for (int i = 0; i < 3200; i++) state->flags[i] = script_global_flag_get(i);
+    state->items = obj_field_int32_get(pc, OBJ_F_CRITTER_INVENTORY_NUM);
+    REQUIRE(state->items >= 0 && state->items <= 2048);
+    for (int i = 0; i < state->items; i++) {
+        int64_t item = obj_arrayfield_handle_get(pc, OBJ_F_CRITTER_INVENTORY_LIST_IDX, i);
+        REQUIRE(item != OBJ_HANDLE_NULL);
+        state->inventory[i] = obj_get_id(obj_field_handle_get(item, OBJ_F_PROTOTYPE_HANDLE)).d.a;
+    }
+    ObjectList list;
+    object_list_followers(pc, &list);
+    for (ObjectNode* n = list.head; n; n = n->next) {
+        REQUIRE(state->followers < 128);
+        state->party[state->followers++] = obj_get_id(obj_field_handle_get(n->obj, OBJ_F_PROTOTYPE_HANDLE)).d.a;
+    }
+    object_list_destroy(&list);
+    return 0;
+}
+
+static int migration_verify(const char* slot, bool target)
+{
+    MigrationState before, after;
+    REQUIRE(modern_uap_ready() == target);
+    fprintf(stderr, "migration-phase=load\n");
+    REQUIRE(gamelib_load(slot));
+    fprintf(stderr, "migration-phase=snapshot\n");
+    REQUIRE(migration_state(&before) == 0);
+    if (target) {
+        fprintf(stderr, "migration-phase=save\n");
+        REQUIRE(gamelib_save("SlotVRFY", "Migration validation"));
+        fprintf(stderr, "migration-phase=reload\n");
+        REQUIRE(gamelib_load("SlotVRFY"));
+        REQUIRE(migration_state(&after) == 0);
+        REQUIRE(!memcmp(&before, &after, sizeof(before)));
+    }
+    FILE* file = fopen("migration-state.bin", "wb");
+    REQUIRE(file != NULL);
+    REQUIRE(fwrite(&before, sizeof(before), 1, file) == 1);
+    REQUIRE(fclose(file) == 0);
+    fprintf(stderr, "migration-phase=shutdown\n");
+    return 0;
+}
+
+/* Exercise real save differences on two UAP sectors and a patched NPC.
+ * The ordinal of the scenery changes when UAP removes seven other objects. */
+static int migration_world(bool create, bool patched)
+{
+    const int64_t sectors[] = {113883743131LL, 68853695431LL};
+    const int ordinals[] = {patched ? 94 : 101, 382};
+    for (int i = 0; i < 2; i++) {
+        Sector* sector;
+        REQUIRE(sector_lock(sectors[i], &sector));
+        int64_t found = OBJ_HANDLE_NULL;
+        for (int tile = 0; tile < 4096; tile++) {
+            for (ObjectNode* n = sector->objects.heads[tile]; n; n = n->next) {
+                if (object_is_static(n->obj) && obj_field_int32_get(n->obj, OBJ_F_TEMP_ID) == ordinals[i])
+                    found = n->obj;
+            }
+        }
+        REQUIRE(found != OBJ_HANDLE_NULL);
+        REQUIRE(obj_field_int32_get(found, OBJ_F_TYPE) == (i ? OBJ_TYPE_PORTAL : OBJ_TYPE_SCENERY));
+        int field = i ? OBJ_F_PORTAL_FLAGS : OBJ_F_FLAGS;
+        int mask = i ? OPF_LOCKED : OF_DONTDRAW;
+        int flags = obj_field_int32_get(found, field);
+        if (create) {
+            REQUIRE(!!(flags & mask) == i);
+            obj_field_int32_set(found, field, flags ^ mask);
+        } else {
+            REQUIRE(!!(flags & mask) != i);
+        }
+        REQUIRE(sector_unlock(sectors[i]));
+    }
+    ObjectID id;
+    REQUIRE(objid_id_from_str(&id, "G_75601E18_61C5_EF41_A0E9_BEC9AD3BA636"));
+    int64_t npc = obj_pool_perm_lookup(id);
+    REQUIRE(npc != OBJ_HANDLE_NULL);
+    int flags = obj_field_int32_get(npc, OBJ_F_CRITTER_FLAGS);
+    if (create) obj_field_int32_set(npc, OBJ_F_CRITTER_FLAGS, flags | OCF_MUTE);
+    else REQUIRE((flags & (OCF_MUTE | OCF_FATIGUE_IMMUNE)) ==
+        (OCF_MUTE | (patched ? OCF_FATIGUE_IMMUNE : 0)));
+    return 0;
+}
+
+static int migration_reply(int64_t npc, int script, int line, int expected, int forbidden)
+{
+    DialogState state = {0};
+    state.pc_obj = player_get_local_pc_obj();
+    state.npc_obj = npc;
+    state.script_num = script;
+    char path[TIG_MAX_PATH];
+    REQUIRE(script_name_build_dlg_name(script, path, sizeof(path)));
+    REQUIRE(dialog_load(path, &state.dlg));
+    state.num = line;
+    REQUIRE(sub_412FD0(&state));
+    fprintf(stderr, "migration-dialogue=%d line=%d intelligence=%d options=%d mode=%d\n", script, line,
+        stat_level_get(dialog_speaker_get(state.pc_obj), STAT_INTELLIGENCE), state.num_options, state.field_17E8);
+    bool found = false;
+    for (int i = 0; i < state.num_options; i++) {
+        int destination = state.field_1804[i];
+        fprintf(stderr,"migration-dialogue=%d option=%d destination=%d\n", script, i, destination);
+        REQUIRE(destination != forbidden);
+        if (destination == expected) found = true;
+    }
+    sub_413280(&state);
+    dialog_unload(state.dlg);
+    if (!found) fprintf(stderr, "migration-dialogue=%d line=%d missing=%d\n", script, line, expected);
+    REQUIRE(found);
+    return 0;
+}
+
+/* Combined branch evidence for archive conversion. No dialogue rewards. */
+static int migration_story(const char* slot, bool patched)
+{
+    REQUIRE(modern_uap_ready() == patched);
+    REQUIRE(gamelib_load(slot));
+    int64_t pc = player_get_local_pc_obj();
+    /* The native parser takes the stored GUID bytes in memory order. */
+    const struct { const char* guid; int dialogue, flag; } actors[] = {
+        {"G_C4C5849D_92EC_0643_B7AC_0AC33E9C5E8E", 1033, 0},
+        {"G_A07C55AB_8F15_D411_8F1D_00E02920220C", 1329, 3},
+        {"G_799F51FC_B9F0_D311_9419_0048543AFAA6", 1046, 6},
+        {"G_EB7AED15_2E8D_9743_91AF_827B51DCD1EA", 1039, 27},
+        {"G_98346338_EC0B_D411_8F1D_00E02920220C", 1056, 2},
+        {"G_DED3224F_ACF0_D311_9419_0048543AFAA6", 1040, 16},
+        {"G_9E24CDD8_7557_D411_8F1D_00A0CC6511C6", 1762, 7},
+    };
+    for (size_t i = 0; i < sizeof(actors)/sizeof(*actors); i++) {
+        ObjectID id;
+        REQUIRE(objid_id_from_str(&id, actors[i].guid));
+        int64_t npc = obj_pool_perm_lookup(id);
+        if (!npc) fprintf(stderr,"migration-actor=%d\n", actors[i].dialogue);
+        REQUIRE(npc != OBJ_HANDLE_NULL);
+        Script script;
+        obj_arrayfield_script_get(npc, OBJ_F_SCRIPTS_IDX, SAP_DIALOG, &script);
+        REQUIRE(script.num == actors[i].dialogue);
+        if (patched) {
+            REQUIRE(script_local_flag_get(npc, SAP_DIALOG, actors[i].flag));
+            if (i >= 3) REQUIRE(script_local_flag_get(npc, SAP_DIALOG, 31));
+            if (script.num == 1033) REQUIRE(migration_reply(npc, 1033, 220, 90, 50) == 0);
+            if (script.num == 1040) {
+                /* Ristezze 424 requires a low-intelligence speaker. Simulate
+                 * this in memory independently of the fixture's skill minima. */
+                int intelligence = stat_base_get(pc, STAT_INTELLIGENCE);
+                obj_arrayfield_int32_set(pc, OBJ_F_CRITTER_STAT_BASE_IDX, STAT_INTELLIGENCE, 3);
+                REQUIRE(migration_reply(npc, 1040, 424, 430, 440) == 0);
+                obj_arrayfield_int32_set(pc, OBJ_F_CRITTER_STAT_BASE_IDX, STAT_INTELLIGENCE, intelligence);
+            }
+            /* Arronax is on another map. Test his global condition with a stand-in. */
+            if (script.num == 1046) REQUIRE(migration_reply(npc, 1116, 35, 410, 45) == 0);
+        } else {
+            script_local_flag_set(npc, SAP_DIALOG, i < 3 ? actors[i].flag : 31, true);
+        }
+    }
+    if (patched) {
+        REQUIRE(quest_state_get(pc, 1008) == QUEST_STATE_ACCEPTED);
+        REQUIRE(quest_state_get(pc, 1012) == QUEST_STATE_ACCEPTED);
+        REQUIRE(quest_state_get(pc, 1046) == QUEST_STATE_ACCEPTED);
+        REQUIRE(quest_state_get(pc, 1151) == QUEST_STATE_OTHER_COMPLETED);
+        REQUIRE(quest_global_state_get(1151) == QUEST_STATE_COMPLETED);
+        REQUIRE(quest_state_get(pc, 1002) == QUEST_STATE_BOTCHED);
+        REQUIRE(script_global_flag_get(2311) && script_global_flag_get(2712));
+        REQUIRE(script_global_flag_get(2066) && script_global_flag_get(2689));
+        REQUIRE(reputation_has(pc, 1051) && reputation_has(pc, 1020));
+        puts("PASS: native dialogue flags, available replies and journal outcomes");
+        return 0;
+    }
+    char reason[128];
+    REQUIRE(quest_state_migrate(pc, 1008, QUEST_STATE_UNKNOWN, QUEST_STATE_MENTIONED, false, reason, sizeof(reason)));
+    const int completed[] = {1004, 1010, 1011, 1055, 1105, 1106, 1108, 1112, 1113, 1114, 1125, 1141, 1153};
+    const int accepted[] = {1021, 1041, 1051, 1142};
+    const int flags[] = {1022, 2030, 2338, 2435, 2525, 2666};
+    const int rumors[] = {2031, 2038, 2055, 2066, 2102, 2103};
+    const int masters[] = {BASIC_SKILL_BOW, BASIC_SKILL_DODGE, BASIC_SKILL_MELEE, BASIC_SKILL_THROWING, BASIC_SKILL_GAMBLING, BASIC_SKILL_HAGGLE};
+    for (size_t i = 0; i < sizeof(completed)/sizeof(*completed); i++)
+        REQUIRE(quest_state_migrate(pc, completed[i], QUEST_STATE_UNKNOWN, QUEST_STATE_COMPLETED, false, reason, sizeof(reason)));
+    for (size_t i = 0; i < sizeof(accepted)/sizeof(*accepted); i++)
+        REQUIRE(quest_state_migrate(pc, accepted[i], QUEST_STATE_UNKNOWN, QUEST_STATE_ACCEPTED, false, reason, sizeof(reason)));
+    for (size_t i = 0; i < sizeof(flags)/sizeof(*flags); i++) script_global_flag_set(flags[i], 1);
+    for (size_t i = 0; i < sizeof(rumors)/sizeof(*rumors); i++) rumor_known_set(pc, rumors[i]);
+    for (size_t i = 0; i < sizeof(masters)/sizeof(*masters); i++)
+        obj_arrayfield_int32_set(pc, OBJ_F_CRITTER_BASIC_SKILL_IDX, masters[i], 20 | (TRAINING_MASTER << 6));
+    for (int i = TECH_SKILL_REPAIR; i <= TECH_SKILL_PICK_LOCKS; i++)
+        obj_arrayfield_int32_set(pc, OBJ_F_CRITTER_TECH_SKILL_IDX, i, 20 | (TRAINING_MASTER << 6));
+    script_global_flag_set(1046, 2);
+    script_story_state_set(10);
+    REQUIRE(gamelib_save("SlotNARR", "Vanilla story branches"));
+    REQUIRE(gamelib_load("SlotNARR"));
+    REQUIRE(script_global_flag_get(1047));
+    puts("PASS: vanilla story fixture");
+    return 0;
+}
+
+static int migration_fixture(const char* slot, bool create)
+{
+    REQUIRE(gamelib_load(slot));
+    int64_t pc = player_get_local_pc_obj();
+    if (create) {
+        char reason[128];
+        REQUIRE(quest_state_migrate(pc, 1098, QUEST_STATE_UNKNOWN, QUEST_STATE_COMPLETED, false, reason, sizeof(reason)));
+        REQUIRE(quest_state_migrate(pc, 1001, QUEST_STATE_UNKNOWN, QUEST_STATE_ACCEPTED, false, reason, sizeof(reason)));
+        REQUIRE(quest_state_migrate(pc, 1002, QUEST_STATE_UNKNOWN, QUEST_STATE_BOTCHED, false, reason, sizeof(reason)));
+        reputation_add(pc, 1044);
+        stat_base_set(pc, STAT_CHARISMA, 20);
+        basic_skill_points_set(pc, BASIC_SKILL_PERSUATION, 5);
+        for (int tier = TRAINING_APPRENTICE; tier <= TRAINING_MASTER; tier++)
+            REQUIRE(basic_skill_training_set(pc, BASIC_SKILL_PERSUATION, tier) == tier);
+        script_global_var_set(1003, 5);
+        script_global_flag_set(1022, 1);
+        int64_t follower;
+        int64_t loc = obj_field_int64_get(pc, OBJ_F_LOCATION);
+        REQUIRE(object_create(sub_4685A0(BP_BASIC_MALE_NPC),
+            location_make(LOCATION_GET_X(loc) + 2, LOCATION_GET_Y(loc)), &follower));
+        REQUIRE(critter_follow(follower, pc, true));
+        REQUIRE(migration_world(true, false) == 0);
+        REQUIRE(gamelib_save("SlotMIG1", "Vanilla migration fixture"));
+        REQUIRE(gamelib_load("SlotMIG1"));
+    }
+    Snapshot s = snapshot();
+    REQUIRE(s.gold == 12345 && s.daggers == 2 && s.training == 3 && s.diplomat);
+    REQUIRE(s.quest == QUEST_STATE_COMPLETED && script_global_var_get(1003) == 5);
+    REQUIRE(script_global_flag_get(1022) && !script_global_flag_get(2712));
+    pc = player_get_local_pc_obj();
+    REQUIRE(critter_num_followers(pc, false) == 1);
+    REQUIRE(quest_state_get(pc, 1001) == QUEST_STATE_ACCEPTED);
+    REQUIRE(quest_state_get(pc, 1002) == QUEST_STATE_BOTCHED);
+    REQUIRE(migration_world(false, !create) == 0);
+    puts("PASS: quest outcomes, reputation, training, globals, inventory, portal, scenery and NPC");
+    return 0;
+}
+#endif
+
 int main(int argc, char** argv)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
@@ -643,6 +910,11 @@ int main(int argc, char** argv)
     if (!marked || (strcmp(argv[2], "--create") && strcmp(argv[2], "--prototypes") && strcmp(argv[2], "--actors") &&
         (strlen(argv[2]) != 8 || strncmp(argv[2], "Slot", 4)))) return 2;
     if (argc == 4 && strcmp(argv[3], "--roundtrip") && strcmp(argv[3], "--arachnid")
+#ifndef CAMPAIGN_PURE_CE
+        && strcmp(argv[3], "--migration-create") && strcmp(argv[3], "--migration-check")
+        && strcmp(argv[3], "--migration-story") && strcmp(argv[3], "--migration-story-check")
+        && strcmp(argv[3], "--migration-source") && strcmp(argv[3], "--migration-target")
+#endif
         && strcmp(argv[3], "--arachnid-original") && strcmp(argv[3], "--save-retry") && strcmp(argv[3], "--hardin-route") && strcmp(argv[3], "--ce-inspect") && strcmp(argv[3], "--ce-isle-area") && strcmp(argv[3], "--ce-portrait") && strcmp(argv[3], "--ce-shield") && strcmp(argv[3], "--ce-combat-state")) return 2;
     SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "dummy", SDL_HINT_OVERRIDE);
     SDL_SetHintWithPriority(SDL_HINT_RENDER_DRIVER, "software", SDL_HINT_OVERRIDE);
@@ -676,6 +948,14 @@ int main(int argc, char** argv)
     if (!strcmp(argv[2], "--actors")) result = inspect_actors();
     else if (!strcmp(argv[2], "--prototypes")) result = inspect_prototypes();
     else if (!strcmp(argv[2], "--create")) result = create_fixture();
+#ifndef CAMPAIGN_PURE_CE
+    else if (argc == 4 && !strcmp(argv[3], "--migration-create")) result = migration_fixture(argv[2], true);
+    else if (argc == 4 && !strcmp(argv[3], "--migration-check")) result = migration_fixture(argv[2], false);
+    else if (argc == 4 && !strcmp(argv[3], "--migration-story")) result = migration_story(argv[2], false);
+    else if (argc == 4 && !strcmp(argv[3], "--migration-story-check")) result = migration_story(argv[2], true);
+    else if (argc == 4 && !strcmp(argv[3], "--migration-source")) result = migration_verify(argv[2], false);
+    else if (argc == 4 && !strcmp(argv[3], "--migration-target")) result = migration_verify(argv[2], true);
+#endif
     else if (argc == 4 && !strcmp(argv[3], "--ce-combat-state")) result = inspect_ce_combat(argv[2]);
     else if (argc == 4 && !strcmp(argv[3], "--ce-shield")) result = check_ce_shield(argv[2]);
     else if (argc == 4 && !strcmp(argv[3], "--ce-portrait")) result = check_ce_portrait_animation(argv[2]);

@@ -170,7 +170,8 @@ impl Controls {
             v.progress(),
             self.prefs.auto_play,
             // An older window has nothing else to try again with.
-            !v.busy() && !v.phase.fatal() && !(self.tries_again && v.tells_of_the_game()),
+            !v.busy() && !v.phase.fatal() && !(self.tries_again && v.tells_of_the_game())
+                && !(self.together && v.waiting_on_saves()),
             !v.busy(),
             v.phase.offer().map_or(u8::from(v.phase.has_offer()), |offer| offer.code()),
             u8::from(!COMMUNITY_URL.is_empty() && !self.app.preview),

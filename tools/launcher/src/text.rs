@@ -348,6 +348,15 @@ pub fn in_own_words(language: &str, hotfix: bool, bytes: u64, exact: bool) -> Op
 
 fn spanish(en: &str) -> &str {
     match en {
+        "Install and convert" => "Instalar y convertir",
+        "Without UAP" => "Sin UAP",
+        "We strongly recommend installing UAP and converting your saves." => "Recomendamos encarecidamente instalar el UAP y convertir tus partidas.",
+        "Future releases will require UAP with Race Mod and Hotfixes. Playing without them is discouraged." => "Las próximas versiones exigirán el UAP con Race Mod y Hotfixes. Desaconsejamos jugar sin ellos.",
+        "Saves found. Conversion is experimental. You may encounter blocked quests or a different ending. Originals are kept. A new campaign is safest. Allow 2 GB plus room for copies. Rebuild HD maps afterwards." => "Partidas detectadas. La conversión es experimental. Puede bloquear misiones o cambiar el final. Se guardan los originales. Es más seguro empezar de nuevo. Reserva 2 GB más las copias. Regenera los mapas HD.",
+        "Converting saved games" => "Convirtiendo partidas",
+        "Load a copy marked UAP. Your original saves are unchanged." => "Carga una copia marcada como UAP. Tus partidas originales siguen intactas.",
+        "Some saves need review or could not be converted. Check report.json in save-backups." => "Algunas partidas requieren revisión o no se pudieron convertir. Consulta report.json en save-backups.",
+        "Installation or conversion failed. Keep your original saves and try again." => "Falló la instalación o la conversión. Conserva tus partidas originales y vuelve a intentarlo.",
         "Languages" => "Idiomas",
         "Game language" => "Idioma del juego",
         "fallback" => "alternativo",
@@ -695,6 +704,7 @@ pub fn status_text(v: &View, language: &str) -> String {
                     "Backing up and verifying saved games",
                 ),
                 "ready" => tr("Préparation terminée", "Preparation complete"),
+                "migrate" => tr("Conversion des sauvegardes", "Converting saved games"),
                 "hotfix" => tr(
                     "Téléchargement des Hotfixes UAP",
                     "Downloading UAP Hotfixes",

@@ -3,6 +3,7 @@ mod backup;
 mod download;
 mod hotfix;
 mod localize;
+mod save_install;
 #[cfg(test)]
 mod tests;
 
@@ -206,12 +207,27 @@ fn prepare(game: &Path, work: &Work, c: &Catalog, language: &str, args: &Args) -
         serde_json::to_vec_pretty(&metadata)?,
     )?;
     write_private(&overlay.join("ready"), metadata.version + "\n")?;
+    let copies = match args.saves.as_str() {
+        "migrate" => {
+            work.progress("migrate", 0);
+            Some(save_install::convert(game, &overlay, &metadata.backup)?)
+        }
+        "empty" => {
+            save_install::require_empty(game)?;
+            None
+        }
+        _ => None,
+    };
     fs::rename(overlay, active)?;
+    if let Some(copies) = copies {
+        copies.commit();
+    }
     work.progress("ready", 100);
     Ok(())
 }
 
 struct Args {
+    saves: String,
     game: PathBuf,
     mode: String,
     language: String,
@@ -248,6 +264,7 @@ fn usage() {
 impl Args {
     fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Self>> {
         let mut result = Self {
+            saves: String::new(),
             game: ".".into(),
             mode: Mode::Probe.as_str().into(),
             language: "auto".into(),
@@ -275,6 +292,10 @@ impl Args {
             };
             let optional_path = |value: String| (!value.is_empty()).then(|| PathBuf::from(value));
             match flag {
+                "saves" => {
+                    result.saves = next()?;
+                    ensure!(matches!(result.saves.as_str(), "migrate" | "empty"), "invalid save policy");
+                }
                 "game" => result.game = next()?.into(),
                 "mode" => result.mode = next()?,
                 "language" => result.language = next()?,
@@ -342,7 +363,7 @@ fn run(args: Args) -> Result<u8> {
             return Ok(offer.map_or(0, Offer::code));
         }
         Some(Mode::InstallHotfix) => {
-            Base::inspect(&game, None, &c)?.install(&game, &c, args.downloads.as_deref())?;
+            Base::inspect(&game, None, &c)?.install(&game, &c, args.downloads.as_deref(), args.saves=="empty")?;
             return Ok(0);
         }
         Some(Mode::DeclineHotfix) => {

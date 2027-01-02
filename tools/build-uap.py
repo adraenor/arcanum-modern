@@ -75,8 +75,10 @@ def build(target, destination, cache, *, macos_arch="arm64"):
     cache.mkdir(parents=True, exist_ok=True)
     helper = destination/'ArcanumModern/uap'
     helper.mkdir(parents=True, exist_ok=True)
-    binary = helper/('uap-helper.exe' if target == 'windows' else 'uap-helper')
-    rust['cargo_binary']('uap-helper', binary, target, macos_arch)
+    binaries = []
+    for name in ('uap-helper', 'uap-migrate'):
+        binary = helper/(name + '.exe' if target == 'windows' else name)
+        binaries.append(rust['cargo_binary']('uap-helper', binary, target, macos_arch, binary=name))
     movies = destination/'ArcanumModern/hd'/('hd-media-helper.exe' if target == 'windows' else 'hd-media-helper')
     movies.parent.mkdir(parents=True, exist_ok=True)
     rust['cargo_binary']('hd-media-helper', movies, target, macos_arch)
@@ -110,7 +112,7 @@ def build(target, destination, cache, *, macos_arch="arm64"):
     for name in ('uap.md', 'uap-fr.md', 'uap-es.md', 'README.fr.md', 'README.es.md', 'README.ru.md', 'README.uk.md'):
         shutil.copyfile(ROOT/'docs'/name, docs/name)
     if target == 'macos':
-        for path in (helper/'uap-helper', helper/'7zz', movies):
+        for path in (*binaries, helper/'7zz', movies):
             subprocess.run(['codesign', '--force', '--sign', '-', str(path)], check=True)
     return {p.relative_to(destination).as_posix(): p.read_bytes() for p in destination.rglob('*') if p.is_file()}
 

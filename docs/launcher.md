@@ -59,13 +59,24 @@ The launcher closes its window, and with it the controller, before the game star
 
 ## Answers to the improvements
 
+The launcher checks the active Arcanum save folder before starting the game.
+On a supported installation without saves it installs missing UAP components
+automatically. With saves and no UAP it opens **Improvements** and pauses
+automatic play. **Install and convert** installs UAP with Race Mod and Hotfixes
+and adds converted copies marked **UAP** to the load menu. Original saves stay
+in place. Conversion is experimental and may leave quest or ending issues.
+**Without UAP** postpones the decision until the next launch. This is
+discouraged because future releases will require the patch.
+
+Other improvements follow the usual controls below.
+
 - **Install** on a card installs that one. The other card keeps its question.
 - **Play** starts the game and means "not now" for each card that was on the screen for at
   least a second. Nothing asks for them again, and they stay in **Improvements** with their
   **Install** key. A card that was not seen was not refused: its number stays, also at the
   next start. Closing the launcher is no refusal.
-- No question holds the game. **Play** starts it from every tab, also during the update check,
-  and what would have been asked after that waits for the next start.
+- Once the campaign check and any required choice are complete, **Play** starts
+  the game from every tab when no installation is in progress.
 - While the card of the patch asks, a line below **Play** says on the other tabs that the patch
   is best installed before a new campaign. It gives way to the line about the language if both do
   not fit. It holds nothing and is not a key.

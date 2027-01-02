@@ -137,6 +137,9 @@ with built-in fallbacks. Push directly to repositories owned by the project
 owner. For third-party repositories, submit a pull request instead. Validate
 each affected pack and report any outstanding pull requests.
 
+Maintain Italian exclusively in `adraenor/arcanum-renaissance-italian-pack`.
+The original repository is listed for older releases. Do not send it pull requests.
+
 Reuse the installed game's MES entries and engine text accessors for labels,
 descriptions and feedback. Do not hardcode translated copies or track extracted
 game text. Keep encoding conversion at the presentation boundary and check long

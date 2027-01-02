@@ -215,6 +215,7 @@ struct View {
     stage: String,
     /// What is known about the patch beside its phases.
     patch: Patch,
+    campaign: preparation::Campaign,
     /// The language that comes with it.
     patch_language: Option<packs::PatchLanguage>,
     /// The game was started, by Play or by the countdown: no question comes before it.
@@ -274,6 +275,11 @@ impl App {
         let language = load_preferences(&root).language;
         let mut v = View {
             installed: BUILD_VERSION.into(),
+            campaign: if !preview && renaissance_desktop::campaign_saves::locate(&root).is_ok() {
+                preparation::Campaign::Checking
+            } else {
+                preparation::Campaign::None
+            },
             ..Default::default()
         };
         if preview {
@@ -366,6 +372,11 @@ impl App {
         if !self.phase().fatal() && !self.stopped() {
             self.look_for_hd(false);
             let patch = self.prepare_uap();
+            self.set(|v| {
+                if v.campaign == preparation::Campaign::Checking {
+                    v.campaign = preparation::Campaign::None;
+                }
+            });
             self.prepare_rest(patch);
         }
         self.finish_preparation();

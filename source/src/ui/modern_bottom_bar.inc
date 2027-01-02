@@ -83,7 +83,8 @@ static void bottom_bar_resource(int value,int maximum,bool fatigue)
         fatigue?(SDL_Color){96,164,226,255}:(SDL_Color){227,100,97,255});
     fill((SDL_FRect){glass.x+4,glass.y+2,1.5f,glass.h-4},(SDL_Color){237,241,230,80});
     SDL_FRect plaque=bottom_bar_rect(fatigue?1951:37,371,92,43);
-    char number[64];snprintf(number,sizeof(number),"%d / %d",value,maximum);
+    /* The vial shows the share, and pointing at it gives the maximum too. */
+    char number[64];snprintf(number,sizeof(number),"%d",value);
     bottom_bar_number(number,plaque);
     SDL_FRect hover=bottom_bar_rect(fatigue?1928:14,12,142,412);
     if(inside(hover,mouse_x,mouse_y)) {

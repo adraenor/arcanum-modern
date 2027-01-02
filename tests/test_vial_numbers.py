@@ -55,7 +55,8 @@ static void hud_control_hint(const char* s,SDL_FRect a,float x,float w){(void)a;
 """ + "\n".join(line for line in bar.splitlines() if line.startswith("#define BOTTOM_BAR_")) + "\n" \
     + function(modern, "static bool credit_spacing_codepoint(") + function(modern, "static void native_font_credit_coverage(") \
     + function(modern, "static bool make_font(") + function(text, "static SDL_FRect button_text_bounds(") \
-    + function(bar, "static SDL_FRect bottom_bar_rect(") + function(bar, "static void bottom_bar_number(") \
+    + function(bar, "static SDL_FRect bottom_bar_rect(") + bar[bar.index("static void hud_number(" if "static void hud_number(" in bar
+        else "static void bottom_bar_number("):bar.index("static void bottom_bar_resource(")] \
     + function(bar, "static void bottom_bar_resource(") + r"""
 static int health[2],fatigue[2];
 static bool obj_handle_is_valid(int64_t o){return o==1;}

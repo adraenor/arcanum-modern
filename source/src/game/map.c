@@ -100,6 +100,7 @@ static bool map_save_dynamic(void);
 static void map_load_postprocess(void);
 static bool map_load_mobile(const char* base_path, const char* save_path);
 static bool map_load_dynamic(const char* name);
+static void map_discard_objects(void);
 static void map_load_extension(const char* base_path);
 static void map_disable_objects(void);
 static void map_obfuscate_name(char* str);
@@ -670,6 +671,7 @@ bool map_open(const char* base_path, const char* save_path, bool a3)
     tig_timer_now(&timestamp);
     if (!map_load_mobile(base_path, save_path)) {
         tig_debug_println("Error reading mobile objects");
+        map_discard_objects();
         map_close();
         return false;
     }
@@ -682,6 +684,7 @@ bool map_open(const char* base_path, const char* save_path, bool a3)
     if (!map_editor) {
         if (!map_load_dynamic(save_path)) {
             tig_debug_println("Error reading dynamic mobile objects\n");
+            map_discard_objects();
             map_close();
             return false;
         }
@@ -1443,6 +1446,7 @@ bool map_load_mobile(const char* base_path, const char* save_path)
     unsigned int idx;
     ObjectID oid;
     int64_t obj;
+    int size;
     TigFile* stream;
     TigGuid guid;
 
@@ -1544,7 +1548,14 @@ bool map_load_mobile(const char* base_path, const char* save_path)
             return false;
         }
 
-        while (tig_file_fread(&oid, sizeof(oid), 1, stream) == 1) {
+        size = tig_file_filelength(stream);
+        while (tig_file_ftell(stream) != size) {
+            if (tig_file_fread(&oid, sizeof(oid), 1, stream) != 1) {
+                tig_file_fclose(stream);
+                tig_debug_printf("Error reading differences from file %s\n", path3);
+                return false;
+            }
+
             obj = obj_pool_perm_lookup(oid);
             if (obj == OBJ_HANDLE_NULL) {
                 CompanionSnapshot snapshot;
@@ -1567,12 +1578,6 @@ bool map_load_mobile(const char* base_path, const char* save_path)
             if ((obj_field_int32_get(obj, OBJ_F_FLAGS) & OF_EXTINCT) != 0) {
                 obj_deallocate(obj);
             }
-        }
-
-        if (tig_file_feof(stream) == 0) {
-            tig_file_fclose(stream);
-            tig_debug_printf("Error reading differences from file %s\n", path3);
-            return false;
         }
 
         tig_file_fclose(stream);
@@ -1700,6 +1705,23 @@ void map_clear_objects(void)
 
         map_in_map_clear_objects = false;
     }
+}
+
+// Frees the objects of a map that could not be read completely. `map_close`
+// does nothing before the map is open, and the objects would appear in the next
+// game that is loaded.
+void map_discard_objects(void)
+{
+    int64_t obj;
+    int iter;
+
+    if (obj_inst_first(&obj, &iter)) {
+        do {
+            obj_deallocate(obj);
+        } while (obj_inst_next(&obj, &iter));
+    }
+
+    obj_pool_perm_clear();
 }
 
 // 0x4115D0

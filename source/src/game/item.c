@@ -3790,13 +3790,17 @@ void item_inventory_slots_get(int64_t obj, int* slots)
     for (idx = 0; idx < cnt; idx++) {
         item_obj = obj_arrayfield_handle_get(obj, inventory_list_fld, idx);
         inventory_location = item_inventory_location_get(item_obj);
-        item_inventory_slots_set(item_obj, inventory_location, slots, idx + 1);
+        item_inventory_slots_set(item_obj, inventory_location, slots, capacity, idx + 1);
     }
 }
 
 // 0x466310
-void item_inventory_slots_set(int64_t item_obj, int inventory_location, int* slots, int value)
+//
+// The location can come from a damaged save. Cells outside of `slots` are
+// skipped.
+void item_inventory_slots_set(int64_t item_obj, int inventory_location, int* slots, int capacity, int value)
 {
+    int64_t cell;
     int x;
     int y;
     int width;
@@ -3812,11 +3816,12 @@ void item_inventory_slots_set(int64_t item_obj, int inventory_location, int* slo
 
     item_inv_icon_size(item_obj, &width, &height);
 
-    slots += inventory_location;
-
     for (y = 0; y < height; y++) {
         for (x = 0; x < width; x++) {
-            slots[y * 10 + x] = value;
+            cell = (int64_t)inventory_location + y * 10 + x;
+            if (cell >= 0 && cell < capacity) {
+                slots[cell] = value;
+            }
         }
     }
 }
@@ -4250,7 +4255,7 @@ void item_arrange_inventory(int64_t parent_obj, bool vertical)
     }
 
     cnt = obj_field_int32_get(parent_obj, inventory_num_fld);
-    if (cnt == 0) {
+    if (cnt <= 0 || cnt > (int)SDL_arraysize(items)) {
         return;
     }
 
@@ -4303,7 +4308,7 @@ void item_arrange_inventory(int64_t parent_obj, bool vertical)
             return;
         }
 
-        item_inventory_slots_set(items[idx], inventory_locations[idx], slots, 1);
+        item_inventory_slots_set(items[idx], inventory_locations[idx], slots, SDL_arraysize(slots), 1);
     }
 
     for (idx = 0; idx < cnt; idx++) {

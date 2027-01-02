@@ -69,6 +69,11 @@ static size_t tig_file_fread(void* ptr, size_t size, size_t count, TigFile* stre
     return count;
 }
 
+static int tig_file_filelength(TigFile* stream)
+{
+    return (int)stream->written;
+}
+
 static void tig_debug_println(const char* message)
 {
     (void)message;

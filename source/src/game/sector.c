@@ -1309,6 +1309,7 @@ bool sector_history_load(GameLoadInfo* load_info)
     }
 
     if (sector_history_size > 2 * sector_cache_capacity) {
+        sector_history_size = 0;
         return false;
     }
 
@@ -2414,6 +2415,13 @@ bool sector_block_load_internal(const char* base_map_name, const char* current_m
     }
 
     if (tig_file_fread(&sector_blocked_sectors_cnt, sizeof(sector_blocked_sectors_cnt), 1, stream) != 1) {
+        tig_file_fclose(stream);
+        return false;
+    }
+
+    if (sector_blocked_sectors_cnt < 0
+        || sector_blocked_sectors_cnt > tig_file_filelength(stream) / (int)sizeof(*sector_blocked_sectors)) {
+        sector_blocked_sectors_cnt = 0;
         tig_file_fclose(stream);
         return false;
     }

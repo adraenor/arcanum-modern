@@ -137,7 +137,7 @@ int item_weapon_min_strength(int64_t item_obj, int64_t critter_obj);
 void item_weapon_damage(int64_t weapon_obj, int64_t critter_obj, int damage_type, int skill, bool a5, int* min_dam_ptr, int* max_dam_ptr);
 int item_weapon_aoe_radius(int64_t obj);
 void item_inventory_slots_get(int64_t obj, int* slots);
-void item_inventory_slots_set(int64_t item_obj, int inventory_location, int* slots, int value);
+void item_inventory_slots_set(int64_t item_obj, int inventory_location, int* slots, int capacity, int value);
 bool item_inventory_slots_has_room_for(int64_t item_obj, int64_t parent_obj, int inventory_location, int* slots);
 int item_find_free_inv_loc_for_insertion(int64_t item_obj, int64_t parent_obj);
 int item_check_insert(int64_t item_obj, int64_t parent_obj, int* inventory_location_ptr);

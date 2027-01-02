@@ -3787,12 +3787,12 @@ void sub_5788C0(int64_t item_obj, int64_t target_obj, int new_inventory_location
             old_inventory_location = item_inventory_location_get(item_obj);
             if (!IS_WEAR_INV_LOC(new_inventory_location)) {
                 if (target_obj == inven_ui_pc_obj) {
-                    item_inventory_slots_set(item_obj, old_inventory_location, dword_68111C, 0);
+                    item_inventory_slots_set(item_obj, old_inventory_location, dword_68111C, SDL_arraysize(dword_68111C), 0);
                     if (!item_inventory_slots_has_room_for(item_obj, target_obj, new_inventory_location, dword_68111C)) {
                         return;
                     }
                 } else {
-                    item_inventory_slots_set(item_obj, old_inventory_location, dword_681518, 0);
+                    item_inventory_slots_set(item_obj, old_inventory_location, dword_681518, SDL_arraysize(dword_681518), 0);
                     if (!item_inventory_slots_has_room_for(item_obj, target_obj, new_inventory_location, dword_681518)) {
                         return;
                     }

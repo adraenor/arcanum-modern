@@ -420,14 +420,22 @@ bool intgame_save_hotkey(Hotkey* hotkey, TigFile* stream)
 // 0x57DEF0
 bool intgame_load_hotkey(Hotkey* hotkey, TigFile* stream)
 {
+    int slot;
+
     if (tig_file_fread(&(hotkey->type), sizeof(hotkey->type), 1, stream) != 1) {
         return false;
     }
 
-    if (tig_file_fread(&(hotkey->slot), sizeof(hotkey->slot), 1, stream) != 1) {
+    if (tig_file_fread(&slot, sizeof(slot), 1, stream) != 1) {
         return false;
     }
 
+    if (slot < -1 || slot >= (int)SDL_arraysize(stru_6835E0)) {
+        hotkey->type = HOTKEY_NONE;
+        return false;
+    }
+
+    hotkey->slot = slot;
     hotkey->flags = 0;
 
     switch (hotkey->type) {
@@ -471,6 +479,12 @@ bool intgame_load_hotkey(Hotkey* hotkey, TigFile* stream)
             return false;
         }
 
+        if (hotkey->data < 0 || hotkey->data >= MT_SPELL_COUNT) {
+            // Leave the slot empty, as for an item that no longer exists.
+            hotkey->type = HOTKEY_NONE;
+            break;
+        }
+
         hotkey->info.art_num = spell_icon(hotkey->data);
         tig_art_interface_id_create(hotkey->info.art_num, 0, 0, 0, &(hotkey->art_id));
         hotkey->count = -1;
@@ -493,11 +507,20 @@ bool intgame_load_hotkey(Hotkey* hotkey, TigFile* stream)
             return false;
         }
 
+        if (hotkey->data < 0 || hotkey->data >= MT_SPELL_COUNT) {
+            // Leave the slot empty, as for an item that no longer exists.
+            hotkey->type = HOTKEY_NONE;
+            break;
+        }
+
         hotkey->info.art_num = spell_icon(hotkey->data);
         tig_art_interface_id_create(hotkey->info.art_num, 0, 0, 0, &(hotkey->art_id));
         hotkey->count = -1;
 
         break;
+    default:
+        hotkey->type = HOTKEY_NONE;
+        return false;
     }
 
     if (hotkey->slot != -1) {
@@ -523,7 +546,7 @@ void intgame_hotkey_refresh(int index)
         return;
     }
 
-    if (index < 0 || index > 10) {
+    if (index < 0 || index >= (int)SDL_arraysize(stru_6835E0)) {
         tig_debug_printf("intgame_hotkey_refresh: ERROR: hotkey is OUT OF RANGE: %d!\n", index);
         return;
     }
@@ -607,7 +630,7 @@ void intgame_hotkey_refresh(int index)
 
         if (hotkey->count != -1) {
             // NOTE: Fixed unbalanced `tig_font_pop` in some code paths.
-            if (hotkey->count < 10000) {
+            if (hotkey->count >= 0 && hotkey->count < 10000) {
                 tig_font_push(intgame_morph15_white_font);
                 SDL_itoa(hotkey->count, badge, 10);
                 dst_rect.x = hotkey->info.x + 2;

@@ -62,6 +62,8 @@ static void set_item_defaults(int64_t obj, int subtype);
 static bool obj_proto_write_file(TigFile* stream, int64_t obj);
 static bool obj_proto_read_file(TigFile* stream, int64_t* obj_ptr, ObjectID oid);
 static bool obj_inst_write_file(TigFile* stream, int64_t obj);
+static bool obj_type_is_valid(int type);
+static bool obj_inst_fields_valid(Object* object);
 static bool obj_inst_read_file(TigFile* stream, int64_t* obj_ptr, ObjectID oid);
 static void obj_proto_write_mem(WriteBuffer* wb, int64_t obj);
 static bool obj_proto_read_mem(uint8_t* data, int64_t* obj_ptr);
@@ -2986,6 +2988,12 @@ bool obj_proto_read_file(TigFile* stream, int64_t* obj_ptr, ObjectID oid)
         return false;
     }
 
+    if (!obj_type_is_valid(object->type)) {
+        obj_unlock(obj);
+        obj_pool_deallocate(obj);
+        return false;
+    }
+
     size = 4 * sub_40C030(object->type);
     object->field_4C = MALLOC(size);
     if (!objf_read(object->field_4C, size, stream)) {
@@ -3063,6 +3071,42 @@ bool obj_inst_write_file(TigFile* stream, int64_t obj)
     return true;
 }
 
+// Only these types have fields.
+bool obj_type_is_valid(int type)
+{
+    return type >= OBJ_TYPE_WALL && type <= OBJ_TYPE_TRAP;
+}
+
+static int obj_inst_counted_fields;
+
+static bool obj_inst_field_count(Object* object, int idx, ObjectFieldInfo* info)
+{
+    (void)object;
+    (void)idx;
+    (void)info;
+
+    obj_inst_counted_fields++;
+
+    return true;
+}
+
+// `data` has room for `num_fields` values, one for each bit in the field mask.
+// Every bit must belong to a field of the object type.
+bool obj_inst_fields_valid(Object* object)
+{
+    int cnt = sub_40C030(object->type);
+    int bits = 0;
+
+    for (int index = 0; index < cnt; index++) {
+        bits += bitset_count_bits(object->field_48[index], 32);
+    }
+
+    obj_inst_counted_fields = 0;
+    object_inst_enumerate_overridden_fields(object, obj_inst_field_count);
+
+    return bits == object->num_fields && bits == obj_inst_counted_fields;
+}
+
 // 0x409AA0
 bool obj_inst_read_file(TigFile* stream, int64_t* obj_ptr, ObjectID oid)
 {
@@ -3085,7 +3129,14 @@ bool obj_inst_read_file(TigFile* stream, int64_t* obj_ptr, ObjectID oid)
         return false;
     }
 
-    if (!objf_read(&(object->num_fields), sizeof(object->num_fields), stream)) {
+    // An instance names its prototype by number and never has such an id itself,
+    // it would replace the prototype.
+    if (!objf_read(&(object->num_fields), sizeof(object->num_fields), stream)
+        || !obj_type_is_valid(object->type)
+        || object->num_fields < 0
+        || oid.type != OID_TYPE_A
+        || object->oid.type == OID_TYPE_A
+        || !objid_is_valid(object->oid)) {
         obj_unlock(obj);
         obj_pool_deallocate(obj);
         return false;
@@ -3097,7 +3148,10 @@ bool obj_inst_read_file(TigFile* stream, int64_t* obj_ptr, ObjectID oid)
 
     object->data = (intptr_t*)CALLOC(object->num_fields, sizeof(*object->data));
 
-    if (!objf_read(object->field_48, sizeof(*object->field_48) * sub_40C030(object->type), stream)) {
+    if (!objf_read(object->field_48, sizeof(*object->field_48) * sub_40C030(object->type), stream)
+        || !obj_inst_fields_valid(object)) {
+        FREE(object->data);
+        sub_40C5B0(object);
         obj_unlock(obj);
         obj_pool_deallocate(obj);
         return false;

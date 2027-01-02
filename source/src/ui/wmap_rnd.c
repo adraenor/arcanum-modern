@@ -657,6 +657,12 @@ bool wmap_rnd_load(GameLoadInfo* load_info)
         return false;
     }
 
+    if (num_entries < 0
+        || num_entries > tig_file_filelength(load_info->stream) / (int)sizeof(*save_info)) {
+        tig_debug_println("Error reading random encounter save data.");
+        return false;
+    }
+
     if (num_entries != 0) {
         save_info = (WmapRndSaveInfo*)MALLOC(sizeof(*save_info) * num_entries);
         if (tig_file_fread(save_info, sizeof(*save_info) * num_entries, 1, load_info->stream) != 1) {

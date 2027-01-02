@@ -737,6 +737,12 @@ bool timeevent_load_node(TimeEvent* timeevent, TigFile* stream)
         return false;
     }
 
+    if (timeevent->type < 0
+        || timeevent->type >= TIMEEVENT_TYPE_COUNT
+        || stru_5B2188[timeevent->type].process_func == NULL) {
+        return false;
+    }
+
     for (index = 0; index < TIMEEVENT_PARAM_COUNT; index++) {
         if ((dword_5B2794[index][TIMEEVENT_PARAM_TYPE_INTEGER] & stru_5B2188[timeevent->type].flags) != 0) {
             if (tig_file_fread(&(timeevent->params[index].integer_value), sizeof(timeevent->params[index].integer_value), 1, stream) != 1) {

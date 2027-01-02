@@ -124,6 +124,7 @@ static void magictech_id_new_lock(MagicTechRunInfo** lock_ptr);
 static bool sub_455820(MagicTechRunInfo* run_info);
 static void magictech_id_free_lock(int mt_id);
 static void sub_455960(MagicTechRunInfo* run_info);
+static bool magictech_post_load_internal(GameLoadInfo* load_info);
 static void sub_4559E0(MagicTechRunInfo* run_info);
 static void sub_455C30(MagicTechInvocation* mt_invocation);
 static bool sub_456430(int64_t a1, int64_t a2, MagicTechInfo* magictech);
@@ -949,6 +950,23 @@ bool magictech_run_info_save(MagicTechRunInfo* run_info, TigFile* stream)
 // 0x44F540
 bool magictech_post_load(GameLoadInfo* load_info)
 {
+    int index;
+
+    if (!magictech_post_load_internal(load_info)) {
+        // Do not keep spells of a save that could not be read.
+        for (index = 0; index < 512; index++) {
+            sub_455960(&(magictech_run_info[index]));
+        }
+        dword_6876DC = 0;
+
+        return false;
+    }
+
+    return true;
+}
+
+static bool magictech_post_load_internal(GameLoadInfo* load_info)
+{
     int cnt;
     int index;
     int extent;
@@ -966,9 +984,18 @@ bool magictech_post_load(GameLoadInfo* load_info)
         return false;
     }
 
+    if (cnt != 512) {
+        return false;
+    }
+
     index = 0;
     while (index < cnt) {
         if (tig_file_fread(&extent, sizeof(extent), 1, load_info->stream) != 1) {
+            return false;
+        }
+
+        // Every extent covers at least one of the remaining slots.
+        if (extent == 0 || extent > cnt - index || extent < index - cnt) {
             return false;
         }
 
@@ -995,6 +1022,15 @@ bool magictech_run_info_load(MagicTechRunInfo* run_info, TigFile* stream)
     if (tig_file_fread(&(run_info->id), sizeof(run_info->id), 1, stream) != 1) return false;
     if (tig_file_fread(&(run_info->spell), sizeof(run_info->spell), 1, stream) != 1) return false;
     if (tig_file_fread(&(run_info->action), sizeof(run_info->action), 1, stream) != 1) return false;
+
+    // These are used as indexes while the spell runs.
+    if (run_info->id < 0 || run_info->id >= 512
+        || run_info->spell < 0 || run_info->spell >= MT_SPELL_COUNT
+        || (int)run_info->action < 0 || run_info->action >= MAGICTECH_ACTION_COUNT) {
+        run_info->id = -1;
+        return false;
+    }
+
     if (!mt_obj_node_load_detached(&(run_info->source_obj), stream)) return false;
     if (!mt_obj_node_load_detached(&(run_info->parent_obj), stream)) return false;
     if (!mt_obj_node_load_detached(&(run_info->target_obj), stream)) return false;
@@ -4535,7 +4571,8 @@ void magictech_id_new_lock(MagicTechRunInfo** run_info_ptr)
 // 0x4557C0
 bool magictech_id_to_run_info(int mt_id, MagicTechRunInfo** run_info_ptr)
 {
-    if (mt_id != -1
+    if (mt_id >= 0
+        && mt_id < 512
         && magictech_run_info[mt_id].id != -1
         && sub_455820(&(magictech_run_info[mt_id]))) {
         *run_info_ptr = &(magictech_run_info[mt_id]);

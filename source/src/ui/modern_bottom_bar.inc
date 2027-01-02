@@ -57,16 +57,17 @@ static SDL_FRect bottom_bar_message_rect(void)
 }
 
 /* Counters must never truncate, including negative HP and large amounts. */
-static void bottom_bar_number(const char* label,SDL_FRect r)
+static void hud_number(const char* label,SDL_FRect r,SDL_Color color)
 {
     SDL_FRect ink=button_text_bounds(0,label);
     float scale=fminf(1,fminf(r.w/fmaxf(1,ink.w),r.h/fmaxf(1,ink.h)));
     float sx,sy;SDL_GetRenderScale(renderer,&sx,&sy);
     SDL_SetRenderScale(renderer,sx*scale,sy*scale);
     text_draw(0,label,(r.x+(r.w-ink.w*scale)/2)/scale-ink.x,
-        (r.y+(r.h-ink.h*scale)/2)/scale-ink.y,GOLD);
+        (r.y+(r.h-ink.h*scale)/2)/scale-ink.y,color);
     SDL_SetRenderScale(renderer,sx,sy);
 }
+static void bottom_bar_number(const char* label,SDL_FRect r) {hud_number(label,r,GOLD);}
 
 static void bottom_bar_resource(int value,int maximum,bool fatigue)
 {
@@ -142,6 +143,7 @@ static void bottom_bar_vitals(int64_t vitals)
     bottom_bar_resource(critter_fatigue_current(vitals),critter_fatigue_max(vitals),true);
 }
 
+static float fight_log_top(void);
 static const ModernDetails* bottom_hover_detail(void)
 {
     if(journal || native_panel() || (hud_region(mouse_x,mouse_y) && !modern_portrait_target()))return NULL;
@@ -161,7 +163,7 @@ static SDL_FRect bottom_hover_overflow(SDL_FRect content,const ModernDetails* de
     content.w=fminf(canvas_w-80,720);
     content.x=(canvas_w-content.w)/2;
     content.h=fmaxf(60,needed);
-    content.y=bottom_bar_rect(0,0,0,0).y-content.h-26;
+    content.y=fight_log_top()-content.h-26;
     return (SDL_FRect){content.x-12,content.y-10,content.w+24,content.h+20};
 }
 
@@ -232,6 +234,27 @@ static bool draw_bottom_hover(SDL_FRect content)
     return true;
 }
 
+/* An opponent's turn must not reveal what it carries. */
+static int64_t bottom_bar_ammo_owner(int64_t actor)
+{
+    int64_t hero=player_get_local_pc_obj();
+    return actor && player_is_local_pc_obj(critter_pc_leader_get(actor))?actor:hero;
+}
+
+static void bottom_bar_ammo(int64_t owner,bool combat)
+{
+    int64_t weapon=item_wield_get(owner,ITEM_INV_LOC_WEAPON);
+    if(weapon==OBJ_HANDLE_NULL)return;
+    int type=item_weapon_ammo_type(weapon);
+    if(type==10000)return;
+    /* In combat the character buttons take the row below the purse, and the
+     * round recess on the right is free: icon above, count below. */
+    if(type>=0 && type<TIG_ART_AMMO_TYPE_COUNT)
+        draw_art(250+type,combat?bottom_bar_rect(1808,283,66,42):bottom_bar_rect(170,285,56,40),true);
+    char ammo[32];snprintf(ammo,sizeof(ammo),"%d",item_ammo_quantity_get(owner,type));
+    bottom_bar_number(ammo,combat?bottom_bar_rect(1798,328,86,32):bottom_bar_rect(230,280,185,51));
+}
+
 static void draw_tactical_bottom_content(int64_t actor,bool ready,SDL_FRect content);
 static void draw_combat_mode_button(SDL_FRect content,bool turn_based);
 
@@ -267,7 +290,7 @@ static void draw_bottom_bar(int64_t pc,bool available,bool combat,int64_t vitals
     top_bar_native_button(bottom_bar_rect(1774,36,134,136),5,472,true,available);
     top_bar_native_button(bottom_bar_rect(1657,138,134,136),6,473,true,available);
     if(combat) {
-        /* The unused recess is decorative; keep both character panels together. */
+        /* This recess holds the ammunition; keep both character panels together. */
         SDL_FRect circle=bottom_bar_rect(1791,275,100,102);
         ellipse(circle.x+circle.w/2,circle.y+circle.h/2,circle.w/2,circle.h/2,(SDL_Color){10,9,7,255});
         top_bar_native_button(bottom_bar_rect(174,294,90,96),1105,modern_intgame_icon(0),false,available);
@@ -275,7 +298,8 @@ static void draw_bottom_bar(int64_t pc,bool available,bool combat,int64_t vitals
     } else top_bar_native_button(bottom_bar_rect(1774,258,134,136),8,471,true,available);
 
     draw_art(474,bottom_bar_rect(163,193,82,62),true);
-    char gold[32];snprintf(gold,sizeof(gold),"%d",item_gold_get(pc));
+    /* During turns the purse is the hero's, whoever is acting. */
+    char gold[32];snprintf(gold,sizeof(gold),"%d",item_gold_get(combat?player_get_local_pc_obj():pc));
     bottom_bar_number(gold,bottom_bar_rect(245,198,175,51));
 
     SDL_FRect content=bottom_bar_message_rect();
@@ -298,13 +322,7 @@ static void draw_bottom_bar(int64_t pc,bool available,bool combat,int64_t vitals
         button_label(0,status,content,true,MUTED);
     }
     /* Ammunition stays visible even while a game message occupies the panel. */
-    int64_t weapon=item_wield_get(pc,ITEM_INV_LOC_WEAPON);
-    if(weapon!=OBJ_HANDLE_NULL && item_weapon_ammo_type(weapon)!=10000) {
-        int type=item_weapon_ammo_type(weapon);
-        if(type>=0 && type<TIG_ART_AMMO_TYPE_COUNT)draw_art(250+type,bottom_bar_rect(170,combat?258:285,combat?42:56,combat?28:40),true);
-        char ammo[32];snprintf(ammo,sizeof(ammo),"%d",item_ammo_quantity_get(pc,type));
-        bottom_bar_number(ammo,bottom_bar_rect(230,combat?258:280,185,combat?28:51));
-    }
+    bottom_bar_ammo(combat?bottom_bar_ammo_owner(pc):pc,combat);
     draw_experience_gauge(pc,bottom_bar_rect(547,116,1023,25));
     bottom_bar_vitals(vitals);
 }

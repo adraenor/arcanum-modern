@@ -24,6 +24,7 @@ code = r'''
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#define SDL_arraysize(a) (sizeof(a)/sizeof((a)[0]))
 #define OBJ_HANDLE_NULL 0
 #define MALLOC malloc
 #define FREE free
@@ -56,7 +57,7 @@ static int item_check_remove(int64_t i){assert(i);return check_remove;}
 static bool item_parent(int64_t i,int64_t* o){if(o)*o=parent[i];return parent[i]!=0;}
 static int item_inventory_location_get(int64_t i){return place[i];}
 static int item_location_get(int64_t i){assert(i);return ITEM_INV_LOC_WEAPON;}
-static void item_inventory_slots_set(int64_t i,int l,int* s,int v){assert(i&&l>=0&&s&&!v);}
+static void item_inventory_slots_set(int64_t i,int l,int* s,int n,int v){assert(i&&l>=0&&s&&n>0&&!v);}
 static bool item_inventory_slots_has_room_for(int64_t i,int64_t o,int l,int* s){assert(i&&o&&l>=0&&s);return room;}
 static void item_inventory_slots_get(int64_t o,int* s){assert(o&&s);}
 static void critter_encumbrance_recalc_feedback_disable(void){}

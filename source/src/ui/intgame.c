@@ -1149,6 +1149,7 @@ bool intgame_load(GameLoadInfo* load_info)
     if (load_info->stream == NULL) return false;
     if (tig_file_fread(&v1, sizeof(v1), 1, load_info->stream) != 1) return false;
     if (tig_file_fread(&dword_64C530, sizeof(dword_64C530), 1, load_info->stream) != 1) return false;
+    if (dword_64C530 < 0 || dword_64C530 >= COLLEGE_COUNT) dword_64C530 = 0;
 
     if (intgame_iso_window_type == ROTWIN_TYPE_SPELLS) {
         tig_button_state_change(intgame_college_buttons[dword_64C530].button_handle, TIG_BUTTON_STATE_PRESSED);
@@ -1157,6 +1158,7 @@ bool intgame_load(GameLoadInfo* load_info)
     if (!hotkey_ui_load(load_info)) return false;
     if (tig_file_fread(intgame_ui_primary_button_icons, sizeof(*intgame_ui_primary_button_icons), UI_PRIMARY_BUTTON_COUNT, load_info->stream) != UI_PRIMARY_BUTTON_COUNT) return false;
     if (tig_file_fread(&intgame_map_button, sizeof(intgame_map_button), 1, load_info->stream) != 1) return false;
+    if (intgame_map_button != UI_PRIMARY_BUTTON_WORLDMAP) intgame_map_button = UI_PRIMARY_BUTTON_TOWNMAP;
 
     for (btn = 0; btn < UI_PRIMARY_BUTTON_COUNT; btn++) {
         intgame_refresh_primary_button(btn);

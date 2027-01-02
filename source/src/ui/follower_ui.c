@@ -628,6 +628,9 @@ bool follower_ui_load(GameLoadInfo* load_info)
     if (tig_file_fread(&follower_ui_visible, sizeof(follower_ui_visible), 1, load_info->stream) != 1) return false;
     if (tig_file_fread(&follower_ui_top_index, sizeof(follower_ui_top_index), 1, load_info->stream) != 1) return false;
 
+    // `follower_ui_refresh` limits the other end.
+    if (follower_ui_top_index < 0) follower_ui_top_index = 0;
+
     follower_ui_refresh();
 
     return party_control_load();

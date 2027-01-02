@@ -160,10 +160,18 @@ bool sector_tile_list_load_with_dif_internal(SectorTileList* list, TigFile* stre
         return false;
     }
 
+    if (cnt < 0 || cnt > 4096) {
+        return false;
+    }
+
     // Process each change entry.
     for (index = 0; index < cnt; index++) {
         // Read the index of the tile.
         if (tig_file_fread(&tile, sizeof(tile), 1, stream) != 1) {
+            return false;
+        }
+
+        if (tile < 0 || tile >= 4096) {
             return false;
         }
 

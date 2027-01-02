@@ -1121,6 +1121,10 @@ bool wmap_ui_load(GameLoadInfo* load_info)
                 exit(EXIT_FAILURE);
             }
 
+            if (cnt < 0 || cnt > (int)SDL_arraysize(wmap_ui_world_notes)) {
+                return false;
+            }
+
             *wmap_ui_mode_info[mode].num_notes = cnt;
 
             for (note = 0; note < cnt; note++) {
@@ -1153,6 +1157,7 @@ bool wmap_ui_town_note_load(WmapNote* note, TigFile* stream)
     if (tig_file_fread(&(note->coords.y), sizeof(note->coords.y), 1, stream) != 1) return false;
     if (!wmap_ui_rect_read(&(note->field_18), stream)) return false;
     if (tig_file_fread(&(note->type), sizeof(note->type), 1, stream) != 1) return false;
+    if ((int)note->type < 0 || note->type >= WMAP_NOTE_TYPE_COUNT) return false;
     if (tig_file_fread(&size, sizeof(size), 1, stream) != 1) return false;
 
     if (size < 0 || size >= (int)sizeof(note->str)) return false;

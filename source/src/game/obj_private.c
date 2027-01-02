@@ -57,6 +57,13 @@
  */
 #define POPCOUNT_MASKS_COUNT (BITS_PER_STORAGE_ITEM + 1)
 
+/**
+ * Limits for sizes read from object files. Larger numbers mean that the file is
+ * damaged.
+ */
+#define OBJ_FILE_MAX_STRING 0x100000
+#define OBJ_FILE_MAX_BITSET_ITEMS 100000
+
 typedef struct BitsetDescriptor {
     /* 0000 */ int cnt;
     /* 0004 */ int offset;
@@ -504,6 +511,57 @@ void obj_data_copy(ObjDataDescriptor* descr, void* value)
 }
 
 /**
+ * Returns the element size of an array-type field.
+ */
+static int obj_data_element_size(int type)
+{
+    switch (type) {
+    case OD_TYPE_INT64_ARRAY:
+    case OD_TYPE_UINT64_ARRAY:
+        return sizeof(int64_t);
+    case OD_TYPE_SCRIPT_ARRAY:
+        return sizeof(Script);
+    case OD_TYPE_QUEST_ARRAY:
+        return sizeof(PcQuestState);
+    case OD_TYPE_HANDLE_ARRAY:
+        return sizeof(ObjectID);
+    default:
+        return sizeof(int);
+    }
+}
+
+/**
+ * Reads the length and the characters of a string field.
+ *
+ * On failure `*str_ptr` is set to NULL.
+ */
+static bool obj_data_read_string(char** str_ptr, TigFile* stream)
+{
+    int size;
+
+    *str_ptr = NULL;
+
+    if (!objf_read(&size, sizeof(size), stream)) {
+        return false;
+    }
+
+    if (size < 0 || size >= OBJ_FILE_MAX_STRING) {
+        return false;
+    }
+
+    *str_ptr = (char*)MALLOC(size + 1);
+    if (!objf_read(*str_ptr, size + 1, stream)) {
+        FREE(*str_ptr);
+        *str_ptr = NULL;
+        return false;
+    }
+
+    (*str_ptr)[size] = '\0';
+
+    return true;
+}
+
+/**
  * Reads an obj field from a `TigFile` stream into the live field.
  *
  * Unlike `obj_data_read_file_fast`, this variant handles the case where the
@@ -517,7 +575,6 @@ void obj_data_copy(ObjDataDescriptor* descr, void* value)
 bool obj_data_read_file_slow(ObjDataDescriptor* descr, TigFile* stream)
 {
     uint8_t presence;
-    int size;
 
     switch (descr->type) {
     case OD_TYPE_INT32:
@@ -571,7 +628,7 @@ bool obj_data_read_file_slow(ObjDataDescriptor* descr, TigFile* stream)
 
         // Present: delegate deallocate/allocate/read dance to
         // `SerializeableArray`.
-        if (!sa_read_file((SizeableArray**)descr->ptr, stream)) {
+        if (!sa_read_file((SizeableArray**)descr->ptr, obj_data_element_size(descr->type), stream)) {
             return false;
         }
 
@@ -594,18 +651,8 @@ bool obj_data_read_file_slow(ObjDataDescriptor* descr, TigFile* stream)
             return true;
         }
 
-        // Present: read string length...
-        if (!objf_read(&size, sizeof(size), stream)) {
-            return false;
-        }
-
-        // ...then allocate and read the string.
-        *(char**)descr->ptr = (char*)MALLOC(size + 1);
-        if (!objf_read(*(char**)descr->ptr, size + 1, stream)) {
-            return false;
-        }
-
-        return true;
+        // Present: read the string.
+        return obj_data_read_string((char**)descr->ptr, stream);
     case OD_TYPE_HANDLE:
         // Read presence byte to determine whether the value is stored.
         if (!objf_read(&presence, sizeof(presence), stream)) {
@@ -657,7 +704,6 @@ bool obj_data_read_file_slow(ObjDataDescriptor* descr, TigFile* stream)
 bool obj_data_read_file_fast(ObjDataDescriptor* descr, TigFile* stream)
 {
     uint8_t presence;
-    int size;
 
     switch (descr->type) {
     case OD_TYPE_INT32:
@@ -703,7 +749,7 @@ bool obj_data_read_file_fast(ObjDataDescriptor* descr, TigFile* stream)
         }
 
         // Present: allocate and read the value.
-        if (!sa_read_no_dealloc((SizeableArray**)descr->ptr, stream)) {
+        if (!sa_read_no_dealloc((SizeableArray**)descr->ptr, obj_data_element_size(descr->type), stream)) {
             return false;
         }
 
@@ -720,18 +766,8 @@ bool obj_data_read_file_fast(ObjDataDescriptor* descr, TigFile* stream)
             return true;
         }
 
-        // Present: read string length...
-        if (!objf_read(&size, sizeof(size), stream)) {
-            return false;
-        }
-
-        // ...then allocate and read the string.
-        *(char**)descr->ptr = (char*)MALLOC(size + 1);
-        if (!objf_read(*(char**)descr->ptr, size + 1, stream)) {
-            return false;
-        }
-
-        return true;
+        // Present: read the string.
+        return obj_data_read_string((char**)descr->ptr, stream);
     case OD_TYPE_HANDLE:
         // Read presence byte to determine whether the value is stored.
         if (!objf_read(&presence, sizeof(presence), stream)) {
@@ -1427,7 +1463,10 @@ bool bitset_read_file(int* out_id, TigFile* stream)
 
     id = bitset_alloc();
 
-    if (tig_file_fread(&cnt, sizeof(cnt), 1, stream) != 1) {
+    if (tig_file_fread(&cnt, sizeof(cnt), 1, stream) != 1
+        || cnt <= 0
+        || cnt > OBJ_FILE_MAX_BITSET_ITEMS) {
+        bitset_free(id);
         return false;
     }
 
@@ -1438,6 +1477,7 @@ bool bitset_read_file(int* out_id, TigFile* stream)
 
     // Read exactly `cnt` storage items.
     if (tig_file_fread(&(bitset_storage[bitset_descriptors[id].offset]), sizeof(*bitset_storage) * cnt, 1, stream) != 1) {
+        bitset_free(id);
         return false;
     }
 

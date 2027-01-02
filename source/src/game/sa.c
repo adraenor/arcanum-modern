@@ -1,6 +1,12 @@
 #include "game/sa.h"
 
+#include <limits.h>
+
 #include "game/obj_private.h"
+
+// More elements than any object field uses. Larger numbers in a file mean that
+// the file is damaged.
+#define SA_FILE_MAX_COUNT 100000
 
 // 0x603738
 static int sa_flat_copy_cnt;
@@ -128,13 +134,13 @@ bool sa_write_file(SizeableArray** sa_ptr, TigFile* stream)
  *
  * 0x4E75E0
  */
-bool sa_read_file(SizeableArray** sa_ptr, TigFile* stream)
+bool sa_read_file(SizeableArray** sa_ptr, int size, TigFile* stream)
 {
     if (*sa_ptr != NULL) {
         sa_deallocate(sa_ptr);
     }
 
-    return sa_read_no_dealloc(sa_ptr, stream);
+    return sa_read_no_dealloc(sa_ptr, size, stream);
 }
 
 /**
@@ -314,14 +320,23 @@ void sa_read_mem(SizeableArray** sa_ptr, uint8_t** data)
  * Reads a `SizeableArray` from a `TigFile` stream without deallocating
  * `*sa_ptr` beforehand.
  *
+ * `size` is the element size of the field being read. An array with different
+ * elements, or with a count that does not match its bitset, is refused and
+ * leaves `*sa_ptr` set to NULL.
+ *
  * 0x4E78F0
  */
-bool sa_read_no_dealloc(SizeableArray** sa_ptr, TigFile* stream)
+bool sa_read_no_dealloc(SizeableArray** sa_ptr, int size, TigFile* stream)
 {
     SizeableArray sa;
-    int size;
+
+    *sa_ptr = NULL;
 
     if (tig_file_fread(&sa, sizeof(sa), 1, stream) != 1) {
+        return false;
+    }
+
+    if (sa.size != size || sa.count < 0 || sa.count > SA_FILE_MAX_COUNT) {
         return false;
     }
 
@@ -334,11 +349,26 @@ bool sa_read_no_dealloc(SizeableArray** sa_ptr, TigFile* stream)
 
     if (size - sizeof(SizeableArray) != 0) {
         if (tig_file_fread(sa_data(*sa_ptr), size - sizeof(SizeableArray), 1, stream) != 1) {
+            FREE(*sa_ptr);
+            *sa_ptr = NULL;
             return false;
         }
     }
 
-    return bitset_read_file(&((*sa_ptr)->bitset_id), stream);
+    if (!bitset_read_file(&((*sa_ptr)->bitset_id), stream)) {
+        FREE(*sa_ptr);
+        *sa_ptr = NULL;
+        return false;
+    }
+
+    // Every key has one element. The rank of the last possible key is the
+    // number of keys.
+    if (bitset_rank((*sa_ptr)->bitset_id, INT_MAX) != (*sa_ptr)->count) {
+        sa_deallocate(sa_ptr);
+        return false;
+    }
+
+    return true;
 }
 
 /**

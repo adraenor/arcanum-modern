@@ -24,6 +24,7 @@ static int tig_file_fwrite(const void* p,int size,int count,FILE* f){return (int
 typedef int WmapUiMode;
 static int wmap_ui_mode=2,wmap_ui_townmap=205;
 #define WMAP_NOTE_TYPE_QUEST 3
+#define WMAP_NOTE_TYPE_COUNT 8
 #define OBJ_F_LOCATION 0
 #define OBJ_HANDLE_NULL 0
 static bool fail_write,fail_read;

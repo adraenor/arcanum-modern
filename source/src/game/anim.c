@@ -47,6 +47,7 @@ static bool anim_goal_data_save(AnimGoalData* goal_data, TigFile* stream);
 static bool anim_run_info_param_save(AnimRunInfoParam* param, Ryan* a2, int type, TigFile* stream);
 static bool anim_load_internal(GameLoadInfo* load_info);
 static bool anim_run_info_load(AnimRunInfo* run_info, TigFile* stream);
+static bool anim_run_info_is_valid(AnimRunInfo* run_info);
 static bool anim_goal_data_load(AnimGoalData* goal_data, TigFile* stream);
 static bool anim_run_info_param_load(AnimRunInfoParam* param, Ryan* a2, int type, TigFile* stream);
 static bool sub_423C80(AnimRunInfo* run_info, DateTime* a2, int delay);
@@ -3095,6 +3096,7 @@ bool anim_load_internal(GameLoadInfo* load_info)
     if (tig_file_fread(&dword_5DE6C4, 4, 1, load_info->stream) != 1) return false;
     if (tig_file_fread(&dword_5DE6C0, 4, 1, load_info->stream) != 1) return false;
     if (tig_file_fread(&cnt, 4, 1, load_info->stream) != 1) return false;
+    if (cnt != 216) return false;
 
     idx = 0;
     while (idx < cnt) {
@@ -3102,9 +3104,15 @@ bool anim_load_internal(GameLoadInfo* load_info)
             return false;
         }
 
+        // Every extent covers at least one of the remaining slots.
+        if (extent_size == 0 || extent_size > cnt - idx || extent_size < idx - cnt) {
+            return false;
+        }
+
         if (extent_size > 0) {
             while (extent_size > 0) {
                 if (!anim_run_info_load(&(anim_run_info[idx]), load_info->stream)) {
+                    anim_run_info[idx].flags = 0;
                     return false;
                 }
                 idx++;
@@ -3136,6 +3144,7 @@ bool anim_run_info_load(AnimRunInfo* run_info, TigFile* stream)
     if (!object_load_obj_handle_safe(&(run_info->anim_obj), 0, stream)) return false;
     if (tig_file_fread(&(run_info->extra_target_tile), 8, 1, stream) != 1) return false;
     if (tig_file_fread(&(run_info->current_goal), 4, 1, stream) != 1) return false;
+    if (run_info->current_goal < -1 || run_info->current_goal >= (int)SDL_arraysize(run_info->goals)) return false;
 
     for (index = 0; index <= run_info->current_goal; index++) {
         if (!anim_goal_data_load(&(run_info->goals[index]), stream)) {
@@ -3147,11 +3156,36 @@ bool anim_run_info_load(AnimRunInfo* run_info, TigFile* stream)
     if (tig_file_fread(&(run_info->pause_time), sizeof(run_info->pause_time), 1, stream) != 1) return false;
     if (tig_file_fread(&(run_info->next_ping_time), sizeof(run_info->next_ping_time), 1, stream) != 1) return false;
 
+    if (!anim_run_info_is_valid(run_info)) return false;
+
+    // This is the size of `rotations`, not a value to take from a file.
+    run_info->path.field_CC = sizeof(run_info->path.rotations);
+
     if (run_info->current_goal >= 0) {
         run_info->cur_stack_data = &(run_info->goals[run_info->current_goal]);
     }
 
     return true;
+}
+
+// The saved numbers are used as indexes when the animation continues.
+bool anim_run_info_is_valid(AnimRunInfo* run_info)
+{
+    const int max_steps = sizeof(run_info->path.rotations);
+
+    if (run_info->id.slot_num < 0 || run_info->id.slot_num >= 216) return false;
+    if (run_info->current_state < 0 || run_info->current_state >= (int)SDL_arraysize(anim_goal_nodes[0]->subnodes)) return false;
+
+    // A finished path can point one step past its end.
+    if (run_info->path.max > max_steps || run_info->path.curr < 0 || run_info->path.curr > max_steps + 1) return false;
+
+    for (int index = 0; index <= run_info->current_goal; index++) {
+        int type = run_info->goals[index].type;
+        if (type < 0 || type >= ANIM_GOAL_MAX || anim_goal_nodes[type] == NULL) return false;
+    }
+
+    return run_info->current_goal == -1
+        || anim_goal_nodes[run_info->goals[run_info->current_goal].type]->subnodes[run_info->current_state].func != NULL;
 }
 
 // 0x4229A0
@@ -3438,7 +3472,8 @@ void anim_load_nodes_from_map(const char* map)
     }
 
     for (idx = 0; idx < cnt; idx++) {
-        if (!anim_run_info_load(&run_info, stream)) {
+        if (!anim_run_info_load(&run_info, stream)
+            || run_info.current_goal < 0) {
             break;
         }
 
@@ -3604,6 +3639,11 @@ bool anim_timeevent_process(TimeEvent* timeevent)
     run_index = timeevent->params[0].integer_value;
 
     ASSERT(run_index < 216); // 1965, "animRunIndex < ANIM_MAX_CURRENT_ANIMS"
+
+    // The index can come from a saved game.
+    if (run_index < 0 || run_index >= 216) {
+        return true;
+    }
 
     run_info = &(anim_run_info[run_index]);
     if (run_info->id.slot_num != run_index) {

@@ -682,6 +682,19 @@ bool modern_options_in_play(void) { return true; }
 int scroll_edge_speed_get(void) { return 100; }
 const char* modern_save_directory_get(void) { return ""; }
 const char* modern_save_directory_default(void) { return "D:\\Games\\Arcanum\\modules\\Arcanum\\Save"; }
+int modern_saves_kept(const char* key)
+{
+    (void)key;
+    return 20;
+}
+int modern_periodic_minutes(void)
+{
+    return 10;
+}
+int modern_periodic_minutes_step(int minutes, int direction)
+{
+    return minutes + direction;
+}
 ProgressionRules modern_progression_rules(bool defaults)
 {
     (void)defaults;
@@ -1095,7 +1108,7 @@ static void credits_show(void)
 static const char* const windows[] = {
     "main", "pause", "single", "single-tutorial", "pick", "options-graphics", "options-files", "options-files-transparent", "options-keep",
     "options-game", "options-game-2", "options-video", "options-audio", "options-keys", "options-pad",
-    "options-pad-2", "load", "load-empty", "save", "save-over", "question", "question-long", "controls", "character",
+    "options-pad-2", "options-saves", "load", "load-empty", "save", "save-over", "question", "question-long", "controls", "character",
     "ready-character", "portrait", "portrait-import", "expert", "tutorial", "save-directory", "save-directory-move",
     "save-directory-done", "hd-offer", "hd-advanced", "hd-space", "hd-maps", "hd-maps-unknown", "hd-progress",
     "hd-failed", "hd-manage", "hd-delete", "hd-wait", "local-map", "local-map-failed", "credits",
@@ -1145,6 +1158,9 @@ static void draw_window(const char* name)
         key_gamepad = true;
         pad_options_page = 1;
         options_show(3, 0);
+    } else if (IS("options-saves")) {
+        saves_usage = (ModernSaveUsage) { .saves = 199, .bytes = 1234567890, .largest = 12345678 };
+        options_show(OPTIONS_SAVES_TAB, 0);
     } else if (IS("load"))
         saves_show(MM_WINDOW_LOAD_GAME, 41, 1);
     else if (IS("load-empty"))

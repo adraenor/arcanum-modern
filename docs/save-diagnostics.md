@@ -34,13 +34,13 @@ descriptions or serialized character data. Timing has one-second resolution.
 
 | Event | Meaning |
 | --- | --- |
-| `autosave_request` | Trigger: `before_combat`, `before_map_change` or `after_combat_deferred`. This does not mean a save succeeded. The deferred request waits for a safe state and can be cancelled by load/reset. |
+| `autosave_request` | Trigger: `before_combat`, `before_map_change`, `after_combat_deferred` or `periodic`. This does not mean a save succeeded. The deferred request waits for a safe state and can be cancelled by load/reset. |
 | `autosave_skipped` | The controller rejected the request because gameplay was in an unsafe state. No write was attempted. |
 | `autosave_deferred` | An active sector reference postponed the write until a safe tick. |
-| `autosave_begin` | Starts creation of the next rotating automatic slot. |
+| `autosave_begin` | Starts creation of the next rotating slot: `SlotA` before or after an event, `SlotQ` for a quick save, `SlotP` for a periodic save. |
 | `save_retry` | A write failed. The detail identifies the step being retried once. |
 | `save_io_error` | Ledger or publication failure before a retry or recovery attempt. |
-| `save_copy` | A complete manual or quick save was published under the displayed `SlotRxxx` ID. |
+| `save_copy` | A complete manual save was published under the displayed `SlotRxxx` ID. |
 | `save_begin` | Enters the engine save operation. `MdrnAuto` is the autosave staging name, not the final slot. |
 | `script_sector_release` | An empty script search released its sector references. Logged once per process during normal play. |
 | `sector_error` | Gives the map, sector identifier and reference count, or a sector write failure. |

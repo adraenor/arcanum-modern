@@ -209,6 +209,8 @@ static int pad_value_pair(int action)
         } else if(options_tab==0 && action>=684 && action<=687)return action&~1;
         else if(options_tab==0 && action>=476 && action<=479) {
             return action<=477?476:478;
+        } else if(options_tab==OPTIONS_SAVES_TAB && action>=QUICK_SAVES_ACTION && action<=PERIODIC_SAVES_ACTION+1) {
+            return action&~1;
         } else if(options_tab<3 && action>=430 && action<446)return 430+(action-430)/2*2;
         else if(options_tab==3 && key_gamepad) {
             if(action==465 || action==466)return 465;
@@ -329,7 +331,8 @@ static void pad_move_focus(int dx,int dy)
     int before=pad_focus_index;
     int pair=pad_sheet()?-1:pad_value_pair(action);
     bool toggle=pad_options() && ((pad_graphics() && (action==425 || action==429 || action==DIALOGUE_BACKGROUND_ACTION))
-        || (options_tab==0 && (action==447 || action==417 || action==419))
+        || (options_tab==0 && (action==417 || action==419))
+        || (options_tab==OPTIONS_SAVES_TAB && action==447)
         || (options_tab==1 && action==449)
         || (options_tab==3 && key_gamepad && (action==463 || action==464 || action==472)));
     if(dx && (pair>=0 || toggle)) {
@@ -660,7 +663,7 @@ static bool pad_cycle_menu(int step)
                 return true;
             }
         }
-        pad_select_tab(options_actions[(options_tab+1+step+5)%5]);
+        pad_select_tab(options_actions[(options_tab+1+step+OPTIONS_TAB_COUNT)%OPTIONS_TAB_COUNT]);
         return true;
     }
     if(type==MM_WINDOW_NEW_CHAR || type==MM_WINDOW_PREGEN_CHAR) {

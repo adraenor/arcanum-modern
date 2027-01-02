@@ -345,6 +345,9 @@ bool gamelib_init(GameInitInfo* init_info)
     settings_register(&settings, MODERN_FOLLOWER_AUTO_PICKUP_KEY, "1", NULL);
     settings_register(&settings, MODERN_UNLIMITED_FOLLOWERS_KEY, "0", NULL);
     settings_register(&settings, MODERN_AUTOSAVE_KEY, "1", modern_autosave_reset);
+    settings_register(&settings, MODERN_QUICK_SAVES_KEY, "10", NULL);
+    settings_register(&settings, MODERN_PERIODIC_MINUTES_KEY, "10", NULL);
+    settings_register(&settings, MODERN_PERIODIC_SAVES_KEY, "12", NULL);
     settings_register(&settings, MODERN_SUBTITLES_KEY, "1", NULL);
     settings_register(&settings, MODERN_TRANSPARENT_DIALOGUE_KEY, "0", NULL);
     difficulty_changed();
@@ -1500,10 +1503,6 @@ bool gamelib_delete(const char* name)
 {
     char path[TIG_MAX_PATH];
 
-    if (SDL_strcasecmp(name, "SlotAutoAuto-Save") == 0) {
-        return false;
-    }
-
     snprintf(path, sizeof(path), "save\\%s.gsi", name);
     if (tig_file_remove(path) != 0) return false;
 
@@ -1709,8 +1708,8 @@ int game_save_entry_compare_by_date(const void* va, const void* vb)
     const GameSaveEntry* b = (const GameSaveEntry*)vb;
 
     if (gamelib_savelist_sort_check_autosave) {
-        bool a_auto = SDL_toupper(a->path[4]) == 'A';
-        bool b_auto = SDL_toupper(b->path[4]) == 'A';
+        bool a_auto = SDL_toupper(a->path[4]) == 'A' || modern_autosave_is_slot(a->path);
+        bool b_auto = SDL_toupper(b->path[4]) == 'A' || modern_autosave_is_slot(b->path);
         if (a_auto != b_auto) return a_auto ? -1 : 1;
     }
 

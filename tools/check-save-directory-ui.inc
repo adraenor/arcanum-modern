@@ -22,9 +22,7 @@ static void check_save_directory_ui(void)
     SDL_snprintf(second,sizeof(second),"save-dir-check-%llu-b",(unsigned long long)SDL_GetTicksNS());
     assert(SDL_CreateDirectory(first) && SDL_CreateDirectory(second));
     mainmenu_ui_window_type_set(MM_WINDOW_OPTIONS);mainmenu_ui_open();check_pad_frame(NULL);
-    check_pad_focus_action(406);check_pad_tap(SDL_GAMEPAD_BUTTON_SOUTH);
-    /* The save directory is on the second page of the tab. */
-    check_pad_tap(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);assert(options_tab==0 && options_page==1);
+    check_pad_focus_action(SAVES_TAB_ACTION);check_pad_tap(SDL_GAMEPAD_BUTTON_SOUTH);
     check_pad_focus_action(447);check_pad_tap(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
     assert(pad_focus_nodes[pad_focus_index].action==448);
     check_pad_frame("save-directory-options-1280x800");
@@ -46,8 +44,7 @@ static void check_save_directory_ui(void)
     gamelib_savelist_destroy(&saves);assert(found);
     assert(gamelib_load("SlotSD00"));check_pad_frame(NULL);
     mainmenu_ui_window_type_set(MM_WINDOW_OPTIONS);mainmenu_ui_open();check_pad_frame(NULL);
-    check_pad_focus_action(406);check_pad_tap(SDL_GAMEPAD_BUTTON_SOUTH);
-    check_pad_tap(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);assert(options_tab==0 && options_page==1);
+    check_pad_focus_action(SAVES_TAB_ACTION);check_pad_tap(SDL_GAMEPAD_BUTTON_SOUTH);
     check_pad_focus_action(448);check_pad_tap(SDL_GAMEPAD_BUTTON_SOUTH);assert(save_directory_open);
     check_save_directory_choose(second);
     assert(SDL_SetWindowSize(window,800,600));text_scale=150;check_pad_frame("save-directory-confirm-800x600-150");

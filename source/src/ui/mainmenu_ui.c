@@ -3173,7 +3173,7 @@ bool mainmenu_ui_load_game_handle_delete(void)
 // 0x543220
 bool sub_543220(void)
 {
-    const char* path;
+    char path[TIG_MAX_PATH];
     char name[256];
     bool rc;
 
@@ -3181,8 +3181,16 @@ bool sub_543220(void)
         return false;
     }
 
-    path = gamelib_last_save_name();
-    if (path[0] == '\0' || !gamelib_saveinfo_load(path, &mainmenu_ui_gsi)) {
+    if (!modern_quick_save_latest(path, sizeof(path))) {
+        char notice[256];
+        UiMessage message = {
+            .type = UI_MSG_TYPE_EXCLAMATION,
+            .str = (char*)modern_ui_no_quick_save_notice(notice, sizeof(notice)),
+        };
+        ui_display_msg(&message);
+        return false;
+    }
+    if (!gamelib_saveinfo_load(path, &mainmenu_ui_gsi)) {
         return false;
     }
     mainmenu_ui_gsi_loaded = true;

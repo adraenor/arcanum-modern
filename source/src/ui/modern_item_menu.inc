@@ -394,7 +394,7 @@ static void item_menu_portrait(int64_t to, SDL_FRect rect, bool available)
 {
     if (drawing_game_window) game_piece(PIECE_SMALL_FACE, rect);
     else fill(rect, (SDL_Color) { 12, 9, 6, 255 });
-    float inset = drawing_game_window ? 2.5f : 1;
+    const float inset = 1;
     tactical_portrait(to, (SDL_FRect) { rect.x + inset, rect.y + inset, rect.w - 2 * inset, rect.h - 2 * inset });
     if (!available) fill(rect, (SDL_Color) { 12, 9, 6, 150 });
     if (!drawing_game_window) outline(rect, MUTED);

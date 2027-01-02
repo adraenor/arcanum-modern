@@ -96,7 +96,8 @@ static void fill(SDL_FRect r,SDL_Color c){(void)r;(void)c;}
 static void outline(SDL_FRect r,SDL_Color c){(void)r;(void)c;}
 static void* slip_sheet;
 static void hud_slip(SDL_FRect r){assert(r.x>=0 && r.y>=0 && r.x+r.w<=canvas_w && r.y+r.h<=canvas_h);}
-static void tactical_portrait(int64_t o,SDL_FRect r){assert(o && r.w>0);}
+static SDL_FRect face;
+static void tactical_portrait(int64_t o,SDL_FRect r){face=r;assert(o && r.w>0);}
 static void draw_item_mark(int m,float x,float y,float s){assert(m==FIT_UNUSABLE && x && y && s);strcat(drawn,"!");}
 static bool control_symbol(SDL_FRect r,const char* s,bool a,bool h){(void)r;(void)a;(void)h;strcat(drawn,s);return true;}
 static bool button_label(int font,const char* t,SDL_FRect r,bool c,SDL_Color k){(void)font;(void)c;(void)k;assert(r.w>0);strcat(drawn,t);strcat(drawn,"|");return false;}
@@ -251,7 +252,8 @@ int main(void)
     /* On the slip it has the same words and rows, and one lit row. */
     clear();heavy=3;open_at(700,300);char plain[sizeof(drawn)];snprintf(plain,sizeof(plain),"%s",draw());
     ItemMenuLayout before=item_menu_layout();
-    drawing_game_window=true;slip_sheet=&slip_sheet;lit=0;assert(!strcmp(draw(),plain) && lit==1);
+    face=(SDL_FRect){0};drawing_game_window=true;slip_sheet=&slip_sheet;lit=0;assert(!strcmp(draw(),plain) && lit==1);
+    assert(face.w==29 && face.h==29);
     ItemMenuLayout after=item_menu_layout();assert(!memcmp(&before.box,&after.box,sizeof(before.box)) && before.row_count==after.row_count);
     drawing_game_window=false;slip_sheet=NULL;
     puts("PASS: item menu contents, first option, place on screen, pages, clicks, closing, controller and unchanged right clicks");

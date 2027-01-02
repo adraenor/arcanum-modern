@@ -245,21 +245,22 @@ static void aptitude_update(void)
     int value = aptitude_own(player_get_local_pc_obj());
     bool lost = aptitude_laid && aptitude_lost;
     if (!world_sheet || (value == aptitude && !lost)) return;
-    aptitude = value;
-    aptitude_lost = false;
     if (lost) {
         SDL_DestroyTexture(aptitude_signs);
         aptitude_signs = NULL;
     }
+    SDL_Texture* clean = aptitude_laid ? aptitude_picture("modern-ui/world-panels.png", WORLD_PIECES_HEIGHT) : NULL;
+    if (aptitude_laid && !clean && !lost) return; /* keep the previous finish intact */
     SDL_DestroyTexture(aptitude_live);
     aptitude_live = NULL;
     if (aptitude_laid) {
-        SDL_Texture* clean = aptitude_picture("modern-ui/world-panels.png", WORLD_PIECES_HEIGHT);
-        if (!clean) return; /* the former panels are not loaded: these stay as they are */
+        if (!clean) return; /* still lost: retry even if the points stay the same */
         SDL_DestroyTexture(world_sheet);
         world_sheet = clean;
         aptitude_laid = false;
     }
+    aptitude = value;
+    aptitude_lost = false;
     if (!value) return;
     aptitude_listen();
     SDL_Texture* still = aptitude_picture(aptitude_side()->still, aptitude_side()->still_height);

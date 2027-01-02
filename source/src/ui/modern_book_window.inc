@@ -148,10 +148,13 @@ static void journal_page(const JournalPlaces* p, int page, float right, float do
 
 /* A leaf turns where the pages were turned one by one. Pages that are leafed through
  * quickly stay without it. */
-static void journal_leaf_notice(bool other_entries)
+static bool journal_leaf_notice(bool other_entries)
 {
     const Uint64 now = SDL_GetTicks();
     const int way = spread - journal_seen_spread;
+    /* Stars and pins reuse their action numbers on every spread. */
+    if ((way || other_entries || chapter != journal_seen_chapter) && pressed_action >= 2000 && pressed_action < 2128)
+        pressed_action = -1;
     if (now > journal_seen + 200 || other_entries || chapter != journal_seen_chapter || (int)line_count != journal_seen_lines) journal_leaf_way = 0;
     else if (way) {
         /* A wheel may turn several pages between two pictures. */
@@ -163,6 +166,7 @@ static void journal_leaf_notice(bool other_entries)
     journal_seen_chapter = chapter;
     journal_seen_spread = spread;
     journal_seen_lines = (int)line_count;
+    return journal_leaf_way && now < journal_leaf_from + JOURNAL_LEAF_TIME;
 }
 
 /* The paper of a page with its words, moved by so much, over whatever lies there. It has no controls. */
@@ -181,13 +185,10 @@ static void journal_paper(const JournalPlaces* p, int page, float right, float d
 
 /* The leaf has the former page in front and the new one on its back, and the page that it will cover
  * keeps its former words until then: the first moment looks like the former pages and the last like the
- * new ones. The new ones lie under it all with their controls, which can be used from the first moment.
- * Everything is drawn as it lies, the leaf only narrower: there is no picture that could be lost.
- * Returns whether there is a leaf. */
-static bool journal_leaf(const JournalPlaces* p)
+ * new ones. The marks under the leaf have no controls until the turn is over. */
+static void journal_leaf(const JournalPlaces* p)
 {
-    const Uint64 now = SDL_GetTicks();
-    if (!journal_leaf_way || now >= journal_leaf_from + JOURNAL_LEAF_TIME) return false;
+    const Uint64 now = journal_seen;
     journal_paper(p, (spread - journal_leaf_way) * 2 + (journal_leaf_way < 0), 0, 0);
     const float t = (now - journal_leaf_from) / (float)JOURNAL_LEAF_TIME, e = t * t * (3 - 2 * t);
     const float angle = SDL_PI_F * (journal_leaf_way > 0 ? e : 1 - e), across = cosf(angle), up = sinf(angle);
@@ -199,7 +200,7 @@ static bool journal_leaf(const JournalPlaces* p)
     const SDL_Color dark = { 20, 8, 0, (Uint8)(110 * up) }, none = { 20, 8, 0, 0 };
     const float shade = 14 + 34 * up;
     game_gradient((SDL_FRect) { right ? leaf.x + leaf.w : leaf.x - shade, leaf.y, shade, leaf.h }, right ? dark : none, right ? none : dark, true);
-    if (leaf.w < 1) return true;
+    if (leaf.w < 1) return;
     /* The back of the book stays where it is when everything gets narrower. */
     const float aside = back * (1 - narrow) / narrow, down = middle * (1 - high) / high;
     const int first = SDL_min(spread, spread - journal_leaf_way);
@@ -209,7 +210,6 @@ static bool journal_leaf(const JournalPlaces* p)
     journal_paper(p, first * 2 + (right ? 1 : 2), aside, down);
     SDL_SetRenderScale(renderer, x, y);
     fill(leaf, (SDL_Color) { 24, 12, 2, (Uint8)(70 * up) });
-    return true;
 }
 
 static void draw_journal_window(void)
@@ -218,6 +218,9 @@ static void draw_journal_window(void)
     const char* hint = NULL;
     SDL_FRect hovered = { 0 };
     fill((SDL_FRect) { 0, 0, canvas_w, canvas_h }, (SDL_Color) { 0, 0, 0, 117 });
+    /* Controller focus belongs to the book, even where an inventory stack used to be. */
+    inventory_hover = 0;
+    inventory_hover_rect = (SDL_FRect) { 0 };
     drawing_game_window = true;
     game_case(p.box);
     const char* name = game_text(modern_intgame_text(1004));
@@ -252,14 +255,13 @@ static void draw_journal_window(void)
     written_covers(p.book);
     const bool other_entries = dirty; /* another filter, other letters */
     if (dirty) rebuild_book();
-    journal_leaf_notice(other_entries);
-    for (int side = 0; side < 2; side++) journal_page(&p, spread * 2 + side, 0, 0, &hint, &hovered);
-    const bool turning = journal_leaf(&p);
+    const bool turning = journal_leaf_notice(other_entries);
+    for (int side = 0; side < 2; side++) journal_page(&p, spread * 2 + side, 0, 0, turning ? NULL : &hint, &hovered);
+    if (turning) journal_leaf(&p);
     /* The ribbon lies in the back of the book, between the two columns. */
     const GamePiece* ribbon = &game_book[BOOK_RIBBON];
     journal_piece(BOOK_RIBBON, (SDL_FRect) { p.book.x + p.book.w / 2 - 1, p.book.y + 9, ribbon->w / GAME_BOARD_SCALE, p.book.h - 6 }, (SDL_Color) { 255, 255, 255, 255 });
     draw_journal_filters(&p);
     draw_journal_keys(&p);
-    /* What lies under a leaf can be used, but says nothing while it is not seen. */
-    if (hint && !turning) hud_control_hint(hint, hovered, hovered.x + hovered.w / 2, 450);
+    if (hint) hud_control_hint(hint, hovered, hovered.x + hovered.w / 2, 450);
 }

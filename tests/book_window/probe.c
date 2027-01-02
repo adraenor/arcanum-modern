@@ -5,7 +5,8 @@
 static void probe_leaf(SDL_FRect rect);
 static void probe_hint(void);
 static void probe_sheet(void);
-static void probe_row(int line, float x, float y, bool air);
+static void probe_row(int line, float x, float y);
+static void probe_book_tip(SDL_GamepadButton glyph);
 #define PROBE_BOOK
 #include "../work_windows/probe.c"
 
@@ -61,9 +62,9 @@ static void probe_sheet(void)
     under = papers++ ? SDL_min(under, pages_rows.count) : pages_rows.count;
 }
 
-static void probe_row(int line, float x, float y, bool air)
+static void probe_row(int line, float x, float y)
 {
-    Rows* rows = !air ? &pages_rows : leaves ? &leaf_rows : &kept_rows;
+    Rows* rows = !papers ? &pages_rows : leaves ? &leaf_rows : &kept_rows;
     assert(rows->count < 256);
     rows->line[rows->count] = line;
     rows->at[rows->count++] = (SDL_FPoint) { x * zoom_x, y * zoom_y };
@@ -131,6 +132,13 @@ char* area_get_name(int area) { return words(1360 + area, 10 + area * 3 % 9); }
 
 /* ---- The log book ----------------------------------------------------------- */
 
+static bool confirm_tip, back_tip;
+static void probe_book_tip(SDL_GamepadButton glyph)
+{
+    if (glyph == modern_pad_confirm(&gamepad)) confirm_tip = true;
+    if (glyph == modern_pad_back(&gamepad)) back_tip = true;
+}
+
 static void book_draw(void)
 {
     printf("R\n");
@@ -142,8 +150,11 @@ static void book_draw(void)
     drawing_game_window = false;
     drawing_play_panel = true;
     draw_journal();
+    item_menu_hold_pointer();
+    draw_play_panels();
     draw_binding_bar();
     drawing_play_panel = false;
+    confirm_tip = back_tip = false;
     pad_draw();
 }
 
@@ -204,6 +215,7 @@ static void book_read(void)
     int turns = 0;
     printf("Y\n");
     for (spread = 0;; turns++) {
+        journal_leaf_from = SDL_GetTicks(); /* read settled pages */
         book_draw();
         marks_check();
         if (spread + 1 >= spread_count) break;
@@ -254,7 +266,7 @@ static void book_show(void)
     book_draw();
     for (int i = 0; i < button_count; i++) probe_control(buttons[i].rect, buttons[i].enabled, "", buttons[i].action);
     /* The controller's tips have the free wood, at any size of the letters and over a lesson too. */
-    if (journal_painted() && book_has(PAD)) assert(!work_tips_above && work_tips.w > 0);
+    if (journal_painted() && book_has(PAD)) assert(!work_tips_above && work_tips.w > 0 && confirm_tip && back_tip);
     steps_write();
     tutorial_note_height = 0;
 }
@@ -288,13 +300,15 @@ static bool rows_are(const Rows* rows, int page, const Rows* still)
 }
 
 /* The leaf in the air shows this page, over one that keeps the words it had. Neither adds anything that
- * can be pressed: the marks are those of the new pages. */
+ * can be pressed until the turn ends. */
 static bool leaf_shows(int ticks, int page, const Rows* still, int kept, const Rows* former)
 {
     if (!leaf_after(ticks) || !rows_are(&leaf_rows, page, still) || !rows_are(&kept_rows, kept, former)) return false;
+    assert(!journal_target_count);
+    for (int i = 0; i < button_count; i++) assert(buttons[i].action < 2000 || buttons[i].action >= 2128);
+    if (leaf_after(JOURNAL_LEAF_TIME)) return false;
     marks_check();
-    const int leaf_controls = button_count, leaf_targets = journal_target_count;
-    return !leaf_after(JOURNAL_LEAF_TIME) && button_count == leaf_controls && journal_target_count == leaf_targets;
+    return true;
 }
 
 /* A leaf turns only after one press, for a quarter of a second, and never holds up the pages. */
@@ -309,6 +323,70 @@ static void leaf_check(void)
     journal_leaf_way = 0;
     book_draw();
     assert(spread_count > 2 && !leaf_after(100));
+    /* Different entries at exactly the same star position on successive spreads. */
+    lines[0].entry_start = lines[2 * lines_per_page].entry_start = true;
+    lines[0].entry = 300;
+    lines[2 * lines_per_page].entry = 301;
+    book_draw();
+    int first = 0;
+    while (first < button_count && buttons[first].action != 2000) first++;
+    assert(first < button_count && journal_targets[0].id == 300);
+    const SDL_FRect at = buttons[first].rect;
+    mouse_x = at.x + at.w / 2;
+    mouse_y = at.y + at.h / 2;
+    SDL_Event click = { .type = SDL_EVENT_MOUSE_BUTTON_DOWN };
+    click.button.button = SDL_BUTTON_LEFT;
+    click.button.down = true;
+    click.button.x = mouse_x * screen_w / canvas_w;
+    click.button.y = mouse_y * screen_h / canvas_h;
+    pending_action = -1;
+    /* Holding the star while scrolling must not mark the next entry, even on a rapid return. */
+    SDL_Event wheel = { .type = SDL_EVENT_MOUSE_WHEEL };
+    SDL_Event release = click;
+    release.type = SDL_EVENT_MOUSE_BUTTON_UP;
+    release.button.down = false;
+    journal_leaf_from = 0;
+    for (int turn = 0; turn < 2; turn++) {
+        assert(handle_ui_event(&click) && click_captured && pressed_action == 2000);
+        wheel.wheel.y = turn ? 1 : -1;
+        assert(handle_ui_event(&wheel) && spread == 1 - turn);
+        book_draw();
+        assert(leaves == !turn);
+        assert(!leaf_after(JOURNAL_LEAF_TIME) && hit(mouse_x, mouse_y) == 2000);
+        assert(journal_targets[0].id == 301 - turn);
+        assert(handle_ui_event(&release) && !click_captured && pending_action == -1);
+    }
+    /* A stack previously under the pointer overlaps the first star. */
+    static int controller;
+    gamepad.active = gamepad.enabled = true;
+    gamepad.device = (SDL_Gamepad*)&controller;
+    for (int i = 0; i < pad_focus_count; i++)
+        if (pad_focus_nodes[i].action == 2000) pad_focus_index = i;
+    inventory_hover = 42;
+    inventory_hover_rect = (SDL_FRect) { at.x - 10, at.y - 10, 64, 64 };
+    book_draw();
+    assert(pad_focus_index >= 0 && pad_focus_nodes[pad_focus_index].action == 2000);
+    assert(!inventory_hover && !inventory_hover_rect.w && !inventory_hover_rect.h);
+    memset(&gamepad, 0, sizeof(gamepad));
+    journal_leaf_from = 0;
+    spread++;
+    book_draw();
+    assert(leaf_after(50));
+    assert(handle_ui_event(&click) && click_captured && pressed_action == -1);
+    assert(handle_ui_event(&release) && !click_captured && pending_action == -1);
+    pad_cursor_mode = true;
+    pad_draw_context = pad_screen();
+    pad_collect_focus();
+    pad_activate_focus(false);
+    assert(pending_action == -1);
+    assert(!leaf_after(JOURNAL_LEAF_TIME) && journal_targets[0].id == 301);
+    pad_activate_focus(false);
+    assert(pending_action == 2000);
+    pending_action = -1;
+    pad_cursor_mode = false;
+    spread = 0;
+    dirty = true;
+    book_draw();
     for (int way = 1; way >= -1; way -= 2) {
         journal_leaf_from = 0;
         const Rows former = pages_rows;
@@ -331,8 +409,14 @@ static void leaf_check(void)
         assert(star < button_count);
         mouse_x = buttons[star].rect.x + buttons[star].rect.w / 2;
         mouse_y = buttons[star].rect.y + buttons[star].rect.h / 2;
+        const int action = buttons[star].action;
+        assert(hit(mouse_x, mouse_y) == action);
         assert(leaf_after(50) && !hints);
+        assert(hit(mouse_x, mouse_y) == -1 && !journal_target_count);
+        pad_collect_focus();
+        for (int i = 0; i < pad_focus_count; i++) assert(pad_focus_nodes[i].action != action);
         assert(!leaf_after(JOURNAL_LEAF_TIME) && hints == 1);
+        assert(hit(mouse_x, mouse_y) == action);
         mouse_x = pointer_x;
         mouse_y = pointer_y;
         /* The next press comes soon after: the pages change, without a leaf. */

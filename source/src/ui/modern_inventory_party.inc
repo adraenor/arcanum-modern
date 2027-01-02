@@ -162,7 +162,7 @@ static void draw_inventory_party(const ModernInventory* inv)
         if (!inventory_party.names) portrait.h -= 5;
         if (drawing_game_window) game_piece(PIECE_SMALL_FACE, portrait);
         else fill(portrait, (SDL_Color) { 12, 9, 6, 255 });
-        float inset = drawing_game_window ? 2.5f : 1;
+        const float inset = 1;
         tactical_portrait(member, (SDL_FRect) { portrait.x + inset, portrait.y + inset, portrait.w - 2 * inset, portrait.h - 2 * inset });
         if (!available) fill(portrait, (SDL_Color) { 12, 9, 6, 150 });
         else if (over && held && !shown) fill(portrait, (SDL_Color) { 240, 190, 90, 60 });

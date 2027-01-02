@@ -8,7 +8,7 @@ Every chapter is read from the first page to the last, and nobody turns more pag
 Every entry that begins on a page has its star, and a quest its pin, clear of the letters.
 The leaf in the air only follows a single turn of the page, ends with the next one and is gone a quarter of a second later. It
 has the former page in front and the new one on its back, at first and at last in their places. The page that it will
-cover keeps its former words, while the marks are those of the new pages from the first moment.
+cover keeps its former words, and marks become actionable only when the leaf settles.
 """
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -28,9 +28,13 @@ HOOKS = {**work.HOOKS, 'modern_book_window.inc': (
     ('    const float side = 22;\n', "    probe_face(r, 'G');\n    const float side = 22;\n"),
     ('    SDL_SetRenderScale(renderer, x * narrow,', '    probe_leaf(leaf);\n    SDL_SetRenderScale(renderer, x * narrow,'),
     ('    written_cover(r, page % 2);\n', '    written_cover(r, page % 2);\n    probe_sheet();\n'),
-    ('    if (hint && !turning) ', '    if (hint && !turning) probe_hint(), ')),
+    ('    if (hint) hud_control_hint', '    if (hint) probe_hint(), hud_control_hint')),
+    'modern_gamepad_ui.inc': (
+        *work.HOOKS.get('modern_gamepad_ui.inc', ()),
+        ('            if (draw) pad_glyph((SDL_FRect) { x, r.y + (r.h - sign) / 2, sign, sign }, glyphs[i]);',
+         '            if (draw) probe_book_tip(glyphs[i]), pad_glyph((SDL_FRect) { x, r.y + (r.h - sign) / 2, sign, sign }, glyphs[i]);')),
     'modern_ui.c': (
-        ('        text_draw(l->heading?0:1,l->text,x,y,c);\n', '        text_draw(l->heading?0:1,l->text,x,y,c);\n        probe_row(start+row,x,y,!hint);\n'),)}
+        ('        text_draw(l->heading?0:1,l->text,x,y,c);\n', '        text_draw(l->heading?0:1,l->text,x,y,c);\n        probe_row(start+row,x,y);\n'),)}
 CROSS, CLOSE, TURNS, FILTERS = '200', '206', ('204', '205'), ('210', '211', '212', '213', '214', '2300')
 # What stands side by side: left and right go along each of these.
 LINES = ('201', CROSS), FILTERS, ('202', '203', *TURNS, CLOSE)

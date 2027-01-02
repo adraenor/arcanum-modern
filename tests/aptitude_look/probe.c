@@ -183,6 +183,16 @@ static void lost_check(void)
             assert(aptitude == 100 && aptitude_laid && aptitude_live && aptitude_signs && !target);
         }
     }
+    /* The clean sheet is missing for the first frame after a target reset. */
+    char* without = strdup(getenv("PROBE_WITHOUT"));
+    probe_event(SDL_EVENT_RENDER_TARGETS_RESET);
+    setenv("PROBE_WITHOUT", "modern-ui/world-panels.png", 1);
+    aptitude_update();
+    assert(aptitude_lost && aptitude_laid && !aptitude_live);
+    setenv("PROBE_WITHOUT", without, 1);
+    free(without);
+    assert(probe_frames() == CLEAN_STILL_LIVE && !probe_frames());
+    assert(!aptitude_lost && aptitude == 100 && aptitude_laid && aptitude_live && aptitude_signs && !target);
     /* New points in the same frame: still once. */
     probe_event(events[0]);
     hero(-100);
@@ -242,7 +252,7 @@ static void changes_check(void)
     first = world_sheet;
     hero(-100);
     aptitude_update();
-    assert(world_sheet == first && aptitude_laid && !aptitude_live);
+    assert(world_sheet == first && aptitude == 100 && aptitude_laid && aptitude_live);
     setenv("PROBE_WITHOUT", without, 1);
     free(without);
     hero(0);

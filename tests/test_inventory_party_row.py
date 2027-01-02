@@ -74,7 +74,8 @@ static int critter_encumbrance_level_get(int64_t o){return (int)o;}
 static void fill(SDL_FRect r,SDL_Color c){if(r.h==4 && c.r!=72){bars++;assert(r.w>0 && r.w<=canvas_w && (c.r==UI_RED.r || c.r==GOLD.r));}}
 static void outline(SDL_FRect r,SDL_Color c){(void)r;(void)c;}
 static void hud_button_surface(SDL_FRect r,bool a,bool b,bool c){(void)r;(void)a;(void)b;(void)c;}
-static void tactical_portrait(int64_t o,SDL_FRect r){assert(o && r.w>0 && r.h>0);}
+static SDL_FRect face;
+static void tactical_portrait(int64_t o,SDL_FRect r){face=r;assert(o && r.w>0 && r.h>0);}
 static void draw_item_mark(int m,float x,float y,float s){assert(m==FIT_UNUSABLE && x>0 && y>0 && s>0);marks++;}
 static float face_mark_side(float face){assert(face>0);return face*.42f;}
 static bool button_label(int f,const char* t,SDL_FRect r,bool c,SDL_Color k){assert(f && !c && k.a && r.w>0);snprintf(beside,sizeof(beside),"%s",t);return false;}
@@ -182,6 +183,7 @@ int main(void)
         layout(companions,width,letters);drawing_game_window=true;pins=plates=chosen=0;
         ModernInventory inv;modern_inventory_state(&inv);draw_inventory_party(&inv);
         assert(plates==inventory_party.count && chosen==1 && pins>=plates && pins<=2*plates && !clipped);
+        if(companions==1 && letters==2)assert(face.w==40 && face.h==40);
         drawing_game_window=false;
     }
     /* The tips leave the row when the window has a line for them, and nothing lies on it. */

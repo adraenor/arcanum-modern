@@ -2207,8 +2207,9 @@ static void draw_play_panels(void)
 {
     panel_lens=(SDL_FRect){0};
     panel_region_count=0;binding_dock=(SDL_FRect){0};
-    drawing_game_window=false;
-    switch(native_panel()) {
+    int panel=native_panel();
+    if(panel || !journal)drawing_game_window=false;
+    switch(panel) {
     case 1:if(!game_hero_sheet || portrait_editor.active)panel_backdrop();draw_character_sheet();break;
     case 2:draw_inventory();break;
     case 9:draw_written();break;

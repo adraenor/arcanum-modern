@@ -208,6 +208,7 @@ struct View {
     pack: packs::PackPage,
     pack_update: Option<PackUpdate>,
     phase: Phase,
+    update_check_issue: UpdateCheckIssue,
     percent: i32,
     tag: String,
     notes: Arc<Notes>,
@@ -258,6 +259,8 @@ struct App {
     changed: Condvar,
     #[cfg(test)]
     responses: std::collections::HashMap<String, Vec<u8>>,
+    #[cfg(test)]
+    update_check_failures: std::collections::HashMap<String, UpdateCheckIssue>,
 }
 
 // Tests that publish a translation catalogue share this process-wide state.
@@ -320,6 +323,8 @@ impl App {
             changed: Condvar::new(),
             #[cfg(test)]
             responses: Default::default(),
+            #[cfg(test)]
+            update_check_failures: Default::default(),
         })
     }
     fn snapshot(&self) -> View {

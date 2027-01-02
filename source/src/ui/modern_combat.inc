@@ -426,7 +426,7 @@ static void draw_tactical_preview(void)
     char detail[512]="";
     if(p->skill_blocked) {
         char raw[256];
-        if(intgame_firearms_requirement(p->actor,item_wield_get(p->actor,ITEM_INV_LOC_WEAPON),raw,sizeof(raw)))
+        if(intgame_weapon_refused(p->actor,item_wield_get(p->actor,ITEM_INV_LOC_WEAPON),raw,sizeof(raw)))
             from_game(raw,detail,sizeof(detail));
     } else if(!p->in_range)SDL_strlcat(detail,tactical_text(TC_RANGE),sizeof(detail));
     else if(!p->reachable)SDL_strlcat(detail,tactical_text(TC_BLOCKED),sizeof(detail));
@@ -605,7 +605,8 @@ static void draw_tactical_bottom_content(int64_t actor,bool ready,SDL_FRect cont
         int pa=combat_action_points_get(),maximum=SDL_max(5,stat_level_get(actor,STAT_SPEED));
         char points[96];snprintf(points,sizeof(points),"%s  %d / %d",tactical_text(TC_AP),pa,maximum);
         button_label(1,points,(SDL_FRect){x,info.y+step,width*.46f,step},false,GOLD);
-        bool preview=tactical_has_preview && tactical_preview.actor==actor && !native_panel() && !tactical_preview_over_hud();
+        bool preview=tactical_has_preview && tactical_preview.actor==actor && !tactical_preview.skill_blocked &&
+             !native_panel() && !tactical_preview_over_hud();
         int after=preview?pa-tactical_preview.cost:pa;
         char status[128]="";
         if(!ready)SDL_strlcpy(status,!combat_player_controls(actor) && player_is_local_pc_obj(critter_pc_leader_get(actor))

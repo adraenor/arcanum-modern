@@ -3291,6 +3291,21 @@ bool intgame_firearms_requirement(int64_t actor, int64_t weapon, char* text, siz
     return true;
 }
 
+/* Why this weapon cannot attack: the skill it needs, or too little ammunition for
+ * one shot, counted as the engine does. */
+bool intgame_weapon_refused(int64_t actor, int64_t weapon, char* text, size_t capacity)
+{
+    text[0] = '\0';
+    if (!modern_weapon_usable(actor, weapon)) {
+        intgame_firearms_requirement(actor, weapon, text, capacity);
+        return true;
+    }
+    int ammo_type, quantity, needed;
+    if (combat_has_ammo(weapon, actor, &ammo_type, &quantity, &needed)) return false;
+    snprintf(text, capacity, "%s: %d < %d", ammunition_type_get_name(ammo_type), quantity, needed);
+    return true;
+}
+
 static bool intgame_attack_mode(int64_t actor)
 {
     return combat_critter_is_combat_mode_active(actor)
@@ -3577,13 +3592,15 @@ void sub_54ED30(TargetDescriptor* td)
         goal_data.params[AGDATA_SCRATCH_VAL3].data = intgame_called_shot();
 
         int64_t weapon_obj = item_wield_get(pc_obj, ITEM_INV_LOC_WEAPON);
-        if (!modern_weapon_usable(pc_obj, weapon_obj)) {
-            char text[256];
-            if (intgame_firearms_requirement(pc_obj, weapon_obj, text, sizeof(text))) {
+        char text[256];
+        if (intgame_weapon_refused(pc_obj, weapon_obj, text, sizeof(text))) {
+            if (text[0] != '\0') {
                 UiMessage message = { .type = UI_MSG_TYPE_FEEDBACK, .str = text };
                 intgame_message_window_display_msg(&message);
                 modern_combat_event(pc_obj, td->obj, text);
             }
+            /* The sound and the change of weapon stay, but no points are spent. */
+            if (modern_weapon_usable(pc_obj, weapon_obj)) combat_out_of_ammo(pc_obj, weapon_obj, td->obj);
             return;
         }
         if (modern_equipped_throw(weapon_obj)) {
@@ -6890,9 +6907,9 @@ void sub_554830(int64_t a1, int64_t a2)
     sub_554B00(window_handle, 582, 207, 57);
 
     weapon_obj = item_wield_get(a1, ITEM_INV_LOC_WEAPON);
-    if (!modern_weapon_usable(a1, weapon_obj)) {
-        char text[256];
-        if (intgame_firearms_requirement(a1, weapon_obj, text, sizeof(text))) {
+    char text[256];
+    if (intgame_weapon_refused(a1, weapon_obj, text, sizeof(text))) {
+        if (text[0] != '\0') {
             rect = (TigRect){ 215, 85, 260, 60 };
             intgame_message_window_write_text(window_handle, text, &rect, intgame_flare12_red_font, MSG_TEXT_HALIGN_CENTER);
         }
@@ -9289,7 +9306,8 @@ bool modern_combat_preview_at(ModernCombatPreview* p,int x,int y,int64_t target)
         || (intgame_is_fixed_object(target_type) && intgame_fixed_object_attack_mode(p->actor)))) {
         p->kind = 1; p->cost = combat_attack_cost(p->actor);
         int64_t weapon = item_wield_get(p->actor, ITEM_INV_LOC_WEAPON);
-        if (!modern_weapon_usable(p->actor, weapon)) {
+        char refusal[256];
+        if (intgame_weapon_refused(p->actor, weapon, refusal, sizeof(refusal))) {
             p->skill_blocked = true;
             return true;
         }

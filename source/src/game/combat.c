@@ -1017,16 +1017,7 @@ int sub_4B3170(CombatContext* combat)
 
     if (!combat_consume_ammo(combat->weapon_obj, combat->attacker_obj, 1, false)) {
         combat->flags |= 0x400;
-
-        sound_id = sfx_item_sound(combat->weapon_obj, combat->attacker_obj, combat->target_obj, WEAPON_SOUND_OUT_OF_AMMO);
-        gsound_play_sfx_on_obj(sound_id, 1, combat->attacker_obj);
-
-        if (obj_field_int32_get(combat->attacker_obj, OBJ_F_TYPE) == OBJ_TYPE_NPC) {
-            ai_switch_weapon(combat->attacker_obj);
-        } else {
-            pc_switch_weapon(combat->attacker_obj, combat->target_obj);
-        }
-
+        combat_out_of_ammo(combat->attacker_obj, combat->weapon_obj, combat->target_obj);
         return 0;
     }
 
@@ -2921,6 +2912,36 @@ bool combat_consume_ammo(int64_t weapon_obj, int64_t critter_obj, int cnt, bool 
     }
 
     return false;
+}
+
+// The count of combat_consume_ammo for one shot, without taking anything.
+bool combat_has_ammo(int64_t weapon_obj, int64_t critter_obj, int* ammo_type, int* quantity, int* needed)
+{
+    if (obj_field_int32_get(critter_obj, OBJ_F_TYPE) == OBJ_TYPE_NPC
+        && critter_pc_leader_get(critter_obj) == OBJ_HANDLE_NULL) {
+        return true;
+    }
+
+    *ammo_type = item_weapon_ammo_type(weapon_obj);
+    if (*ammo_type == 10000) {
+        return true;
+    }
+
+    *quantity = item_ammo_quantity_get(critter_obj, *ammo_type);
+    *needed = obj_field_int32_get(weapon_obj, OBJ_F_WEAPON_AMMO_CONSUMPTION);
+    return *quantity >= *needed;
+}
+
+void combat_out_of_ammo(int64_t attacker_obj, int64_t weapon_obj, int64_t target_obj)
+{
+    int sound_id = sfx_item_sound(weapon_obj, attacker_obj, target_obj, WEAPON_SOUND_OUT_OF_AMMO);
+    gsound_play_sfx_on_obj(sound_id, 1, attacker_obj);
+
+    if (obj_field_int32_get(attacker_obj, OBJ_F_TYPE) == OBJ_TYPE_NPC) {
+        ai_switch_weapon(attacker_obj);
+    } else {
+        pc_switch_weapon(attacker_obj, target_obj);
+    }
 }
 
 // 0x4B6680

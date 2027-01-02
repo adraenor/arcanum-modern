@@ -526,9 +526,7 @@ impl App {
     }
 
     fn wait_for_choice(&self, offer: Offer) -> Option<Mode> {
-        if self.snapshot().campaign != Campaign::Convert {
-            self.look_for_patch_language(offer);
-        }
+        self.look_for_patch_language(offer);
         let mut view = self.state.lock().unwrap();
         if view.leaving {
             return None;
@@ -915,10 +913,13 @@ echo 'fixture helper log'
             fs::create_dir_all(external.join("Arcanum"))?;
             fs::write(external.join("Arcanum/Slot0001first.gsi"), b"")?;
             let app = App::new(root.into(), vec![], false);
+            app.system.set("fr".into()).unwrap();
             assert!(!app.play_without(&[]));
             let worker = app.clone();
             let done = thread::spawn(move || worker.prepare_uap());
             wait(&app, "conversion", View::migration_question);
+            assert_eq!(app.snapshot().pack.picker_name, "English");
+            assert!(app.snapshot().patch_language.is_none());
             assert!(!app.snapshot().auto_start());
             assert!(!app.play_without(&["uap"]));
             assert!(!app.install_card("uap"));

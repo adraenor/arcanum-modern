@@ -795,7 +795,10 @@ impl App {
             // What was chosen in the list stays, also if it was chosen a moment ago.
             let chosen = v.pack.picker_pending || store.choice() != "auto";
             let taken = chosen || matches!(v.patch, crate::Patch::Queued(_));
-            if !taken && v.patch_language.as_ref().is_none_or(|l| l.picked.is_none()) {
+            // Show the game's language during migration. The primary action
+            // converts saves, so only include a pack explicitly picked here.
+            if !taken && v.campaign != crate::preparation::Campaign::Convert
+                && v.patch_language.as_ref().is_none_or(|l| l.picked.is_none()) {
                 v.patch_language = language;
             }
             if v.pack.picker_name.is_empty() {

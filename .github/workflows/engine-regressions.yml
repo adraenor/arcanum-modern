@@ -350,6 +350,9 @@ jobs:
       - name: Check startup dialog layout and keyboard choices
         if: ${{ !cancelled() }}
         run: python3 tests/test_startup_dialogs.py
+      - name: Check that saves unpack completely and only into their own folder
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_save_archive.py
       - name: Check party and shared-turn saves
         if: ${{ !cancelled() }}
         run: |

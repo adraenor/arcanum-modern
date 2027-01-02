@@ -75,6 +75,8 @@ static bool tig_file_empty_directory_native(const char* path);
 static bool tig_file_is_empty_directory_native(const char* path);
 static bool tig_file_is_directory_native(const char* path);
 static bool tig_file_archive_native(const char* dst, const char* src);
+static bool tig_file_archive_name_valid(const char* name, int size);
+static bool tig_file_unarchive_name_read(char name[TIG_MAX_PATH], TigFile* index_stream);
 static bool tig_file_unarchive_native(const char* src, const char* dst);
 static bool copy_file_path(const char* dst, const char* src);
 static bool copy_file_stream(TigFile* dst_stream, TigFile* src_stream);
@@ -322,8 +324,9 @@ bool tig_file_unarchive_native(const char* src, const char* dst)
     TigFile* data_stream;
     int type;
     int size;
-    char* pch;
+    int depth = 0;
     TigFile* tmp_stream;
+    bool success = false;
 
     tig_file_mkdir(dst);
 
@@ -336,7 +339,7 @@ bool tig_file_unarchive_native(const char* src, const char* dst)
     SDL_snprintf(path1, sizeof(path1), "%s.tfaf", src);
     data_stream = tig_file_fopen_native(path1, "rb");
     if (data_stream == NULL) {
-        // FIXME: Leaks `stream1`.
+        tig_file_fclose(index_stream);
         return false;
     }
 
@@ -344,17 +347,15 @@ bool tig_file_unarchive_native(const char* src, const char* dst)
 
     while (tig_file_fread(&type, sizeof(type), 1, index_stream) == 1) {
         if (type == 0) {
-            if (tig_file_fread(&size, sizeof(size), 1, index_stream) != 1) {
+            if (!tig_file_unarchive_name_read(path1, index_stream)) {
                 break;
             }
 
-            if (tig_file_fread(path1, size, 1, index_stream) != 1) {
+            if (tig_file_fread(&size, sizeof(size), 1, index_stream) != 1 || size < 0) {
                 break;
             }
 
-            path1[size] = '\0';
-
-            if (tig_file_fread(&size, sizeof(size), 1, index_stream) != 1) {
+            if (strlen(path2) + strlen(path1) + 1 >= sizeof(path3)) {
                 break;
             }
 
@@ -364,40 +365,93 @@ bool tig_file_unarchive_native(const char* src, const char* dst)
                 break;
             }
 
-            if (!copy_file_stream_size(tmp_stream, data_stream, size)) {
-                tig_file_fclose(tmp_stream);
+            // An empty file is archived without data. Closing can report that
+            // the disk is full.
+            bool copied = size == 0 || copy_file_stream_size(tmp_stream, data_stream, size);
+            if (tig_file_fclose(tmp_stream) != 0 || !copied) {
                 break;
             }
-
-            tig_file_fclose(tmp_stream);
         } else if (type == 1) {
-            if (tig_file_fread(&size, sizeof(size), 1, index_stream) != 1) {
+            if (!tig_file_unarchive_name_read(path1, index_stream)) {
                 break;
             }
 
-            if (tig_file_fread(path1, size, 1, index_stream) != 1) {
+            if (strlen(path2) + strlen(path1) + 1 >= sizeof(path2)) {
                 break;
             }
 
-            path1[size] = '\0';
             compat_append_path(path2, sizeof(path2), path1);
-            tig_file_mkdir_native(path2);
-        } else if (type == 2) {
-            pch = strrchr(path2, PATH_SEPARATOR);
-            if (pch == NULL) {
+            if (!tig_file_mkdir_native(path2)) {
                 break;
             }
-            *pch = '\0';
-        } else if (type == 3) {
-            tig_file_fclose(data_stream);
-            tig_file_fclose(index_stream);
-            return true;
+
+            depth++;
+        } else if (type == 2) {
+            // Never leave the destination folder.
+            if (depth == 0) {
+                break;
+            }
+
+            *strrchr(path2, PATH_SEPARATOR) = '\0';
+            depth--;
+        } else {
+            success = type == 3;
+            break;
         }
     }
 
     tig_file_fclose(data_stream);
     tig_file_fclose(index_stream);
-    return false;
+    return success;
+}
+
+// An archived name is one file or folder of the folder being restored. Reject
+// everything that could mean another place on any supported platform.
+bool tig_file_archive_name_valid(const char* name, int size)
+{
+    static const char* const devices[] = { "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$" };
+
+    // Windows ignores trailing dots and spaces, `.. ` can be the parent folder.
+    if (name[strspn(name, ". ")] == '\0') {
+        return false;
+    }
+
+    for (int index = 0; index < size; index++) {
+        if ((unsigned char)name[index] < ' ' || strchr("/\\:", name[index]) != NULL) {
+            return false;
+        }
+    }
+
+    size_t length = strcspn(name, ". ");
+    for (size_t index = 0; index < SDL_arraysize(devices); index++) {
+        if (length == strlen(devices[index]) && SDL_strncasecmp(name, devices[index], length) == 0) {
+            return false;
+        }
+    }
+
+    return length != 4
+        || (SDL_strncasecmp(name, "COM", 3) != 0 && SDL_strncasecmp(name, "LPT", 3) != 0)
+        || name[3] < '0' || name[3] > '9';
+}
+
+bool tig_file_unarchive_name_read(char name[TIG_MAX_PATH], TigFile* index_stream)
+{
+    int size;
+
+    if (tig_file_fread(&size, sizeof(size), 1, index_stream) != 1) {
+        return false;
+    }
+
+    if (size <= 0 || size >= TIG_MAX_PATH) {
+        return false;
+    }
+
+    if (tig_file_fread(name, size, 1, index_stream) != 1) {
+        return false;
+    }
+
+    name[size] = '\0';
+    return tig_file_archive_name_valid(name, size);
 }
 
 // 0x52E840

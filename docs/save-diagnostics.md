@@ -87,8 +87,12 @@ oversized log is retained as the first previous segment after upgrade. If the
 diagnostic cannot be written or rotated, normal game logic continues. A
 failed rotation keeps both segments and skips that disk entry. The existing
 debug messages are unchanged. Paths remain relative to the game working
-directory, including on iOS. `Save/WorldUpdates/updates.log` is
-not affected.
+directory, including on iOS.
+
+`Save/WorldUpdates/updates.log` in the module directory follows the same limits,
+with `updates.previous.log` beside it. An operation is logged when its outcome
+changes, so a conflict retried at each visit appears once. `backup` names a new
+pre-update backup and `backup-reused` an existing one that matches the loaded save.
 
 ## Reasons for refusing a load
 

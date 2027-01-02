@@ -34,12 +34,34 @@ static bool save_fail(const char* reason)
 /* A skipped repair changes nothing, so its backup failure must not block saving. */
 static bool fail(const char* text){if(quiet_failure){tig_debug_printf("Renaissance world updates: repair skipped: %s\n",text);rw_log("","","repair-skipped",text);return false;}rw_error("%s",text);return false;}
 static bool component(const char* s){if(!s || !*s || !strcmp(s,".") || !strcmp(s,"..") || strlen(s)>63)return false;for(;*s;s++)if(!((*s>='a'&&*s<='z')||(*s>='A'&&*s<='Z')||(*s>='0'&&*s<='9')||*s=='_'||*s=='-'||*s=='.'))return false;return true;}
-static bool path_join(char out[RW_PATH_SIZE],const char* root,const char* tail){if(snprintf(out,RW_PATH_SIZE,"%s/%s",root,tail)>=RW_PATH_SIZE)return fail("World update path exceeds native path limit");return true;}
+static bool join(char out[RW_PATH_SIZE],const char* root,const char* tail){int n=snprintf(out,RW_PATH_SIZE,"%s/%s",root,tail);return n>0&&n<RW_PATH_SIZE;}
+static bool path_join(char out[RW_PATH_SIZE],const char* root,const char* tail){if(!join(out,root,tail))return fail("World update path exceeds native path limit");return true;}
 static bool module_path(char out[RW_PATH_SIZE],const char* tail){if(!*state_directory)return fail("World update module directory is not bound");return path_join(out,state_directory,tail);}
 static bool exists(const char* path){return tig_file_exists(path,NULL);}
 static bool mkdirs(const char* path){char copy[RW_PATH_SIZE];if(strlen(path)>=sizeof(copy))return false;strcpy(copy,path);for(char* p=copy+1;*p;p++)if(*p=='/'||*p=='\\'){char c=*p;*p=0;if(copy[strlen(copy)-1]!=':' && !tig_file_is_directory(copy) && !tig_file_mkdir(copy))return false;*p=c;}return tig_file_is_directory(copy)||tig_file_mkdir(copy);}
 static bool physical(char out[RW_PATH_SIZE],const char* in){int n=snprintf(out,RW_PATH_SIZE,"%s%s",in[0]=='.'||in[0]=='/'||in[0]=='\\'||(strlen(in)>1&&in[1]==':')?"":"./",in);return n>0&&n<RW_PATH_SIZE;}
 static bool copy(const char* dst,const char* src){char a[RW_PATH_SIZE],b[RW_PATH_SIZE];if(!physical(a,dst)||!physical(b,src))return false;TigFile* in=tig_file_fopen(b,"rb");if(!in)return false;TigFile* out=tig_file_fopen(a,"wb");if(!out){tig_file_fclose(in);return false;}long size=tig_file_filelength(in);bool ok=size>=0;unsigned char buffer[32768];while(ok&&size>0){size_t n=size>(long)sizeof(buffer)?sizeof(buffer):(size_t)size;ok=tig_file_fread(buffer,1,n,in)==n&&tig_file_fwrite(buffer,1,n,out)==n;size-=(long)n;}if(tig_file_fclose(out)!=0)ok=false;if(tig_file_fclose(in)!=0)ok=false;return ok;}
+/* True when both files can be read completely and hold the same bytes. */
+static bool same(const char* left,const char* right)
+{
+    char a[RW_PATH_SIZE], b[RW_PATH_SIZE];
+    unsigned char x[32768], y[32768];
+    if (!physical(a, left) || !physical(b, right)) return false;
+    TigFile* first = tig_file_fopen(a, "rb");
+    if (!first) return false;
+    TigFile* second = tig_file_fopen(b, "rb");
+    if (!second) { tig_file_fclose(first); return false; }
+    long size = tig_file_filelength(first);
+    bool ok = size >= 0 && size == tig_file_filelength(second);
+    while (ok && size > 0) {
+        size_t n = size > (long)sizeof(x) ? sizeof(x) : (size_t)size;
+        ok = tig_file_fread(x, 1, n, first) == n && tig_file_fread(y, 1, n, second) == n && !memcmp(x, y, n);
+        size -= (long)n;
+    }
+    tig_file_fclose(first);
+    tig_file_fclose(second);
+    return ok;
+}
 void rw_state_set_directory(const char* directory){if(!directory || !physical(state_directory,directory)){state_directory[0]=0;rw_error("Invalid module directory for world updates");}}
 void rw_state_reset(void){save_error="";for(unsigned i=0;i<state_count;i++){free(state_packages[i].ops);free(state_packages[i].resources);}memset(state_packages,0,sizeof(state_packages));state_count=roof_count=0;free(state_roofs);state_roofs=NULL;state_slot[0]=backup_directory[0]=0;backed_up=false;}
 
@@ -91,7 +113,7 @@ bool rw_state_validate_packages(void){
     return true;
 }
 int rw_state_outcome(const RwPackage* package,const RwOperation* operation){StateOp* o=find_op(find_package(package->id),operation->id);return !o?RW_PENDING:memcmp(o->digest,operation->digest,32)?-1:(int)o->outcome;}
-bool rw_state_record(const RwPackage* package,const RwOperation* operation,unsigned outcome,const char* detail){StateOp* o=find_op(find_package(package->id),operation->id);if(!o||memcmp(o->digest,operation->digest,32)||outcome>RW_FAILED)return fail("Invalid operation ledger record");if(o->outcome==RW_APPLIED&&outcome!=RW_APPLIED)return fail("Cannot replace a completed migration outcome");o->outcome=outcome;rw_log(package->id,operation->id,outcome==RW_APPLIED?"applied":outcome==RW_CONFLICT?"conflict":outcome==RW_FAILED?"failed":"pending",detail);return true;}
+bool rw_state_record(const RwPackage* package,const RwOperation* operation,unsigned outcome,const char* detail){StateOp* o=find_op(find_package(package->id),operation->id);if(!o||memcmp(o->digest,operation->digest,32)||outcome>RW_FAILED)return fail("Invalid operation ledger record");if(o->outcome==RW_APPLIED&&outcome!=RW_APPLIED)return fail("Cannot replace a completed migration outcome");bool changed=o->outcome!=outcome;o->outcome=outcome;if(changed)rw_log(package->id,operation->id,outcome==RW_APPLIED?"applied":outcome==RW_CONFLICT?"conflict":outcome==RW_FAILED?"failed":"pending",detail);return true;}
 bool rw_state_roof_get(const char* map,uint64_t sector,unsigned index,uint32_t* value){for(unsigned i=0;i<roof_count;i++)if(state_roofs[i].sector==sector&&state_roofs[i].index==index&&!strcmp(state_roofs[i].map,map)){*value=state_roofs[i].value;return true;}return false;}
 bool rw_state_roof_put(const char* map,uint64_t sector,unsigned index,uint32_t value){if(!component(map)||index>=256)return fail("Invalid persisted roof cell");for(unsigned i=0;i<roof_count;i++)if(state_roofs[i].sector==sector&&state_roofs[i].index==index&&!strcmp(state_roofs[i].map,map)){state_roofs[i].value=value;return true;}if(roof_count>=STATE_ENTRIES)return fail("Too many persisted roof cells");StateRoof* next=realloc(state_roofs,(roof_count+1)*sizeof(*next));if(!next)return fail("Cannot allocate persisted roof cells");state_roofs=next;StateRoof* r=&state_roofs[roof_count++];strcpy(r->map,map);r->sector=sector;r->index=index;r->value=value;return true;}
 static void log_text(TigFile* stream,const char* s){if(!s)return;for(;*s;s++)tig_file_fputc((unsigned char)*s<32?' ':*s,stream);}
@@ -101,13 +123,81 @@ bool rw_state_backup_repair(void){if(backed_up&&backup_directory[0])return true;
 
 bool rw_state_reopen(const RwPackage* package,const RwOperation* operation,const char* detail){StateOp* o=find_op(find_package(package->id),operation->id);if(!o||memcmp(o->digest,operation->digest,32))return fail("Invalid operation ledger record");if(o->outcome!=RW_APPLIED)return true;o->outcome=RW_PENDING;rw_log(package->id,operation->id,"reopened",detail);return true;}
 
-void rw_log(const char* package,const char* operation,const char* outcome,const char* detail){char dir[RW_PATH_SIZE],path[RW_PATH_SIZE];if(!module_path(dir,"Save/WorldUpdates")||!mkdirs(dir)||!path_join(path,dir,"updates.log"))return;TigFile* file=tig_file_fopen(path,"ab");if(!file)return;tig_file_fprintf(file,"%lld\t",(long long)time(NULL));const char* values[]={state_slot,package,operation,outcome,detail};for(unsigned i=0;i<5;i++){log_text(file,values[i]);tig_file_fputc(i==4?'\n':'\t',file);}tig_file_fclose(file);}
+/* Bounded like the other diagnostics: one active and one previous segment. */
+#define LOG_LIMIT (1024*1024)
+void rw_log(const char* package,const char* operation,const char* outcome,const char* detail)
+{
+    char dir[RW_PATH_SIZE], path[RW_PATH_SIZE], previous[RW_PATH_SIZE];
+    const char* values[] = {state_slot, package, operation, outcome, detail};
+    if (!module_path(dir, "Save/WorldUpdates") || !mkdirs(dir) || !path_join(path, dir, "updates.log")
+        || !path_join(previous, dir, "updates.previous.log")) return;
+    TigFile* file = tig_file_fopen(path, "ab");
+    if (!file) return;
+    size_t length = 32;
+    for (unsigned i = 0; i < 5; i++) length += values[i] ? strlen(values[i]) : 0;
+    int size = tig_file_filelength(file);
+    if (size < 0 || (size_t)size + length > LOG_LIMIT) {
+        tig_file_fclose(file);
+        /* Never grow a log that cannot be rotated. */
+        if (tig_file_rename(path, previous) != 0) return;
+        file = tig_file_fopen(path, "ab");
+        if (!file) return;
+    }
+    tig_file_fprintf(file, "%lld\t", (long long)time(NULL));
+    for (unsigned i = 0; i < 5; i++) { log_text(file, values[i]); tig_file_fputc(i == 4 ? '\n' : '\t', file); }
+    tig_file_fclose(file);
+}
 
 static const char* file_basename(const char* path){const char* name=path;for(const char* p=path;*p;p++)if(*p=='/'||*p=='\\')name=p+1;return name;}
-static bool copy_slot(const char* slot,const char* directory){char pattern[RW_PATH_SIZE],source[RW_PATH_SIZE],target[RW_PATH_SIZE],tail[RW_PATH_SIZE];if(!component(slot))return fail("Invalid backup slot");snprintf(tail,sizeof(tail),"Save/%s*",slot);if(!module_path(pattern,tail)||!mkdirs(directory))return false;TigFileList files;tig_file_list_create(&files,pattern);tig_debug_printf("World update backup: pattern=%s count=%u directory=%s\n",pattern,files.count,directory);bool archive=false,index=false,metadata_found=false,ok=true;size_t prefix=strlen(slot);for(unsigned i=0;i<files.count;i++){const char* name=file_basename(files.entries[i].path);tig_debug_printf("World update backup entry: %s\n",name);const char* ext=strrchr(name,'.');if(!ext||strncmp(name,slot,prefix))continue;bool metadata=!strcmp(ext,".gsi");bool exact=!strcmp(name+prefix,".tfaf")||!strcmp(name+prefix,".tfai")||!strcmp(name+prefix,".bmp");if(!metadata&&!exact)continue;if(metadata)metadata_found=true;if(!strcmp(name+prefix,".tfaf"))archive=true;if(!strcmp(name+prefix,".tfai"))index=true;snprintf(tail,sizeof(tail),"Save/%s",name);if(strlen(name)+6>=sizeof(tail)||!module_path(source,tail)||!path_join(target,directory,name)||!copy(target,source)){ok=false;break;}}tig_file_list_destroy(&files);return ok&&archive&&index&&metadata_found;}
-static bool backup_package(const RwPackage* p,const char* root){char folder[RW_PATH_SIZE],source[RW_PATH_SIZE],target[RW_PATH_SIZE],tail[96];snprintf(tail,sizeof(tail),"%s-%u",p->id,p->revision);if(!path_join(folder,root,tail)||!mkdirs(folder)||!path_join(source,p->directory,"runtime.rwp")||!path_join(target,folder,"runtime.rwp")||!copy(target,source))return false;for(unsigned j=0;j<p->resource_count;j++){if(!path_join(source,p->directory,p->resources[j].path)||!path_join(target,folder,p->resources[j].path))return false;char parent[RW_PATH_SIZE];strcpy(parent,target);char* slash=strrchr(parent,'/');if(slash){*slash=0;if(!mkdirs(parent))return false;}if(!copy(target,source))return false;}return true;}
-bool rw_state_backup(const char* slot){if(backed_up)return true;bool pending=force_backup;for(unsigned i=0;i<state_count;i++){StatePackage* p=&state_packages[i];if(p->previous_revision!=p->revision)pending=true;for(unsigned j=0;j<p->op_count;j++)if(p->ops[j].outcome==RW_PENDING||p->ops[j].outcome==RW_FAILED||p->ops[j].outcome==RW_CONFLICT)pending=true;}if(!pending){backed_up=true;return true;}if(!slot||!*slot){backed_up=true;rw_log("","","new-game","No pre-existing save slot to back up");return true;}if(strcmp(state_slot,slot))return fail("Backup slot differs from loaded save");char root[RW_PATH_SIZE],tail[128];if(!module_path(root,"Save/WorldUpdates")||!mkdirs(root))return fail("Cannot create update backup directory");do{snprintf(tail,sizeof(tail),"before-%s-%lld-%u",slot,(long long)time(NULL),++serial);if(!path_join(backup_directory,root,tail))return false;}while(exists(backup_directory));if(!copy_slot(slot,backup_directory))return fail("Cannot back up the complete loaded save; world update refused");
-    for(unsigned i=0;i<rw_package_count;i++){RwPackage* p=&rw_packages[i];if(!backup_package(p,backup_directory))return fail("Cannot preserve update package/resources for rollback");StatePackage* state=find_package(p->id);if(state&&state->previous_revision&&state->previous_revision!=p->revision){char previous_dir[RW_PATH_SIZE];strcpy(previous_dir,p->directory);char* slash=strrchr(previous_dir,'/');if(!slash)return fail("Cannot locate previous immutable package revision");snprintf(slash+1,sizeof(previous_dir)-(size_t)(slash+1-previous_dir),"%u",state->previous_revision);RwPackage previous={0};if(!rw_package_read(previous_dir,&previous))return fail("Previous package revision is missing; keep it available for rollback");bool ok=!strcmp(previous.id,p->id)&&previous.revision==state->previous_revision&&!memcmp(previous.digest,state->previous_digest,32)&&backup_package(&previous,backup_directory);rw_package_free(&previous);if(!ok)return fail("Cannot preserve previous package revision for rollback");}}
+/* With compare set, copy_slot and backup_packages write nothing and report
+ * whether the directory already holds an identical copy of every file. Their
+ * callers report errors: an unsuitable existing backup is not one. */
+static bool copy_slot(const char* slot,const char* directory,bool compare){char pattern[RW_PATH_SIZE],source[RW_PATH_SIZE],target[RW_PATH_SIZE],tail[RW_PATH_SIZE];if(!component(slot))return fail("Invalid backup slot");snprintf(tail,sizeof(tail),"Save/%s*",slot);if(!module_path(pattern,tail)||(!compare&&!mkdirs(directory)))return false;TigFileList files;tig_file_list_create(&files,pattern);tig_debug_printf("World update backup: pattern=%s count=%u directory=%s\n",pattern,files.count,directory);bool archive=false,index=false,metadata_found=false,ok=true;size_t prefix=strlen(slot);for(unsigned i=0;i<files.count;i++){const char* name=file_basename(files.entries[i].path);tig_debug_printf("World update backup entry: %s\n",name);const char* ext=strrchr(name,'.');if(!ext||strncmp(name,slot,prefix))continue;bool metadata=!strcmp(ext,".gsi");bool exact=!strcmp(name+prefix,".tfaf")||!strcmp(name+prefix,".tfai")||!strcmp(name+prefix,".bmp");if(!metadata&&!exact)continue;if(metadata)metadata_found=true;if(!strcmp(name+prefix,".tfaf"))archive=true;if(!strcmp(name+prefix,".tfai"))index=true;snprintf(tail,sizeof(tail),"Save/%s",name);if(strlen(name)+6>=sizeof(tail)||!module_path(source,tail)||!join(target,directory,name)||!(compare?same:copy)(target,source)){ok=false;break;}}tig_file_list_destroy(&files);return ok&&archive&&index&&metadata_found;}
+static bool backup_package(const RwPackage* p,const char* root,bool compare){char folder[RW_PATH_SIZE],source[RW_PATH_SIZE],target[RW_PATH_SIZE],tail[96];snprintf(tail,sizeof(tail),"%s-%u",p->id,p->revision);if(!join(folder,root,tail)||(!compare&&!mkdirs(folder))||!join(source,p->directory,"runtime.rwp")||!join(target,folder,"runtime.rwp")||!(compare?same:copy)(target,source))return false;for(unsigned j=0;j<p->resource_count;j++){if(!join(source,p->directory,p->resources[j].path)||!join(target,folder,p->resources[j].path))return false;char parent[RW_PATH_SIZE];strcpy(parent,target);char* slash=strrchr(parent,'/');if(slash&&!compare){*slash=0;if(!mkdirs(parent))return false;}if(!(compare?same:copy)(target,source))return false;}return true;}
+static bool backup_packages(const char* directory,bool compare){
+    for(unsigned i=0;i<rw_package_count;i++){RwPackage* p=&rw_packages[i];if(!backup_package(p,directory,compare))return compare?false:fail("Cannot preserve update package/resources for rollback");StatePackage* state=find_package(p->id);if(state&&state->previous_revision&&state->previous_revision!=p->revision){char previous_dir[RW_PATH_SIZE];strcpy(previous_dir,p->directory);char* slash=strrchr(previous_dir,'/');if(!slash)return compare?false:fail("Cannot locate previous immutable package revision");snprintf(slash+1,sizeof(previous_dir)-(size_t)(slash+1-previous_dir),"%u",state->previous_revision);RwPackage previous={0};if(!rw_package_read(previous_dir,&previous))return compare?false:fail("Previous package revision is missing; keep it available for rollback");bool ok=!strcmp(previous.id,p->id)&&previous.revision==state->previous_revision&&!memcmp(previous.digest,state->previous_digest,32)&&backup_package(&previous,directory,compare);rw_package_free(&previous);if(!ok)return compare?false:fail("Cannot preserve previous package revision for rollback");}}
+    return true;
+}
+/* Only names produced by rw_state_backup: before-<slot>-<time>-<serial>. */
+static bool backup_name(const char* name,const char* slot)
+{
+    size_t prefix = strlen(slot);
+    if (strncmp(name, "before-", 7) || strncmp(name + 7, slot, prefix) || name[7 + prefix] != '-') return false;
+    name += 8 + prefix;
+    size_t time_digits = strspn(name, "0123456789");
+    if (!time_digits || name[time_digits] != '-') return false;
+    name += time_digits + 1;
+    size_t serial_digits = strspn(name, "0123456789");
+    return serial_digits && !name[serial_digits];
+}
+/* Finds a finished backup with exactly this save and these packages. The bytes
+ * are compared, so any doubt (changed save, new revision, damaged copy) leads
+ * to a new backup. */
+static bool find_backup(const char* slot,const char* root)
+{
+    char pattern[RW_PATH_SIZE], archive[RW_PATH_SIZE], path[RW_PATH_SIZE], tail[96];
+    snprintf(tail, sizeof(tail), "Save/%s.tfaf", slot);
+    if (!module_path(archive, tail)) return false;
+    snprintf(tail, sizeof(tail), "before-%s-*", slot);
+    if (!join(pattern, root, tail)) return false;
+    TigFileList list;
+    tig_file_list_create(&list, pattern);
+    bool found = false;
+    for (unsigned i = 0; i < list.count && !found; i++) {
+        const char* name = file_basename(list.entries[i].path);
+        if (!backup_name(name, slot) || !join(backup_directory, root, name)
+            || !join(path, backup_directory, "README.txt") || !exists(path)) continue;
+        /* Most candidates hold another save: reject them before listing files. */
+        snprintf(tail, sizeof(tail), "%s.tfaf", slot);
+        found = join(path, backup_directory, tail) && same(path, archive)
+            && copy_slot(slot, backup_directory, true) && backup_packages(backup_directory, true);
+    }
+    tig_file_list_destroy(&list);
+    if (!found) backup_directory[0] = 0;
+    return found;
+}
+bool rw_state_backup(const char* slot){if(backed_up)return true;bool pending=force_backup;for(unsigned i=0;i<state_count;i++){StatePackage* p=&state_packages[i];if(p->previous_revision!=p->revision)pending=true;for(unsigned j=0;j<p->op_count;j++)if(p->ops[j].outcome==RW_PENDING||p->ops[j].outcome==RW_FAILED||p->ops[j].outcome==RW_CONFLICT)pending=true;}if(!pending){backed_up=true;return true;}if(!slot||!*slot){backed_up=true;rw_log("","","new-game","No pre-existing save slot to back up");return true;}if(strcmp(state_slot,slot))return fail("Backup slot differs from loaded save");char root[RW_PATH_SIZE],tail[128];if(!module_path(root,"Save/WorldUpdates")||!mkdirs(root))return fail("Cannot create update backup directory");if(find_backup(slot,root)){backed_up=true;rw_log("","","backup-reused",backup_directory);return true;}do{snprintf(tail,sizeof(tail),"before-%s-%lld-%u",slot,(long long)time(NULL),++serial);if(!path_join(backup_directory,root,tail))return false;}while(exists(backup_directory));if(!copy_slot(slot,backup_directory,false))return fail("Cannot back up the complete loaded save; world update refused");
+    if(!backup_packages(backup_directory,false))return false;
     char provenance[RW_PATH_SIZE];if(!path_join(provenance,backup_directory,"README.txt"))return false;TigFile* info=tig_file_fopen(provenance,"wb");if(!info)return fail("Cannot write backup provenance");bool written=tig_file_fprintf(info,"Renaissance pre-update backup\nModule directory: %s\nLoaded slot: %s\nCreated: %lld\nRestore all slot files together and restore matching package revisions. Removing a package alone does not reverse saved effects.\n",state_directory,slot,(long long)time(NULL))>=0;if(tig_file_fclose(info)!=0)written=false;if(!written)return fail("Cannot write backup provenance");
     backed_up=true;rw_log("","","backup",backup_directory);return true;
 }

@@ -218,7 +218,9 @@ jobs:
         run: python3 tests/test_tactical_attack.py
       - name: Check items used from a distance
         if: ${{ !cancelled() }}
-        run: python3 tests/test_item_reach.py
+        run: |
+          python3 tests/test_item_reach.py
+          python3 tests/test_item_cost.py
       - name: Check UTF-8 gamebook text
         if: ${{ !cancelled() }}
         run: |

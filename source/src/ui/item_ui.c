@@ -134,6 +134,11 @@ void item_ui_deactivate(void)
     intgame_item_mode_cursor_set(21);
 }
 
+int64_t item_ui_item(void)
+{
+    return qword_6810D8;
+}
+
 // 0x571CB0
 void item_ui_apply(TargetDescriptor* td)
 {

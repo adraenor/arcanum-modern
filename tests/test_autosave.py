@@ -5,79 +5,12 @@ import os
 import subprocess
 import tempfile
 
+from autosave_fixture import CONTROLLER
+
 ROOT = Path(__file__).resolve().parents[1]
-source = (ROOT / 'source/src/game/modern_autosave.c').read_text()
-source = source[source.index('#define AUTOSAVE_GENERATIONS'):]
-harness = r'''
-#define _POSIX_C_SOURCE 200809L
-#include <assert.h>
-#include <stdbool.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <stdarg.h>
-#define TIG_MAX_PATH 260
-#define OBJ_HANDLE_NULL 0
-#define INTGAME_MODE_MAIN 0
-typedef unsigned tig_timestamp_t;
-typedef struct {char path[TIG_MAX_PATH];} TigFileInfo;
-typedef struct {unsigned count;TigFileInfo* entries;} TigFileList;
-typedef struct {unsigned count;char** names;} GameSaveList;
-typedef struct {int num;char* str;} MesFileEntry;
-static char files[256][TIG_MAX_PATH];
-static int file_count,write_count,rename_count,fail_rename,fail_save;
-static int save_failure_messages;
-static bool persistent=true;
-static void SDL_Delay(int ms){assert(ms==25);}
-static void mainmenu_ui_feedback_saving_failed(void){save_failure_messages++;}
-static bool tutorial;
-#define MODERN_AUTOSAVE_KEY "modern autosave"
-static int settings,autosave_enabled=1;
-static int settings_get_value(int* store,const char* key){assert(store==&settings && !strcmp(key,MODERN_AUTOSAVE_KEY));return autosave_enabled;}
-static bool modern_tutorial_active(void){return tutorial;}
-static bool reset_state,load_state,save_state,menu,worldmap,dialog,teleport,combat,dead,unconscious,armed;
-static int mode,map_id=1;
-static int64_t pc=1;
-static unsigned now;
-static void add_file(const char* name){assert(file_count<256);strcpy(files[file_count++],name);}
-static int find_file(const char* name){for(int i=0;i<file_count;i++)if(!strcmp(files[i],name))return i;return -1;}
-static int tig_file_remove(const char* name){int i=find_file(name);if(i<0)return 1;memmove(files+i,files+i+1,(--file_count-i)*sizeof(files[0]));return 0;}
-static int tig_file_rename(const char* old,const char* name){++rename_count;if(fail_rename && (rename_count==fail_rename || (persistent && rename_count>fail_rename)))return 1;int i=find_file(old);assert(i>=0);assert(find_file(name)<0);strcpy(files[i],name);return 0;}
-static void tig_file_list_create(TigFileList* list,const char* pattern){size_t n=strlen(pattern)-1;list->count=0;list->entries=calloc(256,sizeof(*list->entries));for(int i=0;i<file_count;i++)if(!strncmp(pattern,files[i],n))strcpy(list->entries[list->count++].path,files[i]+5);}
-static void tig_file_list_destroy(TigFileList* list){free(list->entries);}
-static void gamelib_savelist_create(GameSaveList* list){list->count=0;list->names=calloc(256,sizeof(char*));for(int i=0;i<file_count;i++){size_t n=strlen(files[i]);if(!strncmp(files[i],"save\\Slot",9)&&n>4&&!strcmp(files[i]+n-4,".gsi")){list->names[list->count]=strdup(files[i]+5);list->names[list->count++][n-9]=0;}}}
-static void gamelib_savelist_destroy(GameSaveList* list){for(unsigned i=0;i<list->count;i++)free(list->names[i]);free(list->names);}
-static bool gamelib_delete(const char* name){char path[260];snprintf(path,sizeof(path),"save\\%s.gsi",name);if(tig_file_remove(path))return false;const char* extensions[]={".tfaf",".tfai",".bmp"};for(int i=0;i<3;i++){snprintf(path,sizeof(path),"save\\%.8s%s",name,extensions[i]);tig_file_remove(path);}return true;}
-static bool gamelib_save(const char* name,const char* description){write_count++;char path[260];const char* extensions[]={".tfaf",".tfai",".bmp"};for(int i=0;i<3;i++){snprintf(path,sizeof(path),"save\\%s%s",name,extensions[i]);add_file(path);}snprintf(path,sizeof(path),"save\\%s%s.gsi",name,description);add_file(path);return !fail_save;}
-static void mes_get_msg(int handle,MesFileEntry* entry){(void)handle;assert(entry->num==5056);entry->str="Enregistrement rapide";}
-static int mainmenu_ui_mes_file(void){return 1;}
-static bool gamelib_in_reset(void){return reset_state;}
-static bool gamelib_in_load(void){return load_state;}
-static bool gamelib_in_save(void){return save_state;}
-static bool mainmenu_ui_is_active(void){return menu;}
-static int intgame_mode_get(void){return mode;}
-static bool wmap_ui_is_created(void){return worldmap;}
-static bool dialog_ui_is_local_pc_in_dialog(void){return dialog;}
-static bool teleport_is_teleporting(void){return teleport;}
-static bool combat_turn_based_is_active(void){return combat;}
-static int64_t player_get_local_pc_obj(void){return pc;}
-static int map_current_map(void){return map_id;}
-static bool critter_is_dead(int64_t obj){(void)obj;return dead;}
-static bool critter_is_unconscious(int64_t obj){(void)obj;return unconscious;}
-static bool combat_critter_is_combat_mode_active(int64_t obj){(void)obj;return armed;}
-static void tig_timer_now(unsigned* time){*time=now;}
-static unsigned tig_timer_elapsed(unsigned time){return now-time;}
-static bool busy;
-static int deferred,wall_flushes;
-static void wallcheck_flush(void){wall_flushes++;}
-static bool sector_save_ready(void){assert(wall_flushes>0);wall_flushes--;return !busy;}
-static void gamelib_save_log(const char* event,const char* detail){
- if(!strcmp(event,"autosave_deferred")){assert(!strcmp(detail,"sector_busy"));deferred++;}
-}
-static void tig_debug_printf(const char* fmt,...){(void)fmt;}
-'''
 tests = r'''
+static int kind_count(char letter){int count=0;for(int i=0;i<file_count;i++){size_t n=strlen(files[i]);if(n>4 && !strcmp(files[i]+n-4,".gsi") && !strncmp(files[i],"save\\Slot",9) && files[i][9]==letter)count++;}return count;}
+static void play(int seconds){for(int i=0;i<seconds;i++){now+=1000;if(i%2)location++;else mouse_x++;modern_autosave_tick();}}
 static int autosaves(void){GameSaveList saves;int count=0;gamelib_savelist_create(&saves);for(unsigned i=0;i<saves.count;i++)if(modern_autosave_is_slot(saves.names[i]))count++;gamelib_savelist_destroy(&saves);return count;}
 static void assert_complete(void){GameSaveList saves;gamelib_savelist_create(&saves);for(unsigned i=0;i<saves.count;i++){char path[260];const char* ext[]={".tfaf",".tfai",".bmp"};for(int j=0;j<3;j++){snprintf(path,sizeof(path),"save\\%.8s%s",saves.names[i],ext[j]);assert(find_file(path)>=0);}}gamelib_savelist_destroy(&saves);}
 int main(void){
@@ -125,6 +58,66 @@ int main(void){
   autosave_enabled=1;
   modern_autosave_before_map_change();assert(write_count==writes+1);assert_complete();
  }
+ /* Quick saves rotate on their own, may be made in combat, and shrink with the setting. */
+ {
+  char newest[260];int automatic=autosaves();
+  combat=true;
+  for(int i=0;i<9;i++){assert(modern_quick_save());assert(kind_count('Q')==(i<5?i+1:5));assert_complete();}
+  combat=false;
+  assert(find_file("save\\SlotQ008Quick save 261226-115807.gsi")>=0 && find_file("save\\SlotQ003Quick save 261226-115807.gsi")<0);
+  assert(autosaves()==automatic+5 && kind_count('A')==3);
+  int before=file_count,messages=save_failure_messages;fail_save=1;assert(!modern_quick_save());fail_save=0;
+  assert(file_count==before && save_failure_messages==messages+1);assert_complete();
+  quick_saves=2;assert(modern_quick_save() && kind_count('Q')==2);
+  quick_saves=0;assert(modern_saves_kept(MODERN_QUICK_SAVES_KEY)==1);
+  quick_saves=999;assert(modern_saves_kept(MODERN_QUICK_SAVES_KEY)==MODERN_SAVES_KEPT_MAX && MODERN_SAVES_KEPT_MAX==50);
+  quick_saves=5;autosave_enabled=0;assert(modern_quick_save() && kind_count('Q')==3);autosave_enabled=1;
+  strcpy(newest,"SlotQ00ALabel");assert(modern_autosave_is_slot(newest));assert(modern_autosave_is_slot("SlotP001Label"));
+  assert(!modern_autosave_is_slot(NULL));
+ }
+ /* F8 loads the player's own quick save, whatever was saved after it. */
+ {
+  char kept[256][TIG_MAX_PATH],latest[260]="";int kept_count=file_count;memcpy(kept,files,sizeof(files));
+  file_count=0;gamelib_save("Slot0012","Manual");modern_autosave_before_map_change();gamelib_save("SlotP000","Checkpoint");
+  assert(!modern_quick_save_latest(latest,sizeof(latest)) && !*latest);
+  gamelib_save("SlotAuto","Auto-Save");assert(modern_quick_save_latest(latest,sizeof(latest)) && !strcmp(latest,"SlotAutoAuto-Save"));
+  assert(modern_quick_save() && modern_quick_save());modern_autosave_before_combat();gamelib_save("SlotP001","Checkpoint");
+  assert(modern_quick_save_latest(latest,sizeof(latest)) && !strncmp(latest,"SlotQ001",8));
+  file_count=0;gamelib_save("SlotQ000","New");gamelib_save("SlotQZZZ","Old");
+  assert(modern_quick_save_latest(latest,sizeof(latest)) && !strcmp(latest,"SlotQ000New"));
+  memcpy(files,kept,sizeof(files));file_count=kept_count;
+ }
+ /* Periodic saves count played time only. */
+ {
+  assert(modern_periodic_minutes_step(0,-1)==0 && modern_periodic_minutes_step(0,1)==5);
+  assert(modern_periodic_minutes_step(15,1)==20 && modern_periodic_minutes_step(15,-1)==10 && modern_periodic_minutes_step(60,1)==60);
+  assert(modern_periodic_minutes_step(7,1)==10 && modern_periodic_minutes_step(7,-1)==5);
+  periodic_minutes=15;autosave_enabled=0;modern_autosave_reset();
+  play(1);play(15*60-1);assert(kind_count('P')==0);play(1);assert(kind_count('P')==1);assert_complete();
+  play(15*60);assert(kind_count('P')==2);
+  now+=5*3600*1000u;play(1);assert(kind_count('P')==2);          /* a long stall is not play */
+  modern_autosave_reset();play(1);
+  for(int i=0;i<3*3600;i++){now+=1000;modern_autosave_tick();}      /* nobody at the keyboard */
+  assert(kind_count('P')==2);
+  play(15*60);assert(kind_count('P')==3);
+  combat=true;play(20*60);assert(kind_count('P')==3);combat=false;  /* due saves wait for safety */
+  play(1);assert(kind_count('P')==4);
+  int quick=kind_count('Q'),events=kind_count('A');
+  play(3*15*60);assert(kind_count('P')==4 && kind_count('Q')==quick && kind_count('A')==events);assert_complete();
+  int writes=write_count;fail_save=1;play(15*60);assert(write_count==writes+1);play(59);assert(write_count==writes+1);
+  play(1);assert(write_count==writes+2);fail_save=0;play(60);assert(write_count==writes+3 && kind_count('P')==4);assert_complete();
+  tutorial=true;play(30*60);tutorial=false;network=true;play(30*60);network=false;play(1);assert(write_count==writes+3);
+  periodic_minutes=0;play(3600);assert(write_count==writes+3);
+  autosave_enabled=1;
+ }
+ {
+  ModernSaveUsage usage;modern_save_usage(&usage);
+  GameSaveList saves;gamelib_savelist_create(&saves);
+  assert(usage.saves==saves.count && usage.bytes==10ull*file_count && usage.largest==40);gamelib_savelist_destroy(&saves);
+  /* A slot can keep a header from an earlier name: still one save. */
+  unsigned int before=usage.saves;add_file("save\\Slot0012Renamed.gsi");modern_save_usage(&usage);
+  assert(find_file("save\\Slot0012Manual.gsi")>=0 && usage.saves==before && usage.bytes==10ull*file_count && usage.largest==50);file_count--;
+ }
  {
   int writes=write_count;
   busy=true;modern_autosave_before_combat();assert(write_count==writes && deferred==1);
@@ -135,12 +128,12 @@ int main(void){
   modern_autosave_reset();busy=false;now+=1000;modern_autosave_tick();assert(write_count==writes+1);
  }
  file_count=0;gamelib_save("SlotAZZY","Tail");gamelib_save("SlotAZZZ","Tail");modern_autosave_before_map_change();modern_autosave_before_map_change();assert(autosaves()==3);assert(find_file("save\\SlotAZZYTail.gsi")<0);assert(find_file("save\\SlotAZZZTail.gsi")>=0);assert_complete();
- puts("PASS: persistent rotation, wrap, manual preservation, save/rename failures, safe-state guards, immediate pre-combat save, deferred combat and load/reset cancellation");
+ puts("PASS: independent quick, periodic and event rotation, played-time clock, disk usage, wrap, manual preservation, save/rename failures, safe-state guards, immediate pre-combat save, deferred combat and load/reset cancellation");
 }
 '''
 with tempfile.TemporaryDirectory(prefix='arcanum-autosave-') as folder:
     directory = Path(folder)
-    (directory / 'test.c').write_text(harness + source + tests)
+    (directory / 'test.c').write_text(CONTROLLER + tests)
     subprocess.run([os.environ.get('CC', 'cc'), '-std=c17', '-Wall', '-Wextra', '-Werror', str(directory / 'test.c'), '-o', str(directory / 'test')], check=True)
     subprocess.run([str(directory / 'test')], check=True)
 

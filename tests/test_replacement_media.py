@@ -183,6 +183,13 @@ int main(void)
     check(EDGE_SCROLL_MORE_ACTION,1,0,-1,true,false,-1,0);
     check(EDGE_SCROLL_MORE_ACTION,1,0,0,true,true,-1,1);
 
+    check(QUICK_SAVES_ACTION+1,-1,0,OPTIONS_SAVES_TAB,true,true,QUICK_SAVES_ACTION,0);
+    check(PERIODIC_MINUTES_ACTION,1,0,OPTIONS_SAVES_TAB,true,true,PERIODIC_MINUTES_ACTION+1,0);
+    check(PERIODIC_SAVES_ACTION,1,0,OPTIONS_SAVES_TAB,true,true,PERIODIC_SAVES_ACTION+1,0);
+    check(447,1,0,OPTIONS_SAVES_TAB,true,true,447,0);
+    check(447,1,0,0,true,true,-1,1);
+    check(ARRIVAL_SAVES_ACTION,1,0,OPTIONS_SAVES_TAB,true,true,ARRIVAL_SAVES_ACTION,0);
+
     check(424,1,0,-1,true,true,-1,1);
 }
 '''

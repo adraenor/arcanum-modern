@@ -31,9 +31,14 @@ assert re.search(r'if \(options_page == 0\)\s*option_button\([^;]*, 414,', menu)
 # Every setting is on one page only.
 pages = [function(name) for name in ('draw_graphics_options', 'draw_graphics_files_page', 'draw_option_list', 'draw_game_files_page')]
 for page, own in enumerate((('410', '412', '429', 'EDGE_SCROLL_LESS_ACTION', '426', '474', '428'), ('425', '446', 'DIALOGUE_BACKGROUND_ACTION'),
-                            ('684', '476', '478', '449'), ('447', '448', '417', '419'))):
+                            ('684', '476', '478', '449'), ('417', '419'))):
     for action in own:
         assert [bool(re.search(r'[ ,(]' + action + r'\b', text)) for text in pages] == [other == page for other in range(4)], action
+# Everything about saves is on its own tab.
+saves = (root / 'source/src/ui/modern_saves_options.inc').read_text(encoding='utf-8')
+assert 'else if (options_tab == OPTIONS_SAVES_TAB) draw_saves_options(' in menu
+for action in ('447', '448', 'QUICK_SAVES_ACTION', 'PERIODIC_MINUTES_ACTION', 'PERIODIC_SAVES_ACTION'):
+    assert re.search(r'[ ,]' + action + r',', saves) and not any(re.search(r'[ ,(]' + action + r'\b', text) for text in pages), action
 assert '"Manage files\u2026"' in pages[1] and '"Improved graphics"' in pages[1]
 assert 'modern_dialogue_transparent() ? tr("Transparent", "Transparent") : tr("Bois", "Wood")' in pages[1]
 assert 'manage_hd_files();' in source.split('case 446:', 1)[1].split('break;', 1)[0]
@@ -46,8 +51,9 @@ assert 'options_page = 0;' in opened and 'options_page_focus_pending = false;' i
 # A tab opens on its first page.
 assert 'options_page=0;' in tick[tick.index('case 406:'):tick.index('case 407:')]
 assert 'options_page = 0;' in tick[tick.index('case 407:'):tick.index('case 408:')]
-for action in ('417', '419', '425', '446', '447', '448', '449', 'DIALOGUE_BACKGROUND_ACTION'):
+for action in ('417', '419', '425', '446', '448', '449', 'DIALOGUE_BACKGROUND_ACTION'):
     assert re.search(rf'case {action}:|action=={action}\)', tick), action
+assert 'case 447:' in saves and tick.index('saves_options_action(action))return;') < tick.index('options_page_action(action)) return;')
 pad = (root / 'source/src/ui/modern_gamepad_ui.inc').read_text(encoding='utf-8')
 assert 'action==DIALOGUE_BACKGROUND_ACTION' in pad
 assert 'int page = step > 0 ? OPTIONS_NEXT_PAGE_ACTION : OPTIONS_PREVIOUS_PAGE_ACTION;' in pad
@@ -104,7 +110,7 @@ int main(void)
         assert(!options_page_action(425));
     }
     /* The other tabs have one page, or use the same numbers for their own controls. */
-    for (options_tab = 1; options_tab <= 3; options_tab++)
+    for (options_tab = 1; options_tab < OPTIONS_TAB_COUNT - 1; options_tab++)
         assert(!options_paged() && !options_page_action(OPTIONS_PREVIOUS_PAGE_ACTION) && !options_page_action(OPTIONS_NEXT_PAGE_ACTION));
     assert(options_page == 0);
     puts("PASS: both pages of the Graphics and the Game tab turn");

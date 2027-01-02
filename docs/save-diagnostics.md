@@ -34,13 +34,13 @@ descriptions or serialized character data. Timing has one-second resolution.
 
 | Event | Meaning |
 | --- | --- |
-| `autosave_request` | Trigger: `before_combat`, `before_map_change` or `after_combat_deferred`. This does not mean a save succeeded. The deferred request waits for a safe state and can be cancelled by load/reset. |
-| `autosave_skipped` | The controller rejected the request because gameplay was in an unsafe state. No write was attempted. |
+| `autosave_request` | Trigger: `before_combat`, `before_map_change`, `after_combat_deferred`, `periodic` or `arrival_<area number>`, the hero reaching a place. This does not mean a save succeeded. The deferred request waits for a safe state and can be cancelled by load/reset. |
+| `autosave_skipped` | The controller rejected the request because gameplay was in an unsafe state. No write was attempted. For an arrival save, the detail says why it was dropped: `arrival_left` (the hero left before saving was safe), `arrival_off` (option turned off), `arrival_failed` (three attempts failed) or `arrival_identity` (the hero has no unique identifier). |
 | `autosave_deferred` | An active sector reference postponed the write until a safe tick. |
-| `autosave_begin` | Starts creation of the next rotating automatic slot. |
+| `autosave_begin` | Starts creation of the next rotating slot: `SlotA` before or after an event, `SlotQ` for a quick save, `SlotP` for a periodic save, `SlotL` for an arrival save. Arrival slots do not rotate. |
 | `save_retry` | A write failed. The detail identifies the step being retried once. |
 | `save_io_error` | Ledger or publication failure before a retry or recovery attempt. |
-| `save_copy` | A complete manual or quick save was published under the displayed `SlotRxxx` ID. |
+| `save_copy` | A complete manual save was published under the displayed `SlotRxxx` ID. |
 | `save_begin` | Enters the engine save operation. `MdrnAuto` is the autosave staging name, not the final slot. |
 | `script_sector_release` | An empty script search released its sector references. Logged once per process during normal play. |
 | `sector_error` | Gives the map, sector identifier and reference count, or a sector write failure. |
@@ -48,6 +48,12 @@ descriptions or serialized character data. Timing has one-second resolution.
 | `save_success` | Engine save was published. For autosaves, this is still the intermediate staging save. |
 | `autosave_failure` | The overall autosave failed, potentially during final file renaming even if the engine save succeeded. |
 | `autosave_success` | Final automatic slot was published successfully. |
+
+An arrival save ends its `.gsi` header with 32 extra bytes: `MdrnArr1`, the hero's
+16-byte object identifier, the area number and 1 for a first arrival or 0 for the
+latest. Versions without the feature ignore them. A new latest arrival is written
+completely before the previous one is deleted. Two of them for the same hero and
+place mean that deletion was interrupted; the next arrival removes the older ones.
 
 `phase` identifies the latest save step: eligibility, retained-sector retry,
 staging allocation, current directory, data open/version write, an engine module

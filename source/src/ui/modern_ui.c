@@ -186,7 +186,7 @@ static bool enabled, in_game, hud, journal, searching, dirty;
 static bool hud_hidden;
 static bool click_captured;
 static bool menu_suspended;
-static const int options_actions[]={407,406,408,409,418};
+static const int options_actions[]={407,406,408,409,418,690};
 static int options_tab=-1;
 static int options_page; /* of the Graphics and the Game tab */
 static bool options_page_focus_pending;
@@ -468,6 +468,24 @@ const char* modern_ui_progression_recovered_notice(char* buffer, size_t capacity
     to_encoding(floating_text_encoding(), text, buffer, capacity);
     return buffer;
 }
+
+const char* modern_ui_no_quick_save_notice(char* buffer, size_t capacity)
+{
+    to_encoding(floating_text_encoding(),
+        modern_ui_translate("Aucune sauvegarde rapide pour l’instant. Faites-en une d’abord.",
+            "No quick save yet. Make one first."), buffer, capacity);
+    return buffer;
+}
+
+/* Used in save file names, so in the game's own text encoding. */
+void modern_ui_save_label(bool quick, char* buffer, size_t capacity)
+{
+    const char* text = quick ? modern_ui_translate("Sauvegarde rapide", "Quick save")
+                             : modern_ui_translate("Point de sauvegarde", "Checkpoint");
+    to_encoding(floating_text_encoding(), text, buffer, capacity);
+}
+
+#include "modern_arrival_label.inc"
 
 static SDL_Texture* rgba_texture(int w, int h, Uint32* pixels)
 {
@@ -2695,6 +2713,13 @@ enum {
     DIALOGUE_BACKGROUND_ACTION = 421,
     EDGE_SCROLL_LESS_ACTION = 458,
     EDGE_SCROLL_MORE_ACTION = 459,
+    OPTIONS_TAB_COUNT = 6,
+    OPTIONS_SAVES_TAB = 4,
+    SAVES_TAB_ACTION = 690,
+    QUICK_SAVES_ACTION = 692,
+    PERIODIC_MINUTES_ACTION = 694,
+    PERIODIC_SAVES_ACTION = 696,
+    ARRIVAL_SAVES_ACTION = 698,
 };
 
 /* The original Modern dialogue appearance remains the default, also for
@@ -2816,29 +2841,22 @@ static void draw_option_list(float x, float y, float w)
 static void draw_game_files_page(float x, float y, float w, float foot)
 {
     bool alone = !tig_net_is_active();
-    const char* helps[] = { tr("Avant et après les combats, et avant les changements de zone.", "Before and after combat, and before changing areas."),
-        *modern_save_directory_get() ? tr("Personnalisé", "Custom") : tr("Dossier du jeu", "Game folder"),
-        tr("Ignore la limite de Charisme du groupe.", "Ignores the party’s Charisma limit."),
+    const char* helps[] = { tr("Ignore la limite de Charisme du groupe.", "Ignores the party’s Charisma limit."),
         tr("Les compagnons ramassent les objets au sol. Oui par défaut dans le jeu original.",
             "Companions collect items from the ground. Yes is the original game’s default.") };
     /* Enlarged explanations give way together when the page would reach the footer. */
     float size = 1;
     const float least = text_scale > 100 ? 100.0f / text_scale : 1;
     for (;; size = fmaxf(least, size - 0.04f)) {
-        float end = y + 2 * (MENU_ROW + 8) + 12 + 4 * (MENU_ROW + 18) + 12;
-        for (int i = 0; i < 4; i++) end += menu_explanation_height(helps[i], w - option_label_width(w), size);
+        float end = y + MENU_ROW + 8 + 2 * (MENU_ROW + 18) + 12;
+        for (int i = 0; i < 2; i++) end += menu_explanation_height(helps[i], w - option_label_width(w), size);
         if (end < foot || size <= least) break;
     }
-    option_section(x, y, w, tr("Règles de jeu", "Game rules"));
-    y = option_explained(x, y + MENU_ROW + 8, w, tr("Sauvegardes automatiques", "Automatic saves"), 447,
-        option_yes_no(settings_get_value(&settings, MODERN_AUTOSAVE_KEY) != 0), true, helps[0], size);
-    y = option_explained(x, y, w, tr("Dossier des sauvegardes", "Save directory"), 448, tr("Modifier…", "Change…"), alone, helps[1], size);
-    y += 12;
     option_section(x, y, w, tr("Compagnons", "Companions"));
     y = option_explained(x, y + MENU_ROW + 8, w, tr("Compagnons illimités", "Unlimited companions"), 417,
-        option_yes_no(settings_get_value(&settings, MODERN_UNLIMITED_FOLLOWERS_KEY) != 0), alone, helps[2], size);
+        option_yes_no(settings_get_value(&settings, MODERN_UNLIMITED_FOLLOWERS_KEY) != 0), alone, helps[0], size);
     option_explained(x, y, w, tr("Ramassage automatique", "Automatic pickup"), 419,
-        option_yes_no(settings_get_value(&settings, MODERN_FOLLOWER_AUTO_PICKUP_KEY) != 0), alone, helps[3], size);
+        option_yes_no(settings_get_value(&settings, MODERN_FOLLOWER_AUTO_PICKUP_KEY) != 0), alone, helps[1], size);
 }
 
 static void draw_graphics_options(float x, float y, float w, bool pending)
@@ -2886,16 +2904,40 @@ static void draw_graphics_options(float x, float y, float w, bool pending)
     option_button(option_control(x, y, w, MENU_VALUE), 428, tr("Par défaut", "Defaults"), false, !pending && (text_scale != 100 || button_scale != 100));
 }
 
+#include "modern_saves_options.inc"
+
+/* Equal tabs, except that a long label gets its room from the others. */
+static void options_tab_widths(const char* const* labels, float total, float* widths)
+{
+    float need[OPTIONS_TAB_COUNT], share = total / OPTIONS_TAB_COUNT;
+    for (int i = 0; i < OPTIONS_TAB_COUNT; i++)
+        need[i] = text_measure(MENU_BUTTON_FONT, labels[i]) * 100 / SDL_max(100, button_scale) + 30;
+    for (int pass = 0; pass < OPTIONS_TAB_COUNT; pass++) {
+        float rest = total;
+        int equal = 0;
+        for (int i = 0; i < OPTIONS_TAB_COUNT; i++)
+            if (need[i] > share) rest -= need[i];
+            else equal++;
+        if (equal) share = rest / equal;
+    }
+    for (int i = 0; i < OPTIONS_TAB_COUNT; i++) widths[i] = fmaxf(need[i], share);
+}
+
 static void draw_options_menu(void)
 {
     ModernGraphics* g = &modern_graphics;
     bool pending = g->deadline != 0;
     MenuWindow m = menu_window(true, menu_text(12));
-    const char* tabs[] = { tr("Graphismes", "Graphics"), menu_text(4000), menu_text(4001), menu_text(4002), tr("Raccourcis", "Key bindings") };
-    const float gap = 8, tab = (m.w - 4 * gap) / 5, body = m.y + 36;
-    for (int i = 0; i < 5; i++)
-        option_tab((SDL_FRect) { m.x + i * (tab + gap), m.y - 8, tab, 36 }, options_actions[i], tabs[i], options_tab == i - 1, !pending);
+    const char* tabs[] = { tr("Graphismes", "Graphics"), menu_text(4000), menu_text(4001), menu_text(4002), tr("Raccourcis", "Key bindings"), tr("Sauvegardes", "Saves") };
+    const float gap = 8, body = m.y + 36;
+    float widths[OPTIONS_TAB_COUNT], left = m.x;
+    options_tab_widths(tabs, m.w - (OPTIONS_TAB_COUNT - 1) * gap, widths);
+    for (int i = 0; i < OPTIONS_TAB_COUNT; i++) {
+        option_tab((SDL_FRect) { left, m.y - 8, widths[i], 36 }, options_actions[i], tabs[i], options_tab == i - 1, !pending);
+        left += widths[i] + gap;
+    }
     if (options_tab == 3) draw_key_options(m.x, body, m.w, m.foot);
+    else if (options_tab == OPTIONS_SAVES_TAB) draw_saves_options(m.x, body, m.w);
     else if (options_tab == 0 && options_page) draw_game_files_page(m.x, body, m.w, m.foot);
     else if (options_tab >= 0) draw_option_list(m.x, body, m.w);
     else if (options_page && !pending) draw_graphics_files_page(m.x, body, m.w);
@@ -3508,6 +3550,7 @@ void modern_ui_menu_tick(void)
         if(options_tab>=0 && !modern_graphics.deadline)modern_options_adjust((action-430)/2,action%2?1:-1);
         return;
     }
+    if(type==MM_WINDOW_OPTIONS && saves_options_action(action))return;
     if (type == MM_WINDOW_OPTIONS && options_page_action(action)) return;
     if(type==MM_WINDOW_OPTIONS && key_options_action(action))return;
     if(creation_menu_action(action))return;
@@ -3601,12 +3644,6 @@ void modern_ui_menu_tick(void)
     case 449:
         if(type==MM_WINDOW_OPTIONS && options_tab==1) {
             settings_set_value(&settings,MODERN_SUBTITLES_KEY,!settings_get_value(&settings,MODERN_SUBTITLES_KEY));
-            settings_save(&settings);
-        }
-        break;
-    case 447:
-        if(type==MM_WINDOW_OPTIONS && options_tab==0) {
-            settings_set_value(&settings,MODERN_AUTOSAVE_KEY,!settings_get_value(&settings,MODERN_AUTOSAVE_KEY));
             settings_save(&settings);
         }
         break;

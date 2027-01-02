@@ -595,10 +595,9 @@ void main_loop(void)
                                 intgame_mode_set(INTGAME_MODE_MAIN);
                                 intgame_mode_set(INTGAME_MODE_MAIN);
                                 mainmenu_ui_feedback_saving();
-                                if (gamelib_save("SlotAuto", "Auto-Save")) {
+                                // A failure has already been reported.
+                                if (modern_quick_save()) {
                                     mainmenu_ui_feedback_saving_completed();
-                                } else {
-                                    mainmenu_ui_feedback_saving_failed();
                                 }
                             } else {
                                 mainmenu_ui_feedback_cannot_save_in_tb();

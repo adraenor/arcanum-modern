@@ -4,7 +4,7 @@ on:
     paths:
       - '.github/workflows/progression-save.yml'
       - 'source/src/game/gamelib.c'
-      - 'source/src/game/modern_autosave.c'
+      - 'source/src/game/modern_autosave.*'
       - 'source/src/ui/mainmenu_ui.c'
       - 'source/src/main.c'
       - 'source/first_party/tig/src/file.c'
@@ -12,12 +12,13 @@ on:
       - 'source/src/game/modern_save_log.inc'
       - 'tests/test_modern_progression_file.py'
       - 'tests/test_save_diagnostics.py'
+      - 'tests/autosave_fixture.py'
       - 'tests/test_autosave.py'
   pull_request:
     paths:
       - '.github/workflows/progression-save.yml'
       - 'source/src/game/gamelib.c'
-      - 'source/src/game/modern_autosave.c'
+      - 'source/src/game/modern_autosave.*'
       - 'source/src/ui/mainmenu_ui.c'
       - 'source/src/main.c'
       - 'source/first_party/tig/src/file.c'
@@ -25,6 +26,7 @@ on:
       - 'source/src/game/modern_save_log.inc'
       - 'tests/test_modern_progression_file.py'
       - 'tests/test_save_diagnostics.py'
+      - 'tests/autosave_fixture.py'
       - 'tests/test_autosave.py'
 permissions:
   contents: read
@@ -41,6 +43,7 @@ jobs:
           sparse-checkout: |
             /source/src/game/gamelib.c
             /source/src/game/modern_autosave.c
+            /source/src/game/modern_autosave.h
             /source/src/ui/mainmenu_ui.c
             /source/src/main.c
             /source/first_party/tig/src/file.c
@@ -50,6 +53,7 @@ jobs:
             /source/src/game/modern_save_log.inc
             /tests/test_modern_progression_file.py
             /tests/test_save_diagnostics.py
+            /tests/autosave_fixture.py
             /tests/test_autosave.py
       - run: |
           python3 tests/test_modern_progression_file.py

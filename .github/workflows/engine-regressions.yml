@@ -223,6 +223,9 @@ jobs:
           python3 tests/test_written_books.py
           python3 tests/test_mes_bounds.py
           python3 tests/test_aid_descriptions.py
+      - name: Check the health and fatigue numbers
+        if: ${{ !cancelled() }}
+        run: python3 tests/test_vial_numbers.py
       - name: Check Modern dialogue pages
         if: ${{ !cancelled() }}
         run: |

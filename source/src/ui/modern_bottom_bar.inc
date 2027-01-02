@@ -68,7 +68,7 @@ static void bottom_bar_number(const char* label,SDL_FRect r)
     SDL_SetRenderScale(renderer,sx,sy);
 }
 
-static void bottom_bar_resource(int value,int maximum,bool fatigue)
+static void bottom_bar_resource(int value,int maximum,bool fatigue,bool both)
 {
     SDL_FRect glass=bottom_bar_rect(fatigue?1957:47,90,72,238);
     float amount=fmaxf(0,fminf(1,maximum>0?(float)value/maximum:0));
@@ -83,7 +83,7 @@ static void bottom_bar_resource(int value,int maximum,bool fatigue)
         fatigue?(SDL_Color){96,164,226,255}:(SDL_Color){227,100,97,255});
     fill((SDL_FRect){glass.x+4,glass.y+2,1.5f,glass.h-4},(SDL_Color){237,241,230,80});
     SDL_FRect plaque=bottom_bar_rect(fatigue?1951:37,371,92,43);
-    char number[64];snprintf(number,sizeof(number),"%d / %d",value,maximum);
+    char number[64];snprintf(number,sizeof(number),both?"%d / %d":"%d",value,maximum);
     bottom_bar_number(number,plaque);
     SDL_FRect hover=bottom_bar_rect(fatigue?1928:14,12,142,412);
     if(inside(hover,mouse_x,mouse_y)) {
@@ -138,8 +138,12 @@ static void draw_hover_text(const ModernDetails* detail, int font, float step,
 static void bottom_bar_vitals(int64_t vitals)
 {
     if(!vitals || !obj_handle_is_valid(vitals))return;
-    bottom_bar_resource(object_hp_current(vitals),object_hp_max(vitals),false);
-    bottom_bar_resource(critter_fatigue_current(vitals),critter_fatigue_max(vitals),true);
+    int health=object_hp_max(vitals),fatigue=critter_fatigue_max(vitals);
+    /* "128 / 164" would shrink to half its size. The current value alone stays readable:
+     * the vial shows the share, and pointing at it gives both. The two vials agree. */
+    bool both=health<100 && fatigue<100;
+    bottom_bar_resource(object_hp_current(vitals),health,false,both);
+    bottom_bar_resource(critter_fatigue_current(vitals),fatigue,true,both);
 }
 
 static const ModernDetails* bottom_hover_detail(void)

@@ -125,7 +125,7 @@ static int object_hp_current(int64_t obj){return hp[obj];}
 static int object_hp_max(int64_t obj){return obj==1?30:36;}
 static int critter_fatigue_current(int64_t obj){return fatigue[obj];}
 static int critter_fatigue_max(int64_t obj){return obj==1?30:32;}
-static void bottom_bar_resource(int value,int maximum,bool blue){values[blue]=value;limits[blue]=maximum;}
+static void bottom_bar_resource(int value,int maximum,bool blue,bool both){(void)both;values[blue]=value;limits[blue]=maximum;}
 '''
 code+=function('static void bottom_bar_vitals(int64_t vitals)',
                (root/'source/src/ui/modern_bottom_bar.inc').read_text(encoding='utf-8'))

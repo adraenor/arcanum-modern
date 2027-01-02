@@ -308,7 +308,7 @@ pub fn read_remote(
     Ok(bytes)
 }
 
-fn archive_checksum(data: &[u8], name: &str) -> Result<String> {
+pub(crate) fn archive_checksum(data: &[u8], name: &str) -> Result<String> {
     let mut digest = None;
     for line in String::from_utf8_lossy(data).lines() {
         let mut fields = line.split_whitespace();

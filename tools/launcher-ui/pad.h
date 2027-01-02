@@ -26,7 +26,7 @@ static int next_item(int from, int x, int y)
     return found;
 }
 
-static int open_tab(void) { return view() == FEEDBACK_VIEW ? FEEDBACKS : view() == IMPROVEMENTS_VIEW ? IMPROVEMENTS : NEWS; }
+static int open_tab(void) { return view() == FEEDBACK_VIEW ? FEEDBACKS : view() == TOOLS_VIEW ? TOOLS : view() == IMPROVEMENTS_VIEW ? IMPROVEMENTS : NEWS; }
 
 /* The ring is never on a key that cannot be pressed. From a grey Play it goes to what can be done
  * now, and back once Play works again, unless the player has moved it meanwhile. */
@@ -77,7 +77,7 @@ static void pad_step(int x, int y)
 
 static void pad_turn_page(int step, const char* path)
 {
-    static const int tabs[] = {NEWS, IMPROVEMENTS, FEEDBACKS};
+    static const int tabs[] = {NEWS, IMPROVEMENTS, TOOLS, FEEDBACKS};
     const int last = SDL_arraysize(tabs) - 1;
     int before = focus_item, i = 0;
     while (tabs[i] != open_tab()) ++i;

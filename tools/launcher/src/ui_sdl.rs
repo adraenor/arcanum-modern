@@ -199,7 +199,7 @@ impl Controls {
         }
         out.add("play", &[&play, flag(slow)]);
         out.add("auto", &[&self.tr("Lancer le jeu automatiquement", "Launch the game automatically")]);
-        let in_view = !self.feedback && self.shows_improvements();
+        let in_view = !self.feedback && !self.tools && self.shows_improvements();
         let (warning, first, mut second) = window::status_lines(v, lang, in_view, self.app.cancelled());
         if second.is_empty() && v.pack.picker_fixed {
             second = self.tr("ARCANUM_UI_LANGUAGE définit la langue.", "ARCANUM_UI_LANGUAGE controls the language.");
@@ -233,7 +233,8 @@ impl Controls {
         }
 
         out.add("improvements", &[&self.tr("Améliorations", "Improvements")]);
-        out.add("page", &[if self.shows_improvements() { "improvements" } else { "news" }]);
+        self.editors.show(&mut out, lang);
+        out.add("page", &[if self.tools { "tools" } else if self.shows_improvements() { "improvements" } else { "news" }]);
         // A window that reads this line says so, and is then shown all questions at once.
         let asked = u8::from(v.question().is_some()) + u8::from(v.hd_state == HdState::Asking);
         out.add("questions", &[&if asked == 0 { String::new() } else { asked.to_string() }]);
@@ -783,7 +784,7 @@ mod tests {
             assert_eq!(line("language"), ["Game language", "English", "", can_choose], "{phase:?}");
             assert_eq!(line("release-notes"), ["Release notes", ""]);
             assert_eq!(line("news"), ["", "The latest release notes will appear here."]);
-            for (name, count) in [("improvements", 1), ("languages", 1)] {
+            for (name, count) in [("improvements", 1), ("languages", 1), ("tools", 7), ("editors", 4)] {
                 assert_eq!(line(name).len(), count);
             }
             let cards: Vec<_> = lines.iter().filter(|l| l[0] == "card").collect();
@@ -1018,6 +1019,10 @@ mod tests {
         for line in ["page\tnews", "questions\t2", "play\tPlay · 4\t0", "status\t0\tYour game is up to date.\t"] {
             assert!(window.lines().any(|l| l == line), "{line}\n{window}");
         }
+        ui.renderer_action("tools");
+        let window = show(&mut ui, uap, Patch::Unknown, HdState::Asking);
+        assert!(window.contains("\npage\ttools\n") && window.contains("\ntools\tTools\tEditor guide\t"));
+        assert!(!ui.auto_start());
         ui.renderer_action("improvements");
         for (phase, patch, hd, lines) in [
             (uap, Patch::Unknown, HdState::Asking, vec![

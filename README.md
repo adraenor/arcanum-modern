@@ -79,8 +79,11 @@ See [player housing](docs/housing.md) for the catalogue and content authoring.
 
 ### WorldEd and ScrEditor
 
-[Download the Windows x64 editors](https://github.com/adraenor/arcanum-modern/releases/latest/download/worlded-renaissance-win.zip)
-and extract the entire ZIP. Open `worlded-renaissance-guide.html` in a browser.
+On Windows x64, open **Tools** in the launcher and choose **Download both**.
+Then launch **WorldEd** or **ScrEditor** from the same tab. **Editor guide**
+opens the HTML presentation in your browser, even before installation.
+For a standalone installation, [download the editors](https://github.com/adraenor/arcanum-modern/releases/latest/download/worlded-renaissance-win.zip)
+and extract the entire ZIP.
 Use [WorldEd](tools/worlded-renaissance-v2/docs/users/README.md) to create a
 module, change the campaign or design a [house for Edwin Harrow](docs/housing.md#creating-a-house).
 Use [ScrEditor](tools/screditor-renaissance/docs/users/README.md) for scripts

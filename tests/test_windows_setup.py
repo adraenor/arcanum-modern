@@ -67,6 +67,18 @@ class SetupPayloadTests(unittest.TestCase):
         for name in files:
             self.assertEqual((target/name).read_bytes(), b'uap fixture')
 
+    def test_editor_guide_and_linked_examples(self):
+        guide = self.p.package.editor_guide_files()
+        self.files.update(guide)
+        target = self.work/'payload'
+        self.p.extract_payload(self.archive(), target)
+        html = target/'ArcanumModern/docs/worlded-renaissance-guide.html'
+        import re
+        examples = re.findall(r'href="(examples/[^"]+)"', html.read_text(encoding='utf-8'))
+        self.assertTrue(examples)
+        for example in examples:
+            self.assertEqual((html.parent/example).read_bytes(), (ROOT/example).read_bytes())
+
     def test_includes_complete_house_content_and_requires_it(self):
         house = self.p.package.house_files()
         self.files.update(house)

@@ -47,6 +47,8 @@ pub(crate) struct Controls {
     feedback: bool,
     /// The player looks at the improvements. The game does not start by itself meanwhile.
     improvements: bool,
+    tools: bool,
+    editors: crate::editors::Editors,
     /// The patch that was offered last.
     patch: Option<Offer>,
     /// The list of movie sizes is open.
@@ -89,6 +91,8 @@ impl Controls {
             closing: false,
             feedback: false,
             improvements: false,
+            tools: false,
+            editors: Default::default(),
             patch: None,
             movie_sizes: false,
             offered_at: None,
@@ -124,7 +128,7 @@ impl Controls {
         let v = &self.view;
         // An older window has nothing but the question, and this one may be showing it.
         let asked = if self.together { self.card_shown && v.asks() } else { v.phase.has_offer() };
-        !self.feedback && !self.improvements && !asked && self.game_asked.is_none() && v.auto_start() && self.prefs.auto_play
+        !self.feedback && !self.improvements && !self.tools && !asked && self.game_asked.is_none() && v.auto_start() && self.prefs.auto_play
     }
 
     fn game_is_open(&mut self) -> bool {
@@ -225,8 +229,12 @@ impl Controls {
     }
 
     fn turn_page(&mut self, page: &str) {
+        self.tools = page == "tools";
+        if self.tools {
+            self.editors.refresh(&self.app.root);
+        }
         self.improvements = page == "improvements";
-        self.card_shown &= page != "news";
+        self.card_shown &= page != "news" && !self.tools;
     }
 
     /// The answers name their cards, so that none of them reaches a question that has just come.
@@ -313,7 +321,11 @@ impl Controls {
                 }
                 return;
             }
-            "news" | "improvements" | "feedback" | "language" if !v.pack.working => {
+            "editor-install" | "editor-world" | "editor-script" | "editor-guide" if self.tools => {
+                self.start_over();
+                self.editors.act(&self.app, action);
+            }
+            "news" | "improvements" | "tools" | "feedback" | "language" if !v.pack.working => {
                 self.app.pack_command(if action == "language" {
                     "open"
                 } else {
@@ -324,7 +336,7 @@ impl Controls {
                 self.start_over();
             }
             // Both can be read while a language is installed.
-            "news" | "improvements" if !v.pack.open => self.turn_page(action),
+            "news" | "improvements" | "tools" if !v.pack.open => self.turn_page(action),
             "play" | "auto" | "install" if v.phase.has_offer() => {
                 // The news come back with the card. Improvements opened after the answer stay.
                 self.card_shown = self.shows_improvements();
@@ -362,6 +374,7 @@ impl Controls {
     // Snapshot once per tick, never hold the application lock while calling
     // the window system (which may dispatch more messages synchronously).
     pub(crate) fn tick(&mut self) -> Next {
+        self.editors.poll(&self.app);
         let v = self.look();
         let v = self.watch_the_game(v);
         if !v.pack.language.is_empty() && self.prefs.language != v.pack.language {
@@ -380,6 +393,7 @@ impl Controls {
         self.patch = v.phase.offer().or(self.patch);
         let (cards, before) = (open_cards(&v), open_cards(&self.view));
         if v.migration_question() && (!self.view.migration_question() || !self.together) {
+            self.tools = false;
             self.card_shown = true;
         } else if cards == [""; 2] {
             self.card_shown &= before == cards;

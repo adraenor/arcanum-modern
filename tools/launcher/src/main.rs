@@ -6,6 +6,7 @@ use renaissance_desktop::{
     uap_protocol::{Mode, Offer},
 };
 
+mod editors;
 mod hd_offer;
 use hd_offer::HdState;
 mod install;

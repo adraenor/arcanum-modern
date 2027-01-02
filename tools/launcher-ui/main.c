@@ -55,6 +55,9 @@ static struct {
     const char *again, *again_command; // The key beside the lines of a failure.
     const char* draft;                 // Of the message, from the last time.
     const char *improvements, *release_notes, *notes_title, *languages, *auto_start;
+    const char *tools, *guide, *tool_status, *download, *description[2], *launch[2];
+    bool tools_open, editors_ready, editors_busy, editors_manual, editors_error;
+    int editors_percent;
     const char *news, *news_styles, *movies;
     const char* questions;           // How many are open. A launcher that says it takes answers by name.
     const char* answers[CARD_COUNT]; // The name of each card that can be installed.
@@ -205,7 +208,25 @@ static void read_extra(char* data)
             extra.notes_title = field[2];
         } else if (!strcmp(name, "auto") && count == 2) extra.auto_start = field[1];
         else if (!strcmp(name, "languages") && count == 2) extra.languages = field[1];
-        else if (!strcmp(name, "page") && count == 2) extra.improvements_open = !strcmp(field[1], "improvements");
+        else if (!strcmp(name, "page") && count == 2) {
+            extra.improvements_open = !strcmp(field[1], "improvements");
+            extra.tools_open = !strcmp(field[1], "tools");
+        } else if (!strcmp(name, "tools") && count == 8) {
+            extra.tools = field[1];
+            extra.guide = field[2];
+            extra.editors_ready = !strcmp(field[3], "ready");
+            extra.editors_busy = !strcmp(field[3], "busy");
+            extra.editors_manual = !strcmp(field[3], "manual");
+            extra.tool_status = field[4];
+            extra.download = field[5];
+            extra.editors_percent = SDL_clamp(atoi(field[6]), 0, 100);
+            extra.editors_error = *field[7] == '1';
+        } else if (!strcmp(name, "editors") && count == 5) {
+            for (int i = 0; i < 2; i++) {
+                extra.description[i] = field[i + 1];
+                extra.launch[i] = field[i + 3];
+            }
+        }
         else if (!strcmp(name, "news") && count == 3) {
             extra.news_styles = field[1];
             extra.news = field[2];
@@ -261,16 +282,20 @@ static void read_extra(char* data)
 }
 
 /* ---- What is on the board ---- */
-enum View { NEWS_VIEW, IMPROVEMENTS_VIEW, FEEDBACK_VIEW, LANGUAGES_VIEW };
+enum View { NEWS_VIEW, IMPROVEMENTS_VIEW, TOOLS_VIEW, FEEDBACK_VIEW, LANGUAGES_VIEW };
 static bool has_improvements(void) { return extra.improvements != NULL; }
 static enum View view(void)
 {
-    return packs_tab ? LANGUAGES_VIEW : feedback_tab ? FEEDBACK_VIEW : extra.improvements_open && has_improvements() ? IMPROVEMENTS_VIEW : NEWS_VIEW;
+    if (packs_tab) return LANGUAGES_VIEW;
+    if (feedback_tab) return FEEDBACK_VIEW;
+    if (extra.tools_open && extra.tools && extra.description[0]) return TOOLS_VIEW;
+    return extra.improvements_open && has_improvements() ? IMPROVEMENTS_VIEW : NEWS_VIEW;
 }
 
 /* In the order of the Tab key. */
 enum Item {
-    NOTHING = -1, PLAY, LANGUAGE, AGAIN, NEWS, IMPROVEMENTS, FEEDBACKS, RELEASES,
+    NOTHING = -1, PLAY, LANGUAGE, AGAIN, NEWS, IMPROVEMENTS, TOOLS, FEEDBACKS, RELEASES,
+    EDITOR_GUIDE, EDITOR_INSTALL, EDITOR_WORLD, EDITOR_SCRIPT,
     MESSAGE, EMAIL, SEND, PRIVACY, STAR,
     PACK, PACK_END = PACK + 5,
     MOVIE = PACK_END, MOVIE_END = MOVIE + MOVIE_LIMIT,
@@ -489,11 +514,14 @@ static void arrange(void)
     x = at.left + sign;
     const struct { enum Item item; const char* label; float least, more; } tabs[] = {
         {NEWS, chrome_label(LABEL_NEWS), pad.shown ? 130 : 140, 28 - close}, {IMPROVEMENTS, improvements_label(), pad.shown ? 168 : 186, 53 - close},
-        {FEEDBACKS, chrome_label(LABEL_FEEDBACKS), 140, 28 - close},
+        {TOOLS, extra.tools, 98, 28 - close}, {FEEDBACKS, chrome_label(LABEL_FEEDBACKS), 140, 28 - close},
     };
     for (size_t i = 0; i < SDL_arraysize(tabs); ++i) {
         if (tabs[i].item == IMPROVEMENTS && !has_improvements()) continue;
-        float tab_w = SDL_max(tabs[i].least, SDL_ceilf(text_width(BOOK, TEXT, tabs[i].label)) + tabs[i].more);
+        if (tabs[i].item == TOOLS && !extra.tools) continue;
+        float least = tabs[i].least;
+        if (extra.tools && tabs[i].item != TOOLS) least -= 24;
+        float tab_w = SDL_max(least, SDL_ceilf(text_width(BOOK, TEXT, tabs[i].label)) + tabs[i].more);
         put_item(tabs[i].item, (SDL_FRect){x, y, tab_w, 30}, true);
         x += tab_w;
     }
@@ -529,6 +557,21 @@ static void arrange(void)
             float each = (r.w - 24) / extra.movie_count;
             put_item(MOVIE + n, (SDL_FRect){r.x + 12 + each * n, r.y + r.h - 85, each, 36}, true);
         }
+    }
+    if (view() == TOOLS_VIEW) {
+        put_item(EDITOR_GUIDE, at.title, true);
+        float half = (c.w - 10) / 2;
+        for (int i = 0; i < 2; ++i) {
+            SDL_FRect r = {c.x + i * (half + 10), c.y, half, c.h - 55};
+            at.cards[i] = r;
+            flow_set(&card_text[i], SDL_strdup(extra.description[i]), NULL);
+            card_text[i].tight = false;
+            flow_fit(&card_text[i], (SDL_FRect){r.x + 14, r.y + 38, half - 28, r.h - 44}, CARD_TEXT, 18);
+            if (extra.editors_ready)
+                put_item(EDITOR_WORLD + i, (SDL_FRect){r.x + (half - 240) / 2, c.y + c.h - 45, 240, 42}, true);
+        }
+        if (!extra.editors_ready && !extra.editors_busy && !extra.editors_manual)
+            put_item(EDITOR_INSTALL, (SDL_FRect){c.x + c.w - 250, c.y + c.h - 45, 248, 42}, true);
     }
     if (view() != FEEDBACK_VIEW) flow_set(&privacy, NULL, NULL);
     else {
@@ -1187,6 +1230,31 @@ static void draw_news(void)
     draw_rod(&news, well);
 }
 
+static void draw_editors(void)
+{
+    SDL_FRect c = at.content;
+    char link[LABEL_LIMIT + 8];
+    snprintf(link, sizeof(link), "%s ›", extra.guide);
+    text_in(at.title, BOOK, TEXT, link, color(pointed_at(EDITOR_GUIDE) ? RED : GOLD), RIGHT);
+    for (int i = 0; i < 2; ++i) {
+        SDL_FRect r = at.cards[i];
+        draw_well(r, false);
+        text_in((SDL_FRect){r.x + 14, r.y + 6, r.w - 28, 27}, HEADING, 19, i ? "ScrEditor" : "WorldEd", color(0xf1d08c), LEFT);
+        draw_flow(&card_text[i], color(NEWS_INK));
+        if (extra.editors_ready) {
+            int item = EDITOR_WORLD + i;
+            draw_plaque(items[item].r, PLAQUE, install_size(extra.launch[i]), extra.launch[i], color(pointed_at(item) ? RED : KEY_INK));
+        }
+    }
+    if (items[EDITOR_INSTALL].is)
+        draw_plaque(items[EDITOR_INSTALL].r, PLAQUE, install_size(extra.download), extra.download, color(pointed_at(EDITOR_INSTALL) ? RED : KEY_INK));
+    if (extra.editors_busy)
+        draw_groove((SDL_FRect){c.x + c.w / 2, c.y + c.h - 27, c.w / 2 - 10, 7}, 0, extra.editors_percent / 100.f, false);
+    SDL_FRect status = {c.x + 10, c.y + c.h - 45, c.w - 280, 42};
+    if (extra.editors_ready) status = (SDL_FRect){c.x + 14, c.y + c.h - 85, c.w - 28, 23};
+    text_in(status, BOOK, TEXT, extra.tool_status, color(extra.editors_error ? WARNING : GOLD), LEFT);
+}
+
 static void draw_card(int i)
 {
     const Card* card = &extra.cards[i];
@@ -1376,6 +1444,8 @@ static void draw(void)
     draw_tab(items[NEWS].r, chrome_label(LABEL_NEWS), shown == NEWS_VIEW, pointed_at(NEWS), 0);
     if (has_improvements())
         draw_tab(items[IMPROVEMENTS].r, improvements_label(), shown == IMPROVEMENTS_VIEW, pointed_at(IMPROVEMENTS), asked);
+    if (extra.tools)
+        draw_tab(items[TOOLS].r, extra.tools, shown == TOOLS_VIEW, pointed_at(TOOLS), 0);
     draw_tab(items[FEEDBACKS].r, chrome_label(LABEL_FEEDBACKS), shown == FEEDBACK_VIEW, pointed_at(FEEDBACKS), 0);
     if (shown == NEWS_VIEW) {
         char older[LABEL_LIMIT + 8];
@@ -1388,6 +1458,8 @@ static void draw(void)
         draw_news();
     } else if (shown == IMPROVEMENTS_VIEW) {
         for (int i = 0; i < CARD_COUNT; ++i) draw_card(i);
+    } else if (shown == TOOLS_VIEW) {
+        draw_editors();
     } else if (shown == FEEDBACK_VIEW) {
         draw_feedback();
     } else {
@@ -1486,6 +1558,11 @@ static void press(int item, const char* path)
         break;
     case NEWS: action("news"); break;
     case IMPROVEMENTS: action("improvements"); break;
+    case TOOLS: action("tools"); break;
+    case EDITOR_GUIDE: action("editor-guide"); break;
+    case EDITOR_INSTALL: action("editor-install"); break;
+    case EDITOR_WORLD: action("editor-world"); break;
+    case EDITOR_SCRIPT: action("editor-script"); break;
     case FEEDBACKS: action("feedback"); break;
     case RELEASES: action("releases"); break;
     case MESSAGE: case EMAIL: break;

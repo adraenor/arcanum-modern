@@ -110,11 +110,18 @@ def separate_dependency_sources(files, output, target, components=('ffmpeg', '7z
     print(f'Created optional dependency sources: {destination}')
 
 
+def editor_guide_files():
+    # Keep the presentation's local example links usable before the editors are installed.
+    return {'ArcanumModern/docs/'+name: (ROOT/name).read_bytes() for name in (
+        'worlded-renaissance-guide.html', 'examples/scripts/49000_reward_chest.wscript',
+        'examples/scripts/49001_reward_keeper.wscript', 'examples/scripts/49001_reward_keeper.wdlg')}
+
+
 def launcher_files(target="windows", build_dir=None, *, macos_arch="arm64"):
     spec = importlib.util.spec_from_file_location('launcher_builder', ROOT/'tools/build-launcher.py')
     builder = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(builder)
-    return builder.files(target, build_dir, macos_arch=macos_arch)
+    return builder.files(target, build_dir, macos_arch=macos_arch) | editor_guide_files()
 
 
 def house_files():

@@ -24,7 +24,7 @@ pub struct Manifest {
 
 // The release manifest supplies file names. Keep the same path boundaries for
 // extraction, installation, cleanup and recovery of a local journal.
-fn safe_install_path(name: &str) -> bool {
+pub(crate) fn safe_install_path(name: &str) -> bool {
     if name.len() > 220
         || name.contains(['\\', ':', '$', '<', '>', '"', '|', '?', '*'])
         || name.chars().any(char::is_control)
@@ -131,7 +131,7 @@ fn directory(path: &Path) -> Result<bool> {
     Ok(true)
 }
 
-fn safe_path(root: &Path, name: &str) -> Result<PathBuf> {
+pub(crate) fn safe_path(root: &Path, name: &str) -> Result<PathBuf> {
     ensure!(safe_install_path(name), "protected path: {name}");
     directory(root)?;
     let mut current = root.to_owned();

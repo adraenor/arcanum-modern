@@ -12,7 +12,7 @@ to start the game after a countdown, which the **Play** button shows. The launch
 this installation. Each metadata check has a six-second timeout. The game has no separate update notification.
 
 The window is the wide board of the game's menu: **Play** and **Game language** above, then
-what the launcher is doing, and three tabs. A progress bar appears only while something
+what the launcher is doing, and four tabs. A progress bar appears only while something
 is being downloaded or installed.
 
 - **News** shows the five latest stable releases, grouped by version. The launcher always opens it.
@@ -20,6 +20,10 @@ is being downloaded or installed.
   number on the tab counts the cards awaiting a decision. Save conversion,
   installations and failures can open this tab automatically. The launcher
   keeps **Feedbacks** open while you write.
+- **Tools** opens the local HTML **Editor guide**. On Windows x64, **Download both**
+  installs WorldEd and ScrEditor together in `ArcanumModern/editors/`. Choose
+  either editor to open it with the current game folder. On Linux and macOS,
+  place both [native builds](worlded-build.md) in that folder to use the launch buttons.
 - **Feedbacks** is described below.
 
 On a large screen the window opens at 1170 × 806 instead of 900 × 620, except in the game

@@ -547,6 +547,22 @@ def test_the_board_is_painted_when_the_size_stays(ui):
     assert second - first >= 60, 'Each new size begins the pause again'
 
 
+def test_editors_share_a_download_and_have_separate_launch_keys(ui):
+    def page(mode, selected='tools'):
+        return ui.state(new=(f'page\t{selected}', 'questions\t',
+            f'tools\tTools\tEditor guide\t{mode}\t\tDownload both\t45\t0',
+            'editors\tMaps\tScripts\tLaunch WorldEd\tLaunch ScrEditor'))
+    def answers(*steps):
+        return [s for s in ui.run(*steps) if not s.startswith('window:')]
+    assert answers(page('install', 'news'), 'click=tools') == ['tools']
+    assert answers(page('install'), 'click=editor-guide', 'click=editor-install') == ['editor-guide', 'editor-install']
+    assert answers(page('ready'), 'click=editor-world', 'click=editor-script') == ['editor-world', 'editor-script']
+    assert answers(page('ready'), 'pad=rb', 'pad=rb')[-1:] == ['feedback']
+    for mode in ('busy', 'manual'):
+        buttons = targets(ui.run(page(mode), 'targets'))
+        assert 'editor-guide' in buttons and not {'editor-install', 'editor-world', 'editor-script'} & buttons.keys()
+
+
 def test_conversion_requires_an_explicit_answer(ui):
     lines = (*ASKED[:-1], 'card\tpatch\task\tUAP 2.0.2, Hotfixes 1.2.0\t485 MB\tSaves found.\t\tInstall and convert',
              'questions\t2', 'answer\tpatch\tkeep-saves', 'with\tpatch\tmigrate\tWithout UAP')
@@ -805,7 +821,11 @@ def test_words_keep_their_size(ui):
     texts += [('', text.replace('%p', 'UAP Hotfixes').replace('%s', '> 485')) for text in own]
     assert len(texts) >= 8 * len(words) > 100, len(texts)
     examples = {'%s free': '100,5 GB', 'Movie size, %s suits this screen:': '1080'}
-    widths = ui.run(ui.state(), *(f'width={text.replace("%s", examples.get(name, "Українська 1.10.10"))}' for name, text in texts))
+    # Keep each command line below the Windows limit as more translations are added.
+    widths = []
+    for offset in range(0, len(texts), 128):
+        widths += ui.run(ui.state(), *(f'width={text.replace("%s", examples.get(name, "Українська 1.10.10"))}'
+                                      for name, text in texts[offset:offset + 128]))
     # The size of a pack stands before this word.
     for word in ('Download', 'Télécharger', 'Descargar', 'Скачать', 'Завантажити'):
         texts.append(('Needs UAP 2.0.2', f'256 МБ · {word}'))

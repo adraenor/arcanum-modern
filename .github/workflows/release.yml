@@ -339,7 +339,7 @@ jobs:
           xvfb-run -a python3 tests/test_rust_editors.py target/release
 
   windows-install:
-    needs: windows
+    needs: [windows, worlded-windows]
     runs-on: windows-2022
     timeout-minutes: 15
     steps:
@@ -425,9 +425,14 @@ jobs:
           $renderer = "$env:RUNNER_TEMP/renaissance-launcher-ui.exe"
           Copy-Item -ErrorAction Stop "$runtime/ArcanumModern/launcher/renaissance-launcher-ui" $renderer
           python -X utf8 tests/test_launcher_ui.py $renderer --font "$runtime/modern-ui/Book.ttf" --background "$runtime/ArcanumModern/launcher/background.png"
-      - name: Verify launcher updates, recovery and game startup
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: worlded-release
+          path: editors
+      - name: Verify launcher updates, editor installation, recovery and game startup
         shell: pwsh
         run: |
+          $env:RENAISSANCE_EDITOR_PACKAGE = (Resolve-Path ./editors/worlded-renaissance-win.zip).Path
           $env:RENAISSANCE_LAUNCHER_BINARY = "$env:RUNNER_TEMP/movie-runtime/renaissance-launcher.exe"
           $env:RENAISSANCE_ENGINE_BINARY = "$env:RUNNER_TEMP/movie-runtime/arcanum-modern.exe"
           $env:RENAISSANCE_LAUNCHER_PACKAGE = (Resolve-Path ./dist/ArcanumModern-windows-x64.zip).Path

@@ -20,6 +20,12 @@ static int tutorial_last_menu = -1;
 static int64_t tutorial_origin;
 static bool tutorial_departure, tutorial_skip, tutorial_new_session;
 static SDL_FRect tutorial_next_rect;
+/* Where the sentence was drawn and what its halo surrounds. */
+static SDL_FRect tutorial_note_rect,tutorial_target_rect;
+/* The sentence as last drawn: a dialogue and the pause menu keep showing it. */
+static char tutorial_hint[768];
+static bool tutorial_sealed;
+static Uint64 tutorial_sealed_said;
 static bool tutorial_camera_options_seen,tutorial_route_started;
 static tig_sound_handle_t tutorial_voice=TIG_SOUND_HANDLE_INVALID;
 static const char* tutorial_voice_id;
@@ -191,6 +197,8 @@ static void tutorial_begin(bool controller)
 {
     if (!tutorial_pack_loaded) return;
     tutorial_voice_stop();
+    tutorial_hint[0]=0;
+    tutorial_sealed_said=0;
     tutorial_gamepad=controller;
     tutorial_invite=false;
     tutorial_starting=true;

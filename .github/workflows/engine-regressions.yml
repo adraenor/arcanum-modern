@@ -361,6 +361,7 @@ jobs:
           python3 tests/test_party_combat.py
           python3 tests/test_combat_defaults.py
           python3 tests/test_tutorial_start.py
+          python3 tests/test_tutorial_guidance.py
           python3 tests/test_tutorial_content.py
           python3 tests/test_shared_turns.py
       - name: Check party member selection and key bindings
